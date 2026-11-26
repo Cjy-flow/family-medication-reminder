@@ -1,0 +1,163 @@
+<script setup>
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { showConfirmDialog } from 'vant'
+import BrandMark from '../components/BrandMark.vue'
+import { useAuthStore } from '../stores/auth'
+import { useProfileStore } from '../stores/profile'
+import { useReminderStore } from '../stores/reminder'
+import { roleText } from '../utils/format'
+
+const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const profileStore = useProfileStore()
+const reminderStore = useReminderStore()
+
+/**
+ * 管理后台导航。
+ * 管理员做的是合规与运营工作，与患者侧的移动端导航不是同一套心智模型，
+ * 因此这里独立成一份菜单，不复用 AppSidebar。
+ */
+const menus = [
+  { key: 'overview', label: '概览', icon: 'chart-trending-o', to: '/admin' },
+  { key: 'alarms', label: '安全告警处置', icon: 'warning-o', to: '/admin/alarms' },
+  { key: 'users', label: '用户管理', icon: 'friends-o', to: '/admin/users' },
+  { key: 'audits', label: '审计日志', icon: 'records', to: '/admin/audit-logs' }
+]
+
+const mobileLabels = ['概览', '告警', '用户', '审计']
+const mobileMenus = menus.slice(0, 4)
+const moreMenus = menus.slice(4)
+const showMore = ref(false)
+const moreActive = computed(() => moreMenus.some((item) => isActive(item.to)))
+
+watch(() => route.fullPath, () => { showMore.value = false })
+let desktopQuery
+const closeMoreOnDesktop = () => {
+  if (desktopQuery.matches) showMore.value = false
+}
+onMounted(() => {
+  desktopQuery = window.matchMedia('(min-width: 1024px)')
+  desktopQuery.addEventListener('change', closeMoreOnDesktop)
+})
+onUnmounted(() => desktopQuery?.removeEventListener('change', closeMoreOnDesktop))
+
+const title = computed(() => route.meta.adminTitle || '管理后台')
+const subtitle = computed(() => route.meta.adminSubtitle || '所有处置动作都会写入审计日志')
+
+const isActive = (path) => (path === '/admin' ? route.path === '/admin' : route.path.startsWith(path))
+
+const backToApp = () => router.push('/')
+
+const logout = async () => {
+  try {
+    await showConfirmDialog({ title: '退出登录', message: '退出后需要重新登录才能查看管理后台。' })
+  } catch (error) {
+    return
+  }
+  await auth.signOut()
+  profileStore.items = []
+  profileStore.loaded = false
+  reminderStore.reset()
+  router.replace('/login')
+}
+</script>
+
+<template>
+  <div class="admin-shell">
+    <aside class="admin-side">
+      <div class="admin-side-brand">
+        <BrandMark class="admin-side-logo" :size="30" :radius="9" :tile="false" />
+        <div>
+          <strong>管理后台</strong>
+          <small>家庭用药提醒 · 合规与运营</small>
+        </div>
+      </div>
+
+      <nav class="admin-nav">
+        <router-link
+          v-for="item in menus"
+          :key="item.key"
+          :to="item.to"
+          class="admin-nav-item"
+          :class="{ 'is-active': isActive(item.to) }"
+        >
+          <van-icon :name="item.icon" />
+          <span>{{ item.label }}</span>
+        </router-link>
+      </nav>
+
+      <div class="admin-side-foot">
+        <p class="admin-side-user">{{ auth.displayName }}</p>
+        <p class="admin-side-role">{{ roleText(auth.roles) || '管理员' }}</p>
+        <p class="admin-side-note">管理员不修改服药事实记录，也不提供诊断、处方或剂量建议。</p>
+      </div>
+    </aside>
+
+    <div class="admin-main">
+      <header class="admin-top">
+        <div class="admin-top-title">
+          <h1>{{ title }}</h1>
+          <p>{{ subtitle }}</p>
+        </div>
+        <div class="admin-top-actions">
+          <van-button size="small" plain round @click="backToApp">返回业务系统</van-button>
+          <van-button size="small" plain round type="danger" @click="logout">退出登录</van-button>
+        </div>
+      </header>
+
+      <div class="admin-body">
+        <slot />
+      </div>
+    </div>
+
+    <nav class="admin-mobile-nav" aria-label="后台管理导航">
+      <router-link
+        v-for="(item, index) in mobileMenus"
+        :key="item.key"
+        :to="item.to"
+        :aria-label="item.label"
+        :aria-current="isActive(item.to) ? 'page' : undefined"
+        class="admin-mobile-nav-item"
+        :class="{ 'is-active': isActive(item.to) }"
+      >
+        <van-icon :name="item.icon" />
+        <span>{{ mobileLabels[index] }}</span>
+      </router-link>
+      <button
+        v-if="moreMenus.length"
+        type="button"
+        class="admin-mobile-nav-item"
+        :class="{ 'is-active': moreActive || showMore }"
+        :aria-expanded="showMore"
+        aria-controls="admin-more-menu"
+        aria-label="更多管理功能"
+        @click="showMore = true"
+      >
+        <van-icon name="apps-o" />
+        <span>更多</span>
+      </button>
+    </nav>
+
+    <van-popup v-if="moreMenus.length" v-model:show="showMore" position="bottom" round closeable safe-area-inset-bottom>
+      <section id="admin-more-menu" class="admin-more-menu" aria-labelledby="admin-more-title">
+        <h2 id="admin-more-title">更多管理功能</h2>
+        <p>账号、审计与系统维护</p>
+        <router-link
+          v-for="item in moreMenus"
+          :key="item.key"
+          :to="item.to"
+          class="admin-more-item"
+          :class="{ 'is-active': isActive(item.to) }"
+          :aria-current="isActive(item.to) ? 'page' : undefined"
+          @click="showMore = false"
+        >
+          <van-icon :name="item.icon" />
+          <span>{{ item.label }}</span>
+          <van-icon name="arrow" />
+        </router-link>
+      </section>
+    </van-popup>
+  </div>
+</template>

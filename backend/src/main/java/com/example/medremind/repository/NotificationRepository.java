@@ -1,0 +1,87 @@
+package com.example.medremind.repository;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+
+import java.sql.Timestamp;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * 站内消息的数据访问层。
+ *
+ * 只有服务端写入（notify），用户侧能做的只有读和把 read_at 从空改成时间。
+ * 不提供"删除单条"：消息是业务结果的通知，删掉后用户再也查不到"当初为什么被驳回"，
+ * 真要清理时随账号一起物理删除（见 AccountDeletionService）。
+ */
+@Repository
+public class NotificationRepository {
+
+    /** 与前端 formatDateTime 相同的解析口径：不带时区、秒级 */
+    private static final DateTimeFormatter ISO = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+
+    /** 一个人一次最多看这么多条：再多也不会往下翻，只会把首屏拖慢 */
+    private static final int PAGE_LIMIT = 200;
+
+    private final JdbcTemplate jdbc;
+
+    public NotificationRepository(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public record NotificationRow(
+        String id, String category, String title, String body, String link,
+        boolean read, String createdAt) { }
+
+    private static final RowMapper<NotificationRow> MAPPER = (rs, rowNum) -> new NotificationRow(
+        rs.getString("id"),
+        rs.getString("category"),
+        rs.getString("title"),
+        rs.getString("body"),
+        rs.getString("link"),
+        rs.getTimestamp("read_at") != null,
+        iso(rs.getTimestamp("created_at")));
+
+    public void insert(String userId, String category, String title, String body, String link) {
+        jdbc.update("""
+            INSERT INTO user_notifications (id, user_id, category, title, body, link, created_at)
+            VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)
+            """, UUID.randomUUID().toString(), userId, category, title, body, link);
+    }
+
+    public List<NotificationRow> findByUser(String userId) {
+        return jdbc.query("""
+            SELECT id, category, title, body, link, read_at, created_at
+              FROM user_notifications
+             WHERE user_id = ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?
+            """, MAPPER, userId, PAGE_LIMIT);
+    }
+
+    public int unreadCount(String userId) {
+        Integer count = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM user_notifications WHERE user_id = ? AND read_at IS NULL",
+            Integer.class, userId);
+        return count == null ? 0 : count;
+    }
+
+    /** 带上 user_id：按 id 直接改会把别人的消息标成已读 */
+    public int markRead(String userId, String id) {
+        return jdbc.update(
+            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND read_at IS NULL",
+            id, userId);
+    }
+
+    public int markAllRead(String userId) {
+        return jdbc.update(
+            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND read_at IS NULL",
+            userId);
+    }
+
+    private static String iso(Timestamp value) {
+        return value == null ? null : value.toLocalDateTime().format(ISO);
+    }
+}

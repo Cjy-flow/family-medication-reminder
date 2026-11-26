@@ -1,0 +1,27 @@
+- generic [ref=e2]:
+  - generic [ref=e3]:
+    - generic [ref=e4]: 演示数据模式 · 未连接后端服务，已切换为虚构演示数据
+    - generic [ref=e5]: 
+  - main [ref=e6]:
+    - generic [ref=e7]:
+      - generic [ref=e8]:
+        - text: 💊
+        - heading "家庭用药提醒" [level=1] [ref=e9]
+        - paragraph [ref=e10]: 校内教学原型 · 只传达已审核医嘱与提醒
+      - generic [ref=e11]:
+        - generic [ref=e12]:
+          - generic [ref=e13]:
+            - generic [ref=e14]: 用户名
+            - textbox "用户名" [ref=e17]:
+              - /placeholder: 请输入用户名
+          - generic [ref=e18]:
+            - generic [ref=e19]: 密码
+            - textbox "密码" [ref=e22]:
+              - /placeholder: 请输入密码
+        - button "登录" [ref=e24] [cursor=pointer]
+      - paragraph [ref=e27]:
+        - link "忘记密码？" [ref=e28] [cursor=pointer]:
+          - /url: javascript:;
+        - text: · 还没有账号？
+        - link "立即注册" [ref=e29] [cursor=pointer]:
+          - /url: /register

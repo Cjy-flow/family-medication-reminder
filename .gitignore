@@ -1,0 +1,53 @@
+# ============================================================================
+# 家庭用药提醒系统 · 仓库忽略规则
+#
+# 核心原则：**密钥与本地配置永不入库**。
+# 后端配置里所有敏感项都写成 ${环境变量:默认值} 形式，文件本身可以安全提交；
+# 被排除的是"值"，不是"文件"——所以下面只挡真正含秘密的东西。
+# ============================================================================
+
+# ---- 依赖与构建产物 ----
+node_modules/
+frontend/dist/
+backend/target/
+*.class
+
+# ---- 密钥与本地配置：永远不要提交 ----
+# 如果你的密钥写进了这些文件，它们必须被挡在这里；若已提交过，仅删除文件不够，
+# 密钥仍在 git 历史里，必须吊销密钥并重写历史。
+.env
+.env.*
+*.local
+application-local.yml
+application-local.yaml
+application-secret.yml
+*.secret
+*credentials*
+*.pem
+*.key
+
+# ---- 可分发产物 ----
+# 后端打包出的 fat jar 内含 BOOT-INF/classes/application.yml，
+# 一旦密钥被写死在配置文件里，jar 就等于一个装着密钥的包裹。
+*.jar
+!**/maven-wrapper.jar
+
+# ---- 编辑器与系统 ----
+.idea/
+*.iml
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# ---- 运行时临时文件 ----
+*.log
+demo-server.log
+.run/
+outputs/mobile-https/
+
+# ---- 本地缓存与工作区数据（不入库，避免仓库过大） ----
+# work/ 内是 Maven / npm 的离线缓存，体积数百 MB，只服务本机构建；
+# 开源仓库里由构建工具自行下载依赖更合适。
+work/
+.workbuddy/
+outputs/

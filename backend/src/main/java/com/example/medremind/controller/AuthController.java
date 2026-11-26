@@ -1,0 +1,106 @@
+package com.example.medremind.controller;
+
+import com.example.medremind.domain.User;
+import com.example.medremind.dto.AuthDtos.*;
+import com.example.medremind.dto.ProfileDtos;
+import com.example.medremind.service.AuthService;
+import com.example.medremind.service.MedicationProfileService;
+import com.example.medremind.service.PasswordResetService;
+import jakarta.validation.Valid;
+import org.springframework.http.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+@RestController
+@RequestMapping("/api/v1")
+public class AuthController {
+    private final AuthService auth;
+    private final MedicationProfileService profiles;
+    private final PasswordResetService passwordResets;
+    public AuthController(AuthService auth, MedicationProfileService profiles, PasswordResetService passwordResets) {
+        this.auth = auth; this.profiles = profiles; this.passwordResets = passwordResets;
+    }
+    @PostMapping("/auth/register") public ResponseEntity<TokenResponse> register(@Valid @RequestBody RegisterRequest req) { return ResponseEntity.status(HttpStatus.CREATED).body(auth.register(req)); }
+    @PostMapping("/auth/login") public TokenResponse login(@Valid @RequestBody LoginRequest req) { return auth.login(req); }
+    @PostMapping("/auth/logout") @ResponseStatus(HttpStatus.NO_CONTENT) public void logout() { /* 第二阶段刷新令牌撤销表启用后实现 */ }
+    @GetMapping("/me") public CurrentUserResponse me(@AuthenticationPrincipal User user) { return auth.current(user); }
+
+    @PostMapping("/me/close-account")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void closeAccount(@AuthenticationPrincipal User user, @Valid @RequestBody CloseAccountRequest req) {
+        auth.closeAccount(user, req);
+    }
+
+    /**
+     * 忘记密码：匿名提交一条"请管理员帮我重置"的申请。
+     *
+     * 放在 /auth/** 下是因为提交申请的人进不了系统（密码忘了），这条路径必须允许匿名访问。
+     * 返回 202 且没有响应体，不管账号是否存在都一样——见 PasswordResetService.submit 的说明，
+     * 这里不能给出"账号不存在"这类区分，否则就成了公开的用户名探测器。
+     * 真正做到这一点的前提是：前端提示文案也必须与账号是否存在无关。
+     */
+    @PostMapping("/auth/password-reset-requests")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void requestPasswordReset(@Valid @RequestBody PasswordResetRequestRequest req) {
+        passwordResets.submit(req.username(), req.note());
+    }
+
+    /**
+     * 修改个人资料（昵称、用户名、性别、头像）。
+     *
+     * 用 PUT 而不是 PATCH：CORS 白名单里只放行了 GET/POST/PUT/DELETE/OPTIONS，
+     * 为了一个部分更新再去放开 PATCH 没有收益——这里的语义本来就是"提交整份资料"。
+     */
+    @PutMapping("/me/profile")
+    public CurrentUserResponse updateProfile(@AuthenticationPrincipal User user,
+                                             @Valid @RequestBody UpdateProfileRequest req) {
+        return auth.updateProfile(user, req);
+    }
+
+    /**
+     * 上传头像图片（multipart，字段名 file）。
+     *
+     * 单独一个端点而不是塞进 PUT /me/profile：那份请求是 JSON，
+     * 而图片必须走 multipart；混在一起就得为同一个"改资料"维护两套请求体格式，
+     * 前端还得先判断"这次是不是带了文件"。
+     *
+     * 上传成功即生效（返回更新后的完整资料），不需要再点一次"保存资料"——
+     * 图片在选中的那一刻就已经传上去了，用户不会再等第二次确认。
+     */
+    @PostMapping(value = "/me/avatar", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public CurrentUserResponse uploadAvatar(@AuthenticationPrincipal User user,
+                                            @RequestPart("file") MultipartFile file) {
+        return auth.updateAvatar(user, file);
+    }
+
+    @PutMapping("/me/avatar")
+    public CurrentUserResponse updateAvatarPreset(@AuthenticationPrincipal User user,
+                                                  @Valid @RequestBody UpdateAvatarRequest req) {
+        return auth.updateAvatarPreset(user, req);
+    }
+
+    /** 修改密码。成功返回 204，且不回传任何内容——密码相关的东西不该出现在响应里 */
+    @PostMapping("/me/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@AuthenticationPrincipal User user, @Valid @RequestBody ChangePasswordRequest req) {
+        auth.changePassword(user, req);
+    }
+
+    /**
+     * 切换当前用药档案。
+     *
+     * 这个接口之前只有前端 mock，真后端没有——档案列表已经走真库（id 是真 UUID），
+     * 而切换会降级到演示数据、在演示数据集里找不到这个 UUID，于是抛"无权切换"，
+     * 界面表现就是点了按钮没反应。补齐后前端不需要任何改动。
+     *
+     * 权限在服务层重新判定（前端明确不做权限推断），因此这里不接收也不信任任何权限字段。
+     */
+    @PostMapping("/me/current-profile")
+    public ProfileDtos.SwitchProfileResponse switchCurrentProfile(@AuthenticationPrincipal User user,
+                                                                 @Valid @RequestBody ProfileDtos.SwitchProfileRequest req) {
+        return profiles.switchCurrentProfile(user, req.profileId());
+    }
+
+    @GetMapping("/health") public java.util.Map<String, String> health() { return java.util.Map.of("status", "UP", "service", "medremind-backend"); }
+}

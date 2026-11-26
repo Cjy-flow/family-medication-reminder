@@ -1,0 +1,1136 @@
+/* 家庭用药提醒系统 · 移动端 H5 设计基线 */
+:root {
+  --brand: #1684e8;
+  --brand-strong: #0f6cc4;
+  --brand-soft: #e9f3ff;
+  --bg: #f5f7fb;
+  --card: #ffffff;
+  --text: #1f2937;
+  --text-2: #55606e;
+  --muted: #8a94a3;
+  --line: #eef1f6;
+  --ok: #12b981;
+  --warn: #f59e0b;
+  --danger: #ef4444;
+  --radius: 16px;
+  --radius-lg: 22px;
+  --shadow: 0 10px 26px rgba(23, 68, 116, 0.08);
+  /* 悬浮导航的高度与离底距离，供内容、输入条和提醒统一让位 */
+  --app-tabbar-height: 56px;
+  --app-tabbar-gap: 10px;
+  /* 桌面端左侧导航宽度 */
+  --app-sidebar-width: 216px;
+  --van-primary-color: #1684e8;
+  /*
+    显式声明 Toast 的底色与文字色。
+    Vant 的 Toast 复用 Popup 渲染，元素同时带 .van-popup 与 .van-toast；
+    正常情况 .van-toast 的深色底应该生效，但按组件注入的那份 .van-popup 规则
+    排在它之后，会把底色覆盖成白色（--van-popup-background），
+    而文字色没人覆盖、仍是白色（--van-toast-text-color）——
+    结果就是白底白字，提示弹出来是个空白框。
+    这里成对固定，不再依赖样式注入顺序。
+  */
+  --van-toast-background: rgba(0, 0, 0, 0.75);
+  --van-toast-text-color: #fff;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: var(--bg); }
+body { -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+a { color: var(--brand); text-decoration: none; }
+
+/* 页面骨架 */
+/*
+  底部导航的让位只能靠这里：Vant 的 tabbar 是 position: fixed，不占文档流高度，
+  而且它没有 placeholder 参数（写了也无效，不会自动留白）。
+  calc 里补上 env(safe-area-inset-bottom)，与 tabbar 自身的 safe-area-inset-bottom 对应，
+  否则在刘海屏上 tabbar 实高会超过预留高度，最后一行内容会被盖住。
+*/
+.page { min-height: 100vh; padding-bottom: calc(var(--app-tabbar-height) + var(--app-tabbar-gap) + 26px + env(safe-area-inset-bottom)); background: var(--bg); }
+/* Keep navigation out of the keyboard's resized viewport; restore after dismissal. */
+.app-keyboard-open .app-tabbar-wrap { visibility:hidden; pointer-events:none; }
+.app-keyboard-open .ai-page .ai-composer-wrap { bottom:calc(var(--app-keyboard-inset,0px) + 8px); }
+.page--plain { padding-bottom: 24px; }
+/* 页面底部有固定操作条时，必须为它留出高度，否则最后一个表单项会被盖住而点不到 */
+.page--footer { padding-bottom: 100px; }
+.content { max-width: 560px; margin: 0 auto; padding-bottom: 12px; }
+.stack { padding: 0 16px; }
+.stack > * + * { margin-top: 12px; }
+
+/*
+  底部导航属于"页面外壳"，必须始终高于页面内容。
+  Vant 通过 .van-tabbar 上的 z-index: var(--van-tabbar-z-index) 设置层级，默认只有 1，
+  而内容里存在 .card--lift（z-index: 2）——列表一长，卡片只要与 tabbar 区域相交就会盖住导航图标。
+  这里用更高特异性的选择器直接定值，而不是覆盖 :root 里的变量：
+  同名自定义属性与 Vant 样式表存在先后顺序竞争，实测覆盖不生效。
+*/
+.van-tabbar.van-tabbar--fixed { z-index: 100; }
+
+/* 四个标签收进悬浮圆角底座，选中项单独形成胶囊。 */
+.app-tabbar-wrap .floating-tabbar {
+  left: 50%; right: auto; bottom: calc(var(--app-tabbar-gap) + env(safe-area-inset-bottom));
+  transform: translateX(-50%); width: calc(100% - 48px); max-width: 420px;
+  height: var(--app-tabbar-height); padding: 4px; gap: 3px;
+  border: 1px solid rgba(255, 255, 255, .85); border-radius: 999px;
+  background: rgba(255, 255, 255, .9);
+  box-shadow: 0 8px 30px rgba(27, 55, 88, .14), 0 1px 4px rgba(27, 55, 88, .06);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+}
+.floating-tabbar .van-tabbar-item {
+  min-width: 0; height: 100%; padding: 3px 0; border-radius: 999px;
+  color: #343e49; font-size: 11px; background: transparent;
+  transition: background-color .18s ease, color .18s ease;
+}
+.floating-tabbar .van-tabbar-item__icon { margin-bottom: 3px; font-size: 21px; }
+.floating-tabbar .van-tabbar-item--active {
+  color: var(--brand); background: rgba(22, 132, 232, .1); font-weight: 600;
+  box-shadow: inset 0 1px 2px rgba(22, 132, 232, .04);
+}
+.floating-tabbar .van-tabbar-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
+
+/* 顶部渐变区 */
+.hero { color: #fff; padding: 22px 20px 40px; background: linear-gradient(135deg, #1684e8, #4fb0ff); border-radius: 0 0 26px 26px; }
+.hero p { margin: 0 0 6px; font-size: 14px; opacity: .9; }
+.hero h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: .5px; }
+.hero small { display: block; font-size: 12px; line-height: 1.6; opacity: .88; }
+.hero--tight { padding-bottom: 24px; }
+
+/*
+ * 「我的」页的头像区：与首页 hero 同一套品牌蓝渐变。
+ *
+ * 这一页原来的白底和下面灰白卡片连成一片，视觉上找不到"这是谁"的落点；
+ * 换成蓝色渐变后与首页首屏呼应，同时让白色账号卡片上移压住它，
+ * 形成首页那种"蓝色背景 + 白色内容卡"的层次。
+ */
+/* 整块是 <button>：点进去是「个人资料」，所以要抹掉按钮自带的外观与对齐 */
+.me-header {
+  display: flex; align-items: center; gap: 14px; width: 100%;
+  padding: 26px 20px 42px; border: 0;
+  background: linear-gradient(135deg, #1684e8, #4fb0ff);
+  border-radius: 0 0 26px 26px; color: #fff;
+  font-family: inherit; text-align: left; cursor: pointer;
+  position: relative;
+}
+/* 按下时整体压暗一点，而不是换成灰白底——渐变上换底色会露出方形边角 */
+.me-header:active { filter: brightness(.96); }
+/* 尺寸与圆角由 UserAvatar 组件按 size 内联给出，这里只管排版与字色 */
+.user-avatar {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-weight: 600; line-height: 1; overflow: hidden;
+}
+/* 蓝底上的头像改成白色方块 + 品牌蓝文字，否则预置蓝色头像和背景糊在一起 */
+.me-header .user-avatar {
+  background: #fff !important;
+  color: var(--brand) !important;
+  box-shadow: 0 8px 20px rgba(9, 61, 112, .18);
+}
+/* 上传的头像：铺满方框并居中裁切，尺寸与圆角仍由外层容器决定，各处头像不会跳变 */
+.user-avatar__img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.me-identity { min-width: 0; }
+.me-identity h1 { margin: 0 0 6px; font-size: 21px; line-height: 1.25; letter-spacing: .5px; color: #fff; }
+/* 身份标签在蓝底上用半透明白，保持"标签"的层级又不抢昵称 */
+.me-header .chip--plain {
+  background: rgba(255, 255, 255, .18);
+  border-color: rgba(255, 255, 255, .55);
+  color: #fff;
+}
+/* 箭头推到最右：它是"这块能点"的唯一提示 */
+.me-arrow { margin-left: auto; flex: none; color: rgba(255, 255, 255, .92); font-size: 16px; }
+/* 账号卡片上移压住蓝色头部，与首页的 card--lift 同一种层次 */
+.me-header + .card { margin-top: -28px; position: relative; z-index: 2; }
+
+/* 头像选择面板：若干预置头像 + 一个"昵称首字"的默认项 */
+.avatar-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* 上传入口：和预置头像放在同一块面板，但用按钮区分——它不是一个"头像选项" */
+.avatar-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+/* 隐藏原生文件输入：样式无法统一，触发逻辑仍走它的 click()，才能拿到系统的选图界面 */
+.avatar-upload__input { display: none; }
+.avatar-option {
+  width: 56px; height: 56px; border: 0; border-radius: 16px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: inherit; font-size: 24px; line-height: 1; color: #fff;
+  background: #eef1f6; cursor: pointer;
+}
+/* 当前上传的图片按同一尺寸展示在首位；它不是按钮，所以不加 hover 反馈 */
+.avatar-option--image { padding: 0; overflow: hidden; }
+.avatar-option--image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* 双环：中间一道白圈把选中项和它自己的渐变底隔开，否则深色底上几乎看不出选中 */
+.avatar-option.is-active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--brand); }
+.avatar-option--default { background: linear-gradient(135deg, var(--brand), #4fb0ff); font-weight: 600; }
+
+/*
+ * 设置页的微信式分组：灰色分组标题带 + 通栏白底的行。
+ *
+ * 与 .card 的区别是没有任何左右外边距和圆角：微信设置页里每一行都贴着屏幕边，
+ * 组与组之间靠页面底色和一条灰色标题分隔，而不是靠卡片阴影"浮"起来。
+ * 标题带直接用页面底色，所以看上去就是"两块白之间空出一段、写着这是哪一组"。
+ */
+.settings-group { background: var(--card); }
+.settings-group-title { padding: 16px 16px 8px; font-size: 13px; color: var(--muted); background: var(--bg); }
+/* 组内最后一行不再画分隔线：白块底部再横一道，会像被切掉一截 */
+.settings-group .van-cell:last-child::after { display: none; }
+
+/*
+ * 设置页底部的独立动作：切换用户 / 退出登录。
+ *
+ * 做成通栏居中块而不是带箭头的列表项——它们不进入任何页面，点下去就结束当前的
+ * 登录状态；样式上必须和上面的导航项分开，否则会被当成"又一个入口"，点错了才发现。
+ * 两块之间留出页面底色的缝，和微信设置页最后那两行一致。
+ */
+.settings-actions { margin-top: 12px; }
+.setting-action {
+  display: block; width: 100%; padding: 16px;
+  border: 0; border-radius: 0; background: var(--card);
+  font-family: inherit; font-size: 16px; line-height: 1.4; color: var(--text);
+  text-align: center; cursor: pointer;
+}
+.setting-action + .setting-action { margin-top: 12px; }
+.setting-action:active { background: #f7f9fc; }
+.setting-action--danger { color: var(--danger); }
+
+/*
+  首页 hero 的首行：左边问候语，右边"输入邀请码"快捷键。
+  按钮做成半透明描边胶囊而不是实心块——它是个次要入口，
+  实心会把视线从"今日待服药"那三张卡上拉走。
+*/
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.hero-top p { margin: 0; }
+.hero-action {
+  display: inline-flex; align-items: center; gap: 4px; flex: none;
+  padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .6); border-radius: 999px;
+  background: rgba(255, 255, 255, .16); color: #fff;
+  font: inherit; font-size: 12px; line-height: 1.4; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hero-action:active { background: rgba(255, 255, 255, .34); }
+.hero-meta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+/* flex-basis 取 22%：一排放得下 4 个入口（提醒页有 切换/添加/查看/日历），
+   只有 3 个时 flex-grow 会自动撑满整行，外观与原来一致 */
+.hero-meta .meta-item { flex: 1 1 22%; min-width: 78px; padding: 10px 12px; border-radius: 14px; background: rgba(255, 255, 255, .18); }
+.hero-meta .meta-item strong { display: block; font-size: 20px; }
+.hero-meta .meta-item span { font-size: 12px; opacity: .9; }
+
+/* 卡片 */
+.card { margin: 0 16px; padding: 16px; background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); }
+.card--flat { box-shadow: none; border: 1px solid var(--line); }
+.card--lift { margin-top: -28px; position: relative; z-index: 2; }
+.card + .card { margin-top: 12px; }
+.card-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
+.card-title .link { font-size: 13px; font-weight: 400; color: var(--brand); }
+
+.section-title { margin: 20px 16px 8px; font-size: 14px; font-weight: 600; color: var(--text-2); }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.strong { font-weight: 600; }
+
+/*
+  可复制的邀请码。
+  做成有底色的圆角小块而不是普通文字：它需要"看起来能点"，
+  否则用户只会去手抄那串 8 位码（0/O、1/I 抄错的概率不低），
+  而邀请码现在是唯一的认领凭证，抄错就等于"对方说码不对"。
+  用 <button> 而不是 <span>：键盘可聚焦、读屏可识别，样式在这里抹平。
+*/
+.copy-code {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 0 2px; padding: 1px 7px;
+  border: 0; border-radius: 6px;
+  background: var(--brand-soft); color: var(--brand);
+  font: inherit; line-height: 1.5; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.copy-code__value { font-weight: 600; letter-spacing: .3px; }
+.copy-code__hint { font-size: 11px; opacity: .8; }
+.copy-code:active { background: rgba(25, 137, 250, .22); }
+.center { text-align: center; }
+.mt-8 { margin-top: 8px; } .mt-12 { margin-top: 12px; } .mt-16 { margin-top: 16px; } .mt-24 { margin-top: 24px; }
+.mb-8 { margin-bottom: 8px; } .mb-12 { margin-bottom: 12px; } .mb-16 { margin-bottom: 16px; }
+.px-16 { padding-left: 16px; padding-right: 16px; }
+
+.row { display: flex; align-items: center; gap: 10px; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.row-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* 标签 */
+.chip { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 12px; line-height: 18px; background: #f1f3f7; color: var(--text-2); }
+.chip--brand { background: var(--brand-soft); color: var(--brand-strong); }
+.chip--ok { background: #e7f8f1; color: #0f8a63; }
+.chip--warn { background: #fff4e3; color: #b76a00; }
+.chip--danger { background: #feecec; color: #c62828; }
+.chip--plain { border: 1px solid var(--line); background: #fff; }
+
+/* 列表条目 */
+.list-cell { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; background: #fff; }
+.list-cell + .list-cell { border-top: 1px solid var(--line); }
+.list-cell .icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); font-size: 18px; }
+.list-cell .icon.reminder-time { flex-shrink:0; width:max-content; min-width:calc(5ch + 16px); padding:0 8px; box-sizing:border-box; white-space:nowrap; line-height:1; font-variant-numeric:tabular-nums; }
+.list-cell .body { flex: 1; min-width: 0; }
+.list-cell .body h4 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.list-cell .body p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+/* 键值对 */
+.kv { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; font-size: 14px; }
+.kv + .kv { border-top: 1px solid var(--line); }
+.kv .kv-label { color: var(--muted); flex: none; }
+.kv .kv-value { text-align: right; color: var(--text); word-break: break-word; }
+/*
+  可点的键值行（例如"可访问档案"）。
+  只给真能点的那一行加提示（箭头 + 按下变色）：整列外形一致、其中一行悄悄能点，
+  用户会挨个戳一遍，戳不动的那几个被当成"坏了"——所以要么都像能点，要么明确区分。
+  用 <button> 而不是给 div 挂 @click：键盘可聚焦、读屏能识别，样式在这里抹平。
+*/
+.kv--link {
+  width: 100%; border: 0; border-radius: 0; background: none;
+  font: inherit; text-align: left; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.kv--link .kv-value { display: inline-flex; align-items: center; gap: 4px; }
+.kv--link:active .kv-value, .kv--link:active .kv-label { color: var(--brand); }
+
+/* 快捷入口 */
+.quick-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 0; }
+.quick { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 4px; border-radius: 14px; }
+.quick:active { background: #f5f8fc; }
+.quick .quick-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; font-size: 20px; color: #fff; background: linear-gradient(135deg, #1684e8, #59b6ff); }
+.quick .quick-icon.tone-ok { background: linear-gradient(135deg, #12b981, #5fd6ad); }
+.quick .quick-icon.tone-warn { background: linear-gradient(135deg, #f59e0b, #fbbf24); }
+.quick .quick-icon.tone-danger { background: linear-gradient(135deg, #ef4444, #fb7185); }
+.quick .quick-icon.tone-violet { background: linear-gradient(135deg, #7c5cff, #a78bfa); }
+.quick .quick-icon.tone-slate { background: linear-gradient(135deg, #5b6675, #94a3b8); }
+.quick span { font-size: 12px; color: var(--text-2); }
+
+/* 提示条 */
+.notice { display: flex; gap: 8px; padding: 12px 14px; border-radius: 14px; font-size: 13px; line-height: 1.6; background: var(--brand-soft); color: var(--brand-strong); }
+.notice--warn { background: #fff7e8; color: #a35c00; }
+.notice--danger { background: #fdecec; color: #b3261e; }
+.notice--plain { background: #f6f8fb; color: var(--text-2); }
+.notice .van-icon { margin-top: 2px; flex: none; }
+
+/* 演示数据条 */
+.demo-strip { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 12px; font-size: 12px; color: #8a5a00; background: #fff3d6; }
+.demo-strip .close { color: #a1780f; }
+
+/* 空状态 */
+.empty-wrap { padding: 32px 16px; text-align: center; }
+.empty-wrap .empty-title { margin-bottom: 6px; font-size: 15px; color: var(--text-2); }
+
+/* 底部操作条 */
+.footer-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, .96); border-top: 1px solid var(--line); backdrop-filter: blur(6px); }
+.footer-bar .inner { max-width: 560px; margin: 0 auto; display: flex; gap: 10px; }
+.footer-bar .inner > * { flex: 1; }
+/*
+ * 页面同时存在底部 tabbar 时（例如智能问答页），操作条必须上移让位，
+ * 否则会完全盖住导航栏，用户既看不到也点不到，只能靠浏览器返回退出应用。
+ */
+.footer-bar--above-tabbar {
+  bottom: calc(var(--app-tabbar-height) + var(--app-tabbar-gap) + 8px + env(safe-area-inset-bottom));
+  padding-bottom: 10px;
+}
+/*
+ * 示范提问句：挂在底部操作条里、输入框正上方（见 AiChatView 底栏）。
+ *
+ * 之所以跟着操作条一起 fixed，而不是留在页面顶端：页面顶端的示例会随对话增长
+ * 被气泡顶走、滚上去就看不见了，还可能被后插入的消息盖住。挂进底栏后它始终可见，
+ * 也不会压住任何一条对话文本。
+ *
+ * 代价是底栏变高，下面的 .chat-body 底部留白与 .float-btn 位置要跟着上移，
+ * 否则最后一条回答会被压在新底栏下面点不到（三个值必须一起改）。
+ */
+.footer-bar .examples { max-width: 560px; margin: 0 auto 8px; }
+
+/* 认证页 */
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: linear-gradient(160deg, #edf7ff, #fff); }
+.auth-card { width: min(100%, 440px); padding: 32px 0 26px; border-radius: 22px; background: #fff; box-shadow: 0 12px 34px rgba(20, 104, 180, .12); }
+.brand { padding: 0 26px 24px; text-align: center; }
+.brand span { font-size: 36px; }
+.brand h1 { margin: 10px 0 6px; font-size: 24px; }
+.brand p { margin: 0; color: #778395; font-size: 14px; }
+.action { margin: 24px 26px 0; }
+.switch { margin: 14px 26px 0; text-align: center; color: #788595; font-size: 14px; }
+.demo-accounts { margin: 20px 26px 0; padding: 12px 14px; border-radius: 14px; background: #f6f8fb; font-size: 12px; color: var(--text-2); line-height: 1.8; }
+.demo-accounts b { color: var(--text); }
+.demo-accounts .line { display: flex; justify-content: space-between; gap: 12px; }
+
+/*
+ * AI 会话气泡：底部要同时避开输入条与 tabbar。
+ * 输入条上方还挂了示范提问句（.footer-bar .examples），所以这里比只算输入框时留得更多，
+ * 否则最后一条回答会被压在新底栏下面。
+ */
+.chat-body { padding: 12px 16px calc(180px + var(--app-tabbar-gap) + env(safe-area-inset-bottom)); }
+
+/*
+ * 让滚动条"抓得住"。
+ *
+ * 窄视口 / 移动端模拟下，系统默认给的是覆盖式细滚动条：宽度只有几像素、
+ * 没有独立轨道，鼠标基本抓不到——看起来像"这根条不能拖动"。
+ * 显式声明宽度、轨道与滑块后，它就变成一根正常的、可拖动的桌面滚动条。
+ *
+ * 页面级滚动与容器级滚动都覆盖：这个页面的滚动到底落在哪个元素上，
+ * 会随视口宽度和布局变化（窄屏可能是容器滚、桌面宽屏是整页滚），
+ * 只给其中一个加样式，另一种情形下依然是那根抓不住的细条。
+ */
+.chat-body, html { scrollbar-width: thin; scrollbar-color: #c3ccda transparent; }
+.chat-body::-webkit-scrollbar, html::-webkit-scrollbar { width: 10px; height: 10px; }
+.chat-body::-webkit-scrollbar-track, html::-webkit-scrollbar-track { background: transparent; }
+.chat-body::-webkit-scrollbar-thumb, html::-webkit-scrollbar-thumb {
+  background: #c3ccda; border-radius: 6px;
+  /* 透明边框 + content-box 让滑块比轨道窄，视觉上不至于压满 */
+  border: 2px solid transparent; background-clip: content-box;
+}
+.chat-body::-webkit-scrollbar-thumb:hover, html::-webkit-scrollbar-thumb:hover { background: #9fa9bb; background-clip: content-box; }
+.bubble { max-width: 84%; padding: 11px 14px; border-radius: 16px; font-size: 14px; line-height: 1.65; word-break: break-word; white-space: pre-wrap; }
+.bubble + .bubble { margin-top: 10px; }
+.bubble--user { margin-left: auto; background: var(--brand); color: #fff; border-bottom-right-radius: 6px; }
+.bubble--ai { background: #fff; box-shadow: var(--shadow); border-bottom-left-radius: 6px; }
+.bubble--refusal { background: #fdecec; color: #b3261e; }
+.citation { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12px; color: var(--muted); line-height: 1.7; }
+
+/* 当前所在的那段对话：底色 + 文字标记双重提示（色弱用户看不出高亮，所以必须有文字） */
+.kv--active { background: #eef4ff; border-radius: 10px; }
+.kv--active .kv-label { font-weight: 600; color: var(--brand); }
+.kv-tag { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: var(--brand); color: #fff; font-size: 11px; }
+/* 聊天区顶部"正在查看哪一段"的提示条 */
+.viewing-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 16px 8px; padding: 8px 12px; border-radius: 10px; background: #eef4ff; }
+
+/*
+  悬浮操作按钮（回顶部 / 到底部）。
+  固定在输入条与 tabbar 上方，纵向叠放：靠近输入条的"到底部"更常用（新回答都在下面），
+  放在拇指最容易够到的位置，回顶部落它上面。
+  z-index 高于 .footer-bar(20)：两者正常不重叠，但输入框 placeholder 换行时操作条会变高，
+  按钮宁可压在条上，也不能被半透明的条盖住而看着像禁用。
+*/
+.float-btn { position: fixed; right: 16px; z-index: 30; width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, .96); color: var(--brand); box-shadow: var(--shadow); font-size: 18px; cursor: pointer; }
+/* 底栏上多了示范提问句那一行，按钮整体上移同样的高度，否则会压在输入框上 */
+.float-btn.to-bottom { bottom: calc(142px + var(--app-tabbar-height) + var(--app-tabbar-gap) + 8px + env(safe-area-inset-bottom)); }
+.float-btn.to-top { bottom: calc(194px + var(--app-tabbar-height) + var(--app-tabbar-gap) + 8px + env(safe-area-inset-bottom)); }
+
+/* 静置 3 秒后自动淡出：给定出处，而不是"啪"地消失，否则用户会以为是自己看花了 */
+.float-fade-enter-active, .float-fade-leave-active { transition: opacity .24s ease, transform .24s ease; }
+.float-fade-enter-from, .float-fade-leave-to { opacity: 0; transform: translateY(6px); }
+
+/*
+ * 抽屉顶部的"新建对话"：白底圆角卡片 + 圆形加号，与下方历史拉开层级。
+ * 参考元宝：卡片比列表更醒目，但不需要彩色按钮那么重。
+ */
+.new-chat {
+  display: flex; align-items: center; gap: 10px;
+  padding: 13px 14px; margin-bottom: 18px;
+  border: 1px solid #e8edf3; border-radius: 14px; background: #fff;
+  box-shadow: 0 2px 10px rgba(35, 65, 88, .04);
+  font-size: 15px; font-weight: 500; color: var(--text);
+  cursor: pointer;
+}
+.new-chat:active { background: #f4f7fa; }
+.new-chat > .van-icon {
+  display: grid; place-items: center;
+  width: 24px; height: 24px;
+  border: 1.5px solid currentColor; border-radius: 50%;
+  font-size: 14px; color: #526b7a;
+}
+
+/* 历史抽屉里"今天 / 本周 / 本月"这类分组小标题：只做分隔，不抢标题 */
+.chat-group-title { margin: 18px 0 8px; color: #a0aeb8; font-size: 11px; }
+.chat-group-title:first-child { margin-top: 0; }
+
+/* --------------------------------------------------------------------------
+   AI 历史对话抽屉：多选与批量删除
+   列表区独立滚动、删除条固定在抽屉底部，勾选很多条时不必先滚到底再点删除。
+   -------------------------------------------------------------------------- */
+.history-panel { display: flex; flex-direction: column; height: 100%; background: #fff; }
+.history-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 18px 16px; }
+.history-toolbar { display: flex; align-items: center; justify-content: space-between; }
+.history-manage { padding: 4px 0; font-size: 13px; color: var(--brand); cursor: pointer; }
+
+.select-head { display: flex; align-items: center; gap: 12px; padding: 2px 0 12px; }
+.select-all { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+.select-all .van-icon { font-size: 20px; }
+.select-count { flex: 1; text-align: center; font-size: 14px; font-weight: 600; }
+.select-cancel { padding: 4px 0; font-size: 14px; color: var(--brand); cursor: pointer; }
+
+/*
+ * 对话行：去掉整条硬分隔线，用圆角底色表示当前/选中，行间靠留白分组。
+ * 参考元宝的列表：标题是唯一主角，日期与条数退成很轻的一行小字。
+ */
+.history-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  margin: 0 -8px; padding: 12px 8px;
+  border-radius: 12px; cursor: pointer;
+  /* 长按要触发自定义菜单，不能同时弹出系统的"选择文字 / 存储图片"菜单 */
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+}
+.history-row:active { background: #f4f7fa; }
+.history-row.is-active { background: var(--brand-soft); }
+.history-row.is-selected { background: #f2f8ff; }
+.history-check { flex: none; margin-top: 1px; font-size: 20px; }
+.history-row-body { flex: 1; min-width: 0; }
+.history-row-title {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+  font-size: 15px; line-height: 1.6; color: var(--text); word-break: break-word;
+}
+.history-row-meta { margin-top: 2px; font-size: 11px; color: #a5b2bd; }
+
+.history-delete-bar {
+  flex: none; display: flex; justify-content: flex-end;
+  padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: #fff;
+}
+.history-delete-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 4px; border: 0; background: none;
+  color: var(--danger); font: inherit; font-size: 15px; cursor: pointer;
+}
+.history-delete-btn:disabled { color: #c8d2e0; cursor: not-allowed; }
+
+/* 长按浮层：透明遮罩 + 触点附近的小卡片，层级高于抽屉 */
+.history-menu-mask { position: fixed; inset: 0; z-index: 3000; background: transparent; }
+.history-menu {
+  position: fixed; z-index: 3001; width: 168px; padding: 4px 0;
+  background: #fff; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 14px 36px rgba(16, 36, 61, .24), 0 2px 8px rgba(16, 36, 61, .08);
+}
+.history-menu-item {
+  display: block; width: 100%; padding: 13px 20px;
+  border: 0; background: none; font: inherit; font-size: 15px;
+  color: var(--text); text-align: left; cursor: pointer;
+}
+.history-menu-item + .history-menu-item { border-top: 1px solid #f2f4f8; }
+.history-menu-item:active { background: #f5f7fb; }
+.history-menu-item--danger { color: var(--danger); }
+
+/* 空态问候：没有消息时才出现，给"打开就是空白"一个交代 */
+.greeting { padding: 18px 4px 6px; text-align: center; }
+.greeting h2 { margin: 0 0 8px; font-size: 20px; }
+.greeting p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.75; }
+
+/*
+ * 顶部固定操作条：历史入口、切换档案、安全边界常驻页首，滚动时不参与滚动。
+ * 用同一组品牌色与 hero 连成一片，滚起来看不出"另贴了一条"。
+ */
+.ai-topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--brand); }
+.ai-topbar-spacer { height: 50px; }
+.bar-icon { flex: none; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, .22); color: #fff; font-size: 18px; }
+.bar-btn { padding: 7px 12px; border-radius: 16px; background: rgba(255, 255, 255, .22); color: #fff; font-size: 13px; white-space: nowrap; }
+.bar-icon:active, .bar-btn:active { background: rgba(255, 255, 255, .4); }
+
+/* 告警风险色条 */
+.risk-bar { width: 4px; border-radius: 4px; align-self: stretch; background: var(--brand); }
+.risk-bar.level-LOW { background: var(--warn); }
+.risk-bar.level-MEDIUM { background: #fb8c00; }
+.risk-bar.level-HIGH { background: var(--danger); }
+
+/* 工具类 */
+.text-ok { color: var(--ok); }
+.text-warn { color: var(--warn); }
+.text-danger { color: var(--danger); }
+.text-brand { color: var(--brand); }
+.nowrap { white-space: nowrap; }
+
+/* ==========================================================================
+   PC 端（桌面）适配
+   <768px   手机：现状（底部 tabbar、单列、560px 内容）
+   768-1023 平板：内容放宽到 700px，仍用底部 tabbar
+   ≥1024px  桌面：左侧导航栏取代底部 tabbar，内容 1120px，部分页面改多列
+   医院里医生用 PC 浏览器访问，因此医生相关页面（工作台、医嘱）按桌面优先排版。
+   ========================================================================== */
+
+/* 侧栏默认隐藏，只有桌面端显示 */
+.app-sidebar { display: none; }
+/* 面板容器：移动端不产生任何视觉变化，仅用于桌面端栅格分组 */
+.panel { min-width: 0; }
+
+@media (min-width: 768px) {
+  .content { max-width: 700px; }
+}
+
+@media (min-width: 1024px) {
+  /* ---- 1. 左侧导航取代底部 tabbar ---- */
+  .app-sidebar {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--app-sidebar-width);
+    padding: 16px 12px 12px;
+    background: #fff;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+    z-index: 30;
+  }
+  .app-tabbar-wrap { display: none; }
+  .demo-strip { padding-left: var(--app-sidebar-width); }
+
+  /* ---- 2. 内容区为侧栏让位，并限制宽度避免在宽屏被拉满 ---- */
+  .page { padding-left: var(--app-sidebar-width); padding-bottom: 32px; }
+  .footer-bar { left: var(--app-sidebar-width); }
+  .footer-bar .inner { max-width: 1120px; }
+  /* 示范行与输入行同宽，宽屏下自然排成一行 */
+  .footer-bar .examples { max-width: 1120px; }
+  /* 桌面端底部 tabbar 已隐藏，输入条不再需要为其让位 */
+  .footer-bar--above-tabbar { bottom: 0; }
+  .content { max-width: 1120px; }
+  /* 同样要把示范行的位置算进底部留白 */
+  .chat-body { padding: 12px 16px 140px; }
+  /* 桌面端没有底部 tabbar，但输入条上方多了一行示范，按钮相应下移一点 */
+  .float-btn.to-bottom { bottom: 112px; }
+  .float-btn.to-top { bottom: 164px; }
+  /* 桌面端有左侧栏，固定条从侧栏右侧起，否则会盖住导航 */
+  .ai-topbar { left: var(--app-sidebar-width); }
+
+  .hero, .me-header, .card, .section-title { max-width: 1120px; }
+  .hero, .me-header { margin-left: auto; margin-right: auto; }
+  .card { margin-left: auto; margin-right: auto; }
+  .section-title { margin-left: auto; margin-right: auto; }
+
+  /* 表单过宽不便填写，单独收窄居中 */
+  .content .van-cell-group,
+  .content .van-form { max-width: 760px; margin-left: auto; margin-right: auto; }
+
+  /* ---- 3. 桌面栅格：首页与医生工作台改为两列 ---- */
+  .home-grid,
+  .work-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+  .panel > .card, .panel > .van-skeleton { margin-left: 0; margin-right: 0; }
+  .panel > .section-title { margin: 0 0 8px; }
+
+  /* 首页：hero 通栏，下方两列；卡片不再上移压住 hero */
+  .page--home .home-grid { margin: 20px auto 0; }
+  .page--home .card--lift { margin-top: 0; }
+  .page--home .panel--full { grid-column: 1 / -1; }
+}
+
+/* ---- 侧栏内部样式 ---- */
+.sb-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; }
+.sb-logo { flex: none; }
+.sb-brand-text { display: flex; flex-direction: column; }
+.sb-brand-text strong { font-size: 15px; }
+.sb-brand-text small { font-size: 11px; color: var(--muted); }
+
+.sb-user { padding: 10px; margin-bottom: 8px; border-radius: 12px; background: var(--brand-soft); }
+.sb-user p { margin: 0; }
+.sb-user-name { font-size: 14px; font-weight: 600; }
+.sb-user-role { font-size: 12px; color: var(--brand-strong); margin-top: 2px !important; }
+.sb-user-profile { font-size: 12px; color: var(--text-2); margin-top: 6px !important; line-height: 1.5; }
+
+.sb-nav { display: flex; flex-direction: column; gap: 2px; }
+.sb-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px;
+  font-size: 13px; color: var(--text-2); text-decoration: none; cursor: pointer; }
+.sb-item:hover { background: #f4f7fb; color: var(--text); }
+.sb-item.is-active { background: var(--brand-soft); color: var(--brand-strong); font-weight: 600; }
+.sb-item--danger:hover { background: #feecec; color: #c62828; }
+/* 侧栏未读角标：靠右对齐，与底部导航的数字口径一致（超过 99 显示 99+） */
+.sb-badge {
+  margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px;
+  display: grid; place-items: center;
+  border-radius: 9px; background: var(--danger); color: #fff;
+  font-size: 11px; font-weight: 600; line-height: 1;
+}
+
+.sb-sep { margin: 14px 10px 6px; font-size: 11px; color: var(--muted); }
+
+.sb-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+.sb-version { margin: 8px 10px 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+/* ==========================================================================
+   管理后台：桌面侧栏与表格，移动端悬浮导航与字段卡片。
+   ========================================================================== */
+
+.admin-shell { min-height: 100vh; background: #f2f5fa; }
+
+/* ---- 左侧固定导航 ---- */
+.admin-side {
+  position: fixed; top: 0; bottom: 0; left: 0; z-index: 30;
+  display: flex; flex-direction: column; width: 224px; padding: 16px 12px;
+  background: #10243d; color: #c7d8ee; overflow-y: auto;
+}
+.admin-side-brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; }
+.admin-side-logo { flex: none; }
+.admin-side-brand strong { display: block; font-size: 15px; color: #fff; }
+.admin-side-brand small { display: block; margin-top: 2px; font-size: 11px; color: #8ba4c4; }
+
+.admin-nav { display: flex; flex-direction: column; gap: 2px; }
+.admin-nav-item {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+  font-size: 13px; color: #c7d8ee; text-decoration: none; cursor: pointer;
+}
+.admin-nav-item:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.admin-nav-item.is-active { background: var(--brand); color: #fff; font-weight: 600; }
+
+.admin-side-foot { margin-top: auto; padding: 14px 10px 4px; border-top: 1px solid rgba(255, 255, 255, .12); }
+.admin-side-user { margin: 0; font-size: 13px; font-weight: 600; color: #fff; }
+.admin-side-role { margin: 4px 0 0; font-size: 12px; color: #7fd3ff; }
+.admin-side-note { margin: 10px 0 0; font-size: 11px; line-height: 1.6; color: #8ba4c4; }
+
+/* ---- 主区域 ---- */
+.admin-main { min-height: 100vh; margin-left: 224px; display: flex; flex-direction: column; }
+.admin-main, .admin-top-title, .admin-body { min-width: 0; }
+.admin-mobile-nav { display: none; }
+.admin-more-menu { padding: 24px 20px 20px; }
+.admin-more-menu h2 { margin: 0; font-size: 18px; }
+.admin-more-menu > p { margin: 6px 0 20px; font-size: 13px; color: var(--muted); }
+.admin-more-item {
+  display: flex; align-items: center; gap: 12px; min-height: 54px;
+  margin-top: 8px; padding: 12px 14px; border-radius: 14px;
+  background: var(--bg); color: var(--text); font-size: 14px;
+}
+.admin-more-item > .van-icon { font-size: 20px; }
+.admin-more-item > .van-icon:last-child { margin-left: auto; font-size: 16px; color: var(--muted); }
+.admin-more-item.is-active { color: var(--brand); background: var(--brand-soft); }
+.admin-top {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 24px; background: rgba(255, 255, 255, .96);
+  border-bottom: 1px solid var(--line); backdrop-filter: blur(6px);
+}
+.admin-top-title h1 { margin: 0; font-size: 18px; }
+.admin-top-title p { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.admin-top-actions { display: flex; gap: 8px; flex: none; }
+.admin-body { flex: 1; padding: 20px 24px 40px; }
+
+/* ---- 统计块 ---- */
+.admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.admin-stat {
+  display: block; padding: 16px 18px; color: var(--text); background: #fff;
+  border: 1px solid var(--line); border-radius: 14px; cursor: pointer;
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+.admin-stat:hover { border-color: var(--brand); box-shadow: var(--shadow); }
+.admin-stat:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.admin-stat:active { background: #f8fbff; }
+.admin-stat strong { display: block; font-size: 26px; line-height: 1.25; }
+.admin-stat span { font-size: 12px; color: var(--muted); }
+.admin-stat--brand strong { color: var(--brand); }
+.admin-stat--warn strong { color: var(--warn); }
+.admin-stat--danger strong { color: var(--danger); }
+.admin-stat--ok strong { color: var(--ok); }
+
+/* ---- 功能入口网格 ---- */
+.admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+.admin-entry { padding: 16px 18px; background: #fff; border: 1px solid var(--line); border-radius: 14px; cursor: pointer; }
+.admin-entry:hover { border-color: var(--brand); box-shadow: var(--shadow); }
+.admin-entry-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.admin-entry-desc { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+/* ---- 工具栏与筛选 ---- */
+.admin-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.admin-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.admin-toolbar-spacer { flex: 1; min-width: 0; }
+
+/* ---- 表格 ---- */
+.admin-card { background: #fff; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.admin-table-wrap { overflow-x: auto; }
+.admin-table { width: 100%; min-width: 780px; border-collapse: collapse; font-size: 13px; }
+/* 列较多的页面（告警、审计）用更宽的表格，靠横向滚动兜住窄屏 */
+.admin-table--wide { min-width: 1080px; }
+.admin-table th {
+  padding: 11px 14px; text-align: left; font-weight: 600; white-space: nowrap;
+  color: var(--text-2); background: #f7f9fc; border-bottom: 1px solid var(--line);
+}
+.admin-table td { padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.admin-table tbody tr:hover { background: #f8fbff; }
+.admin-table tbody tr:last-child td { border-bottom: none; }
+.admin-table .col-actions { white-space: nowrap; }
+.admin-table .cell-strong { font-weight: 600; }
+.admin-table .cell-sub { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.55; }
+.admin-table .cell-sub.danger { color: var(--danger); }
+.admin-table td.col-nowrap, .admin-table th.col-nowrap { white-space: nowrap; }
+
+.admin-action-list { margin-top: 6px; }
+.admin-action-list p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.6; }
+
+/* 待办类标记（"已申请重置"）用强调色：它意味着有人正在等管理员动手 */
+.cell-sub--alert { color: var(--brand); }
+
+/* 忘记密码申请面板：与底部弹层保持同样的内边距节奏 */
+.forgot-panel { padding: 20px 16px 24px; }
+
+/* 临时密码：等宽字体 + 拉开字距，避免 0/O、l/1 这类误读；user-select: all 让单击就能整串选中 */
+.temp-password {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 22px; letter-spacing: 3px; text-align: center;
+  padding: 14px 12px; border-radius: 12px;
+  background: #f4f7fc; border: 1px dashed var(--line);
+  user-select: all; word-break: break-all;
+}
+
+.admin-empty { padding: 44px 16px; text-align: center; }
+.admin-empty .admin-empty-title { font-size: 14px; color: var(--text-2); }
+.admin-empty .admin-empty-desc { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+
+/* ---- 分页 ---- */
+.admin-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; font-size: 12px; color: var(--muted); }
+.admin-pager .admin-pager-actions { display: flex; gap: 8px; }
+
+@media (max-width: 1023px) {
+  .admin-side { display: none; }
+  .admin-main { margin-left: 0; }
+  .admin-top { flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .admin-top-title { flex: 1 1 100%; }
+  .admin-top-title h1 { font-size: 20px; }
+  .admin-top-title p { line-height: 1.6; overflow-wrap: anywhere; }
+  .admin-top-actions { width: 100%; justify-content: flex-end; }
+  .admin-body { padding: 16px 16px calc(var(--app-tabbar-height) + var(--app-tabbar-gap) + 24px + env(safe-area-inset-bottom)); }
+  .admin-mobile-nav {
+    position: fixed; z-index: 100; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--app-tabbar-gap) + env(safe-area-inset-bottom));
+    display: flex; gap: 3px; width: calc(100% - 48px); max-width: 420px;
+    height: var(--app-tabbar-height); padding: 4px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, .85); background: rgba(255, 255, 255, .9);
+    box-shadow: 0 8px 30px rgba(27, 55, 88, .14), 0 1px 4px rgba(27, 55, 88, .06);
+    -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  }
+  .admin-mobile-nav-item {
+    display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; min-width: 0; padding: 3px 0; border: 0; border-radius: 999px;
+    font: inherit; font-size: 11px; color: #343e49; background: transparent;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+  }
+  .admin-mobile-nav-item > .van-icon { font-size: 21px; }
+  .admin-mobile-nav-item.is-active { color: var(--brand); background: rgba(22, 132, 232, .1); font-weight: 600; }
+  .admin-mobile-nav-item:focus-visible, .admin-more-item:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
+  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .admin-stat { min-width: 0; padding: 14px; }
+  .admin-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-entry { min-width: 0; padding: 14px; }
+  .admin-entry-title { align-items: flex-start; line-height: 1.5; }
+  .admin-entry-title > .van-icon { flex: none; margin-top: 3px; }
+  .admin-entry-title > span { min-width: 0; }
+  .admin-toolbar > .van-field { width: 100% !important; max-width: 100%; border-radius: 10px; }
+  .admin-filters { max-width: 100%; }
+  .admin-shell .van-popup--bottom { max-height: 85vh; max-height: 85dvh; overflow-y: auto; padding-bottom: env(safe-area-inset-bottom); }
+}
+
+@media (max-width: 767px) {
+  .admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-table-wrap { overflow-x: visible; }
+  .admin-table, .admin-table--wide { display: block; min-width: 0; }
+  /* 保留表头语义，手机上以每个单元格的字段标签展示。 */
+  .admin-table thead {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  .admin-table tbody { display: block; }
+  .admin-table tbody tr { display: block; padding: 10px 0; border-bottom: 10px solid #f2f5fa; }
+  .admin-table tbody tr:last-child { border-bottom: 0; }
+  .admin-table tbody tr:hover { background: transparent; }
+  .admin-table td {
+    display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 3px 10px;
+    padding: 7px 14px; border: 0; line-height: 1.6; overflow-wrap: anywhere;
+  }
+  .admin-table td::before { content: attr(data-label); grid-column: 1; grid-row: 1; font-size: 12px; color: var(--muted); }
+  .admin-table td > * { grid-column: 2; min-width: 0; }
+  .admin-table td.col-nowrap, .admin-table td.col-actions { white-space: normal; }
+  .admin-table td[colspan] { display: block; }
+  .admin-table td[colspan]::before { content: none; }
+  .admin-table td .van-button { justify-self: start; margin: 2px 0; }
+  .admin-table td .van-tag { justify-self: start; align-self: start; }
+  .admin-pager { flex-wrap: wrap; }
+  .admin-pager-actions { margin-left: auto; }
+}
+
+/* 用户清单在手机上也保持紧凑表格，资料与敏感操作集中在详情页。 */
+.admin-user-summary { display: table; min-width: 0; table-layout: fixed; }
+.admin-user-summary thead {
+  display: table-header-group; position: static; width: auto; height: auto;
+  overflow: visible; clip-path: none; white-space: normal;
+}
+.admin-user-summary tbody { display: table-row-group; }
+.admin-user-summary tbody tr { display: table-row; padding: 0; border: 0; cursor: pointer; }
+.admin-user-summary tbody tr:hover { background: #f8fbff; }
+.admin-user-summary th, .admin-user-summary td { padding: 12px; }
+.admin-user-summary th:first-child { width: 58%; }
+.admin-user-summary th:nth-child(2) { width: 26%; }
+.admin-user-summary th:last-child { width: 16%; text-align: center; }
+.admin-user-summary td { display: table-cell; border-bottom: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+.admin-user-summary td::before { content: none; }
+.admin-user-summary td:last-child { text-align: center; }
+.admin-user-summary a:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.admin-user-open { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 36px; }
+.admin-back-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 0; font-size: 14px; }
+.admin-user-fields { margin: 0; padding: 4px 16px; }
+.admin-user-fields > div { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); line-height: 1.6; font-size: 14px; }
+.admin-user-fields > div:last-child { border-bottom: 0; }
+.admin-user-fields dt { color: var(--muted); }
+.admin-user-fields dd { margin: 0; overflow-wrap: anywhere; }
+.admin-user-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+/* ==========================================================================
+   用药提醒 · 页内提醒条
+
+   到期扫描命中后固定在视口底部弹出。它是提醒能力的兜底通道：
+   不依赖通知授权、不依赖 Service Worker，因此即使通知被拒绝或浏览器不支持，
+   用户依然能收到提醒。移动端底部有 tabbar，需要抬高避免遮挡。
+   ========================================================================== */
+
+.reminder-alert {
+  position: fixed; left: 50%; bottom: 16px; z-index: 210;
+  width: min(440px, calc(100vw - 24px)); transform: translateX(-50%);
+  padding: 14px 16px;
+  background: #fff; border: 1px solid var(--brand);
+  border-radius: 16px; box-shadow: 0 12px 32px rgba(16, 36, 61, .22);
+}
+
+.reminder-alert-head { display: flex; align-items: center; gap: 6px; color: var(--brand); font-size: 14px; }
+.reminder-alert-head strong { font-size: 15px; }
+.reminder-alert-close { margin-left: auto; padding: 4px; font-size: 16px; color: var(--muted); cursor: pointer; }
+
+.reminder-alert-body { margin-top: 8px; cursor: pointer; }
+.reminder-alert-body p { margin: 0; line-height: 1.6; }
+.reminder-alert-name { margin-bottom: 2px !important; font-size: 15px; font-weight: 600; }
+
+.slide-up-enter-active, .slide-up-leave-active { transition: opacity .22s ease, transform .22s ease; }
+.slide-up-enter-from, .slide-up-leave-to { opacity: 0; transform: translate(-50%, 12px); }
+
+/* 已到点的任务在列表里做轻量强调，与状态标签区分开 */
+.list-cell--due { background: linear-gradient(90deg, rgba(22, 132, 232, .08), transparent 62%); }
+
+/*
+  「时间槽」：同一服药时间下有多条提醒（两份以上用药计划并行）时的分组。
+  平铺出来的话，08:00 会有好几行只差药名的条目，扫一眼分不清是并行计划还是重复显示。
+  归成一个槽之后时间只出现一次，下面各计划一行、各自独立的状态。
+*/
+.slot-head {
+  display: flex; align-items: baseline; gap: 8px;
+  padding: 12px 16px 6px; background: #fafbfd;
+}
+.slot-head .slot-time {
+  font-size: 17px; font-weight: 700; color: var(--brand);
+  font-variant-numeric: tabular-nums; letter-spacing: .5px;
+}
+.slot-head .slot-count { font-size: 12px; color: var(--muted); }
+
+/* 槽内条目缩进并加连接点，视觉上从属于上面的时间 */
+.list-cell--in-slot { position: relative; padding-left: 44px; }
+.list-cell--in-slot::before {
+  content: ''; position: absolute; left: 20px; top: 21px;
+  width: 8px; height: 8px; border-radius: 50%; background: #d3dce8;
+}
+
+/*
+  已删除计划的残留记录。
+  删除是软删除，已服用/已跳过/已延后的事实会留下来，但它们不再属于任何"在用的计划"。
+  如果不做视觉区分，这些历史和新建计划的待办长得一模一样，用户分不清哪条还在生效。
+*/
+.plan-flag {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+  padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; color: var(--muted);
+  background: #eef1f6; border: 1px solid #dde4ee;
+}
+.list-cell--history { background: linear-gradient(90deg, rgba(138, 148, 163, .10), transparent 62%); }
+.list-cell--history .icon { opacity: .6; }
+.due-flag {
+  display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
+  padding: 1px 7px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; color: #fff; background: var(--brand);
+}
+.due-flag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: due-pulse 1.4s ease-in-out infinite; }
+@keyframes due-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .due-flag::before { animation: none; } }
+
+@media (max-width: 1023px) {
+  .reminder-alert { bottom: calc(var(--app-tabbar-height) + var(--app-tabbar-gap) + 12px + env(safe-area-inset-bottom)); }
+}
+
+/* ==========================================================================
+   Toast 底色修正
+
+   .van-toast 自带深色底，但按组件注入的 .van-popup 规则排在它之后，
+   白底会盖掉深色底，而文字仍是白色 —— 提示弹出来是一个空白框。
+   这里用「两个类」提高特异性，把底色与文字色成对钉死，不依赖注入顺序。
+
+   注：Vant 的 index.css 里没有 --success / --fail 变体样式，
+   它们与普通提示共用同一套深色底，所以无需分别处理。
+   ========================================================================== */
+
+.van-popup.van-toast {
+  background: var(--van-toast-background);
+  color: var(--van-toast-text-color);
+}
+
+/* ==========================================================================
+   服药日历
+   月视图格子只放状态小圆点而不是数字：一格内可能有多条记录（一天多次服药），
+   圆点的顺序与时间一致，比一个汇总色块更能说明"哪一次漏了"。
+   ========================================================================== */
+
+.cal-head { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 4px 0; }
+.cal-head .cal-nav { padding: 8px; font-size: 17px; color: var(--brand); cursor: pointer; }
+.cal-head .cal-nav--disabled { color: #c8d2e0; cursor: not-allowed; }
+.cal-head .cal-month { min-width: 120px; text-align: center; font-size: 16px; font-weight: 600; }
+
+.cal-week { display: grid; grid-template-columns: repeat(7, 1fr); margin-bottom: 6px; }
+.cal-week span { padding: 2px 0; text-align: center; font-size: 12px; color: var(--muted); }
+
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  min-height: 50px; padding: 6px 2px 5px;
+  background: #f7f9fc; border: 1px solid transparent; border-radius: 10px; cursor: pointer;
+}
+.cal-cell--blank { background: transparent; cursor: default; }
+.cal-cell.is-today { border-color: var(--brand); }
+.cal-cell.is-selected { background: var(--brand-soft); border-color: var(--brand); }
+.cal-cell-day { font-size: 13px; color: var(--text-2); }
+.cal-cell.is-selected .cal-cell-day { font-weight: 600; color: var(--brand-strong); }
+
+.cal-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.cal-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #c8d2e0; }
+.cal-dot--COMPLETED { background: var(--ok); }
+.cal-dot--MISSED { background: var(--danger); }
+.cal-dot--SKIPPED { background: #c8d2e0; }
+.cal-dot--PENDING { background: var(--brand); }
+.cal-dot--POSTPONED { background: #a855f7; }
+
+.cal-legend { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.cal-legend--plain { border-top: none; margin-top: 4px; padding-top: 0; }
+.cal-legend-label { color: var(--text-2); font-weight: 600; }
+.cal-legend-item { cursor: pointer; border-radius: 999px; padding: 1px 6px; }
+.cal-legend-item.is-dim { opacity: .4; }
+.cal-legend-item:hover { background: #f1f3f7; }
+
+/*
+  日历标记：环色=哪条用药计划，芯色=该计划当天的汇总状态。
+  两个信息各占一个视觉通道。只按状态着色的话，多份计划并行时格子里会挤满
+  同色的点，既分不清归属、也数不清有几条计划。
+*/
+/* 环与芯之间留一圈白：即使计划色与状态色接近（例如某条计划本来就是绿色），
+   两个同心圆仍然分得开，不会糊成一颗纯色圆点 */
+.cal-dot--plan {
+  width: 10px; height: 10px;
+  border: 2px solid transparent; box-sizing: border-box;
+  box-shadow: inset 0 0 0 1px #fff;
+}
+
+.cal-dot--plan.cal-dot--hollow { background: #fff; }
+.cal-dot--dim { opacity: .16; }
+
+/* 计划卡片上的色点与日历上的环色同源，便于把文字和标记对上 */
+.plan-color-dot {
+  display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 6px; vertical-align: middle;
+}
+.list-cell--pick { cursor: pointer; }
+.list-cell--pick.is-active { background: var(--brand-soft); }
+.list-cell--pick.is-active .body h4 { color: var(--brand-strong); }
+
+/* 某一天的用药内容弹层：点日期弹出，替代原来"日历下方要滚动才看得到"的明细 */
+.day-sheet-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 16px 8px;
+}
+.day-sheet-title { font-size: 16px; font-weight: 600; }
+.day-sheet-body { max-height: 62vh; overflow-y: auto; padding: 0 16px 20px; }
+
+.day-sheet-summary {
+  display: flex; flex-wrap: wrap; gap: 6px 14px;
+  padding: 10px 12px; margin-bottom: 10px;
+  background: #f7f9fc; border-radius: 12px;
+  font-size: 12px; color: var(--muted);
+}
+.day-sheet-summary b { margin-right: 3px; font-size: 15px; color: var(--text); }
+.day-sheet-summary .is-ok b { color: var(--ok); }
+.day-sheet-summary .is-danger b { color: var(--danger); }
+.day-sheet-summary .is-brand b { color: var(--brand); }
+
+.day-sheet-list { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+/* 条目是 RouterLink 渲染的 <a>，要去掉链接自带的下划线与配色，沿用列表样式 */
+.day-sheet-list .list-cell { color: inherit; text-decoration: none; }
+
+.cal-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.cal-stat { padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+.cal-stat strong { display: block; font-size: 21px; line-height: 1.35; }
+.cal-stat span { font-size: 12px; color: var(--muted); }
+.cal-stat--brand strong { color: var(--brand); }
+.cal-stat--ok strong { color: var(--ok); }
+.cal-stat--danger strong { color: var(--danger); }
+
+/* --------------------------------------------------------------------------
+   长者模式（适老化）
+   开关在「设置 → 显示与无障碍」，由 utils/elderMode.js 给 <html> 挂类。
+   挂在 <html> 上的 CSS 变量会级联进所有 Vant 组件：cell、field、button、
+   dialog、toast、picker 一次全放大；下面再补常用文本类与底部导航。
+
+   原则：只放大"读"和"点"的东西，不重排版面结构——重排远比放大更容易
+   把界面弄坏。html.elder-mode 前缀的特异性也高于页面里的 scoped 单类
+   选择器，需要微调个别页面时可直接在这里加规则。
+   -------------------------------------------------------------------------- */
+html.elder-mode {
+  /* Vant 全站字号 */
+  --van-font-size-xs: 12px;
+  --van-font-size-sm: 14px;
+  --van-font-size-md: 17px;
+  --van-font-size-lg: 19px;
+  --van-font-size-xl: 21px;
+  /* 列表与表单（占界面最大头）：字大一点，行也高一点 */
+  --van-cell-font-size: 17px;
+  --van-cell-line-height: 1.7;
+  --van-cell-vertical-padding: 14px;
+  --van-nav-bar-title-font-size: 19px;
+  --van-dialog-font-size: 18px;
+  --van-toast-font-size: 16px;
+  --van-switch-size: 30px;
+  --van-button-normal-font-size: 17px;
+  /* 底部导航整体放大：更高、更好点；页面让位高度读同一个变量，自动跟着变 */
+  --app-tabbar-height: 66px;
+}
+
+/* 首页顶部问候区 */
+html.elder-mode .hero p { font-size: 16px; }
+html.elder-mode .hero h1 { font-size: 27px; }
+html.elder-mode .hero small { font-size: 14px; }
+
+/* 常用文本类 */
+html.elder-mode .section-title { font-size: 16px; }
+html.elder-mode .settings-group-title { font-size: 14px; }
+html.elder-mode .small { font-size: 14px; }
+html.elder-mode .notice { font-size: 15px; }
+html.elder-mode .kv-tag { font-size: 12px; }
+
+/* 列表条目：标题、说明与图标同步放大，点按区域随 padding 变大 */
+html.elder-mode .list-cell { padding: 16px; }
+html.elder-mode .list-cell .icon { width: 44px; height: 44px; border-radius: 13px; font-size: 21px; }
+html.elder-mode .list-cell .body h4 { font-size: 17px; }
+html.elder-mode .list-cell .body p { font-size: 15px; line-height: 1.6; }
+
+/* 聊天气泡与引用：问答是核心阅读场景 */
+html.elder-mode .bubble { font-size: 17px; line-height: 1.8; }
+html.elder-mode .citation { font-size: 14px; }
+
+/* 底部导航：字号与图标随高度放大 */
+html.elder-mode .floating-tabbar .van-tabbar-item { font-size: 13px; }
+html.elder-mode .floating-tabbar .van-tabbar-item__icon { font-size: 25px; }
+
+/* 日历与统计卡上的数字 */
+html.elder-mode .cal-stat strong { font-size: 23px; }
+html.elder-mode .cal-stat span { font-size: 14px; }
+html.elder-mode .day-sheet-title { font-size: 18px; }
+html.elder-mode .day-sheet-summary { font-size: 14px; }
+html.elder-mode .day-sheet-summary b { font-size: 17px; }
+
+/* 登录页：长辈第一次接触的就是这一页 */
+html.elder-mode .login-brand h1 { font-size: 25px; }
+html.elder-mode .login-eyebrow { font-size: 13px; }
+html.elder-mode .login-subtitle { font-size: 16px; }
+html.elder-mode .login-fields .van-field { min-height: 62px; }
+html.elder-mode .login-fields .van-field__control { font-size: 18px; }
+html.elder-mode .login-options .van-checkbox__label { font-size: 15px; }
+html.elder-mode .login-text-button { font-size: 15px; }
+html.elder-mode .login-register { font-size: 15px; }
+html.elder-mode .login-help h2 { font-size: 16px; }
+html.elder-mode .login-help ol { font-size: 14px; }
