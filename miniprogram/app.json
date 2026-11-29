@@ -9,6 +9,7 @@
     "pages/calendar/calendar",
     "pages/channels/channels",
     "pages/plans/plans",
+    "pages/plan-list/plan-list",
     "pages/plan-history/plan-history",
     "pages/plan-code/plan-code",
     "pages/ai/ai",

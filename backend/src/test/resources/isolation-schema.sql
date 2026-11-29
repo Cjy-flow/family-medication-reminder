@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 -- H2 测试库只由 JPA 建 users / roles，其余业务表要在这里补齐，否则注销账号会撞"表不存在"。
 CREATE TABLE IF NOT EXISTS medication_plans (
  id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36),
- paused_at DATETIME NULL
+ paused_at DATETIME NULL, reminder_enabled TINYINT DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS prescriptions (
  id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36),
@@ -147,6 +147,8 @@ ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS schedule_rule VARCHAR(2000
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS start_date DATE;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS end_date DATE;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS status VARCHAR(24);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS paused_at DATETIME NULL;
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS reminder_enabled TINYINT DEFAULT 1;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS dose_amount DECIMAL(10,2);

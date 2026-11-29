@@ -20,8 +20,26 @@
 
   <scroll-view class="pa-body" scroll-y scroll-into-view="{{scrollInto}}" scroll-with-animation>
     <view id="pa-top"></view>
+    <!-- 本人计划保存结果：核对区清空后，这里说明存了什么、当前是否开启提醒 -->
+    <block wx:if="{{savedOpen}}">
+      <view class="card result-card" id="saved-head">
+        <text class="saved-eyebrow {{savedEnabled ? 'saved-eyebrow--on' : 'saved-eyebrow--off'}}">
+          {{savedEnabled ? '提醒已开启' : '已保存 · 未开启提醒'}}
+        </text>
+        <text class="result-title">用药计划已保存</text>
+        <text class="result-line">共 {{savedPlans.length}} 个药品{{savedEnabled ? '，将按设定的服药时间提醒。' : '，暂不发送提醒。'}}</text>
+        <view wx:for="{{savedPlans}}" wx:key="key" class="saved-row">
+          <text class="saved-name">{{item.name}}</text>
+          <text class="saved-tag {{item.on ? 'saved-tag--on' : 'saved-tag--off'}}">{{item.statusLabel}}</text>
+        </view>
+        <view class="primary-btn" bindtap="goPlanList">查看计划列表</view>
+        <view class="ghost-btn" bindtap="resetAll">继续录入另一份</view>
+        <text class="field-hint" wx:if="{{!savedEnabled}}">未启用的计划不会提醒，可在「我的用药计划」里随时开启。</text>
+      </view>
+    </block>
+
     <!-- 家人模式结果页 -->
-    <block wx:if="{{inviteCode}}">
+    <block wx:elif="{{inviteCode}}">
       <view class="card result-card">
         <text class="result-title">家庭计划码已生成</text>
         <text class="result-code">{{inviteCode}}</text>
@@ -313,8 +331,19 @@
         </view>
 
         <view class="ghost-btn" bindtap="addCandidate">＋ 添加另一种药品</view>
+
+        <view class="reminder-choice" wx:if="{{purpose === 'own'}}">
+          <view class="consent" bindtap="toggleStartReminder">
+            <view class="check {{startReminder ? 'check--on' : ''}}"></view>
+            <text class="consent-text">保存用药计划并立即开启用药提醒</text>
+          </view>
+          <text class="reminder-choice-hint">{{startReminder
+            ? '保存后按设定的服药时间开始提醒。'
+            : '先保存计划，不发送提醒；之后可在「我的用药计划」里开启。'}}</text>
+        </view>
+
         <view class="primary-btn {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">
-          {{purpose === 'family' ? '核对并生成家庭计划码' : '核对并保存用药计划'}}
+          {{purpose === 'family' ? '核对并生成家庭计划码' : (startReminder ? '核对并保存用药计划' : '核对并保存（暂不提醒）')}}
         </view>
         <text class="foot-note">识别只生成草稿，计划以你的核对结果为准。不会把说明书通用用法自动认定为个人医嘱。</text>
       </block>

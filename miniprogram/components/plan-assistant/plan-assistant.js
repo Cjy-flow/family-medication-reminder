@@ -232,7 +232,13 @@ Component({
     // 未核对完的草稿（服务端 PENDING）：中断录入后回来继续，或删除不要的
     draftsOpen: false,
     draftsLoading: false,
-    drafts: []
+    drafts: [],
+    // 保存时是否立即开启提醒：默认开启；不勾选则只保存计划，可稍后在计划列表开启
+    startReminder: true,
+    // 保存结果：核对区会被清空，结果卡负责说明"刚保存了什么、现在是什么状态"
+    savedOpen: false,
+    savedPlans: [],
+    savedEnabled: true
   },
 
   lifetimes: {
@@ -993,6 +999,12 @@ Component({
 
   /* ---------- 保存 ---------- */
 
+  /** 保存计划与开启提醒是两件事：允许先存下来，稍后在计划列表里开启 */
+  toggleStartReminder() {
+    if (this.data.busy) return
+    this.setData({ startReminder: !this.data.startReminder })
+  },
+
   save() {
     if (this.data.busy) return
     if (this.data.sourceType !== 'MANUAL' && !this.data.draftId) {
@@ -1079,14 +1091,17 @@ Component({
       return
     }
 
+    const startReminder = this.data.startReminder
     const content = this.data.purpose === 'family'
       ? '将为指定账号生成家庭计划码，共 ' + plans.length + ' 个药品。请确认药名、用量、疗程和时间均与原始资料一致。'
-      : '将为所选档案创建提醒，共 ' + plans.length + ' 个药品。请确认药名、用量、疗程和时间均与原始资料一致。'
+      : startReminder
+        ? '将为所选档案创建 ' + plans.length + ' 个药品的用药计划，并立即开启提醒。请确认药名、用量、疗程和时间均与原始资料一致。'
+        : '将为所选档案保存 ' + plans.length + ' 个药品的用药计划，但暂不开启提醒；可稍后在计划列表开启。请确认药名、用量、疗程和时间均与原始资料一致。'
 
     wx.showModal({
       title: '核对并确认',
       content,
-      confirmText: '确认保存',
+      confirmText: this.data.purpose === 'family' ? '生成计划码' : (startReminder ? '确认保存' : '保存计划'),
       success: (res) => {
         if (res.confirm) this.doConfirm(plans)
       }
@@ -1095,6 +1110,7 @@ Component({
 
   doConfirm(plans) {
     this.setData({ busy: true })
+    const startReminder = this.data.purpose === 'family' ? true : this.data.startReminder
     const manualText = plans
       .map((p) => p.medicineName + '\n用法用量：' + p.dosageText + '\n时刻：' + p.times.join('、') +
         '\n' + p.startDate + '起，共' + p.durationDays + '天，' +
@@ -1116,7 +1132,8 @@ Component({
           confirmed: true,
           recipientUsername: this.data.purpose === 'family' ? this.data.recipientUsername.trim() : null,
           plans,
-          replacesPlanId: null
+          replacesPlanId: null,
+          startReminder
         })
       )
       .then((result) => {
@@ -1135,15 +1152,40 @@ Component({
           app.globalData.profileId = this.data.profileId
           api.switchProfile(this.data.profileId).catch(() => {})
         }
-        wx.showModal({
-          title: '已保存',
-          content: '共 ' + plans.length + ' 个药品的用药计划和提醒已创建。',
-          showCancel: false,
-          confirmText: '去提醒页',
-          success: () => wx.switchTab({ url: '/pages/reminders/reminders' })
+        /*
+         * 保存后清空核对区，结果改由结果卡呈现：
+         * 用户看到的"表单被清空"必须同时配有"存了什么、状态是什么、去哪里管理"，
+         * 否则清空只会被理解为内容丢失。
+         */
+        this.setData({
+          savedOpen: true,
+          savedEnabled: startReminder,
+          savedPlans: plans.map((p, index) => ({
+            key: p.medicineName + '|' + p.startDate + '|' + index,
+            name: p.medicineName,
+            statusLabel: startReminder ? '提醒中' : '未启用提醒',
+            on: startReminder
+          })),
+          candidates: [blankCandidate()],
+          draftReady: false,
+          draftId: '',
+          originalText: '',
+          model: '',
+          text: '',
+          textCount: 0,
+          filePath: '',
+          consent: false,
+          inviteCode: '',
+          expiresAt: ''
         })
+        this.scrollToId('saved-head')
       })
       .catch(() => this.setData({ busy: false }))
+  },
+
+  /** 结果卡的主动作：计划保存后最需要看到的是列表里的状态，而不是另一个提醒列表 */
+  goPlanList() {
+    wx.navigateTo({ url: '/pages/plan-list/plan-list' })
   },
 
   scrollToId(id) {
@@ -1169,7 +1211,9 @@ Component({
       filePath: '',
       consent: false,
       inviteCode: '',
-      expiresAt: ''
+      expiresAt: '',
+      savedOpen: false,
+      savedPlans: []
     })
   },
 

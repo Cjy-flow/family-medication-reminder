@@ -1,0 +1,57 @@
+<view class="page pl-page">
+  <view class="card">
+    <view class="between">
+      <text class="h2">我的用药计划</text>
+      <text class="pl-count" wx:if="{{total}}">共 {{total}} 个</text>
+    </view>
+    <text class="tiny muted pl-intro">保存后的计划都在这里。未启用的计划不会提醒，可随时开启；暂停中的计划可恢复。</text>
+  </view>
+
+  <scroll-view class="pl-tabs" scroll-x enhanced show-scrollbar="{{false}}">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="pl-tab {{status === item.key ? 'pl-tab--on' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="switchStatus"
+    >{{item.label}}</view>
+  </scroll-view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <view wx:elif="{{!items.length}}" class="card pl-empty">
+    <text class="pl-empty-title">{{status === 'PLANS' ? '还没有保存过用药计划' : '这个状态下没有计划'}}</text>
+    <text class="pl-empty-desc" wx:if="{{status === 'PLANS'}}">在计划录入助手里核对保存后，计划会出现在这里；保存时可选择是否立即开启提醒。</text>
+    <view class="pl-primary" wx:if="{{status === 'PLANS'}}" bindtap="openAssistant">去录入用药计划</view>
+  </view>
+
+  <view wx:for="{{items}}" wx:key="key" class="card pl-card">
+    <view class="between pl-title-row">
+      <text class="h2 pl-name">{{item.medicineName}}</text>
+      <text class="tag {{item.statusCls}}">{{item.statusLabel}}</text>
+    </view>
+    <text class="pl-line pl-dosage">{{item.dosageLine}}</text>
+    <text class="pl-line">服药时间 {{item.timesText}}</text>
+    <view class="pl-meta">
+      <text class="pl-period">{{item.periodText}}</text>
+      <text wx:if="{{item.cycleText}}" class="pl-cycle">{{item.cycleText}}</text>
+    </view>
+    <text class="pl-source">{{item.sourceLabel}}</text>
+
+    <view class="pl-actions" wx:if="{{item.canEnable}}">
+      <text class="pl-hint">未启用期间不会发送提醒</text>
+      <view class="pl-btn pl-btn--primary" data-index="{{index}}" catchtap="enablePlan">开启用药提醒</view>
+    </view>
+    <view class="pl-actions" wx:elif="{{item.canResume}}">
+      <text class="pl-hint">恢复后按原时间继续提醒</text>
+      <view class="pl-btn pl-btn--ghost" data-index="{{index}}" catchtap="resumePlan">恢复提醒</view>
+    </view>
+    <text class="pl-ended" wx:elif="{{item.historyStatus === 'ENDED'}}">疗程已结束，记录保留可查</text>
+  </view>
+
+  <view class="pl-more" wx:if="{{items.length < total}}" bindtap="loadMore">加载更多</view>
+
+  <view class="foot-note">
+    <text>这里只展示当前档案的计划；已删除的计划可在「过往计划」中溯源。</text>
+  </view>
+</view>

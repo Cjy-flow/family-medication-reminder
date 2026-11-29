@@ -86,15 +86,17 @@
 | PUT | `/reminders/plans/{planId}/medicine` | 更正药品 |
 | POST | `/reminders/plans/{planId}/pause` | **暂停提醒**（`V29`）：置 `paused_at`，作废未来的待服剂次，返回 `cancelledTasks`；已过时刻未确认的剂次保留，暂停不能当作逃避补记的开关 |
 | POST | `/reminders/plans/{planId}/resume` | **恢复提醒**（`V29`）：清暂停标记，按 `schedule_rule` 的时间点重算排期（读不到才退回任务反推），返回 `{added, restored, skippedDuringPause}`；暂停期间错过的剂次记为「跳过」而非漏服 |
+| POST | `/reminders/plans/{planId}/enable` | **开启未启用的计划**（`V30`）：按 `schedule_rule` 排期，已过去的时刻记为跳过；重复开启返回 409，疗程已结束返回 409 |
+| GET | `/reminders/plan-history` | 计划列表：`profileId` 必填，`status` 取 `PLANS`（未删除全集）/ `ACTIVE`（提醒中）/ `DISABLED`（未启用）/ `PAUSED` / `ENDED` / `STOPPED` / `DELETED` / `ALL`（历史）；返回 `reminderEnabled` 与 `historyStatus` |
 | DELETE | `/reminders/plans/{planId}` | **停止计划**（软删除，不可恢复）：作废待服剂次、保留已发生的服药记录 |
 | GET | `/medication-records` | 查询不可变服药记录 |
 | GET | `/admin/alarms` | 管理员查询告警 |
 | POST | `/admin/alarms/{id}/actions` | 处置、关闭、误报或升级告警 |
 | GET | `/admin/audit-logs` | 管理员查询审计留痕（操作人、动作、对象、结果） |
 
-**档案 / 计划 / 提醒 / 记录四层关系**：档案（`medication_profiles`）是「谁的容器」，计划（`medication_plans`）是「怎么吃的规则」（药名、用量、时刻、周期、库存），提醒任务（`reminder_tasks`）是规则按日期实例化的「哪天哪刻叫你」，服药记录是不可变的确认事实。提醒永远从计划派生，没有独立于计划的提醒开关——`uk_plan_schedule(plan_id, scheduled_at)` 唯一键保证同一计划同一时刻只有一条任务。改计划时通过 `reconcile` 重算未来排期，已发生的记录一律不动。
+**档案 / 计划 / 提醒 / 记录四层关系**：档案（`medication_profiles`）是「谁的容器」，计划（`medication_plans`）是「怎么吃的规则」（药名、用量、时刻、周期、库存），提醒任务（`reminder_tasks`）是规则按日期实例化的「哪天哪刻叫你」，服药记录是不可变的确认事实。提醒永远从计划派生——`uk_plan_schedule(plan_id, scheduled_at)` 唯一键保证同一计划同一时刻只有一条任务。改计划时通过 `reconcile` 重算未来排期，已发生的记录一律不动。
 
-**计划三态（ACTIVE / PAUSED / STOPPED）**：`paused_at` 为空且未软删除即 `ACTIVE`；`POST /pause` 置 `paused_at` 进入 `PAUSED`（可逆，随时 `/resume`）；`DELETE` 置 `deleted_at` 进入 `STOPPED`（不可逆，只留历史）。暂停与停止都只作废**未来待服**剂次，区别在于能否恢复、以及暂停期间错过的剂次记为「跳过」而非「漏服」。过往计划查询新增 `PAUSED` 状态标签，可在历史里直接恢复。已暂停计划重复 `/pause`、未暂停计划 `/resume` 均返回 409。
+**计划四态（ACTIVE / DISABLED / PAUSED / STOPPED）**：`reminder_enabled=0` 表示「已保存但未启用提醒」，此时不生成任何 `reminder_tasks`，用 `POST /enable` 开启；`paused_at` 非空且未软删除为 `PAUSED`（可逆，`/resume`）；`deleted_at` 非空为 `STOPPED`（不可逆，只留历史）；其余为 `ACTIVE`。过期计划统一显示为 `ENDED`，即使它从未开启过提醒——过期的计划不能再被开启，留在「未启用」里只会误导。暂停与停止都只作废**未来待服**剂次，区别在于能否恢复、以及暂停期间错过的剂次记为「跳过」而非「漏服」。`POST /pause` 对未启用计划返回 409；未暂停计划 `/resume`、已启用计划 `/enable` 同样返回 409。
 
 日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`；今天的剂次保持待服，留给本日内补记，是否自动落成记录由「超时自动记录漏服」开关决定。**延后谱系按一个剂次归并，且终态优先**：一剂「延后后已服用」的药记为 `COMPLETED`，不会被算成延后或漏服。
 
@@ -107,7 +109,7 @@
 | POST | `/plan-imports/manual` | 表单填写：不识别，直接按手填内容建草稿 |
 | GET | `/plan-imports` | **我的待核对草稿**：返回 `DraftSummary[]`（id / sourceType / purpose / profileId / createdAt / summary / candidateCount / imageAvailable），只列本人的 `PENDING` 计划类草稿，按时间倒序最多 20 条 |
 | GET | `/plan-imports/{id}` | 取回完整草稿（`originalText` / `candidates` / `model` / `imageAvailable`），用于「继续编辑」；只允许本人的 `PENDING` 草稿 |
-| POST | `/plan-imports/{id}/confirm` | 人工核对后确认：`confirmed` 必须为 true，逐项提交 `plans`；本人模式建提醒，家人模式返回家庭计划码 |
+| POST | `/plan-imports/{id}/confirm` | 人工核对后确认：`confirmed` 必须为 true，逐项提交 `plans`；`startReminder` 缺省按 true（立即开启提醒），显式传 false 则只保存计划、不生成提醒任务，可在计划列表用 `/enable` 开启；本人模式建计划，家人模式返回家庭计划码 |
 | DELETE | `/plan-imports/{id}` | **丢弃草稿**：置 `DISCARDED` 并清空原文与图片，返回 `{id, status, imageCleared}` |
 | GET | `/plan-sources/{id}/image` | 读取草稿关联的原始图片（仅本人，不缓存） |
 
@@ -116,6 +118,7 @@
 **草稿生命周期（`V29`）**：`plan_imports.status` 取 `PENDING`（默认）→ `CONFIRMED`（确认生成计划）/ `DISCARDED`（用户主动丢弃或 7 天超时清理）。设计要点：
 
 - **可以不立即应用**：草稿建好后不会自动排提醒，只有 `confirm` 才创建计划；中途离开小程序可随时通过 `GET /plan-imports` 回到「我的草稿」继续编辑或删除。
+- **保存与开启提醒是两件事（`V30`）**：`confirm` 可带 `startReminder=false`，计划以 `reminder_enabled=0` 落库且不产生剂次；用户在「我的用药计划」里点「开启用药提醒」后才按 `schedule_rule` 排期。老客户端不传该字段时仍按立即开启处理。
 - **丢弃不删行**：审计需要保留「谁在何时放弃了哪份资料」，但原文与原始图片属于个人健康信息，必须一并清空（脱敏留行）；`CREDENTIAL` 认证材料不走清理，避免破坏审核取证链。
 - **状态不可逆**：`DISCARDED` 草稿的详情与 `confirm` 都返回 404，不能复活；`CONFIRMED` 草稿的 `confirm` 幂等返回同一批 `planId`，不会重复建计划；对已确认草稿再 `DELETE`/`GET` 返回 409。
 - **自动清理**：Quartz `planImportCleanupJob` 每天把超过 7 天仍未确认的 `PENDING` 草稿批量置为 `DISCARDED` 并脱敏，避免含 `MEDIUMBLOB` 原图的孤儿草稿永久留库。

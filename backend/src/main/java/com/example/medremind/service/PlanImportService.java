@@ -155,7 +155,9 @@ public class PlanImportService {
         } else {
             String profileId=source.get("profile_id").toString();
             requireSelfPlanProfile(user,profileId);
-            result=new ConfirmResult(createPlans(user,profileId,req.plans(),id,null,null),null,null);
+            // 缺省立即开启：老版本客户端不传该字段时保持原有"确认即提醒"的行为
+            boolean startReminder=req.startReminder()==null||req.startReminder();
+            result=new ConfirmResult(createPlans(user,profileId,req.plans(),id,null,null,startReminder),null,null);
         }
         jdbc.update("UPDATE plan_imports SET confirmed_result=?, status='CONFIRMED' WHERE id=?",encode(result),id);
         return result;
@@ -326,7 +328,8 @@ public class PlanImportService {
             else jdbc.update("UPDATE medication_plans SET end_date=CASE WHEN end_date>? THEN ? ELSE end_date END WHERE id=?",java.sql.Date.valueOf(replacementStart.minusDays(1)),java.sql.Date.valueOf(replacementStart.minusDays(1)),oldId);
             jdbc.update("UPDATE reminder_tasks SET status='CANCELLED' WHERE plan_id=? AND status='PENDING' AND scheduled_at>=? AND NOT EXISTS (SELECT 1 FROM medication_records r WHERE r.reminder_task_id=reminder_tasks.id)",oldId,Timestamp.valueOf(LocalDate.parse(plans.get(0).startDate()).atStartOfDay()));
         }
-        var result=new ConfirmResult(createPlans(user,request.profileId(),plans,invite.get("source_id").toString(),invite,doctor),null,null);
+        // 计划码接收是既定医嘱/代录，没有"暂不提醒"的语义，接收后一律立即开启
+        var result=new ConfirmResult(createPlans(user,request.profileId(),plans,invite.get("source_id").toString(),invite,doctor,true),null,null);
         if(invite.get("replaces_plan_id")!=null) audit.record(user,"DOCTOR_PLAN_REVISION_ACCEPT","用药计划",result.planIds().get(0),"SUCCESS",Map.of("previousPlanId",invite.get("replaces_plan_id")));
         jdbc.update("UPDATE doctor_plan_invitations SET accepted_by=?,accepted_profile_id=?,accepted_result=? WHERE id=?",user.getId(),request.profileId(),encode(result),invite.get("id"));
         if(doctor!=null) {
@@ -351,7 +354,7 @@ public class PlanImportService {
         catch(com.fasterxml.jackson.core.JsonProcessingException e) {throw new IllegalStateException(e);}
         return null;
     }
-    private List<String> createPlans(User user,String profileId,List<Candidate> plans,String sourceId,Map<String,Object> invite,Doctor doctor) {
+    private List<String> createPlans(User user,String profileId,List<Candidate> plans,String sourceId,Map<String,Object> invite,Doctor doctor,boolean startReminder) {
         jdbc.queryForList("SELECT id FROM medication_profiles WHERE id=? FOR UPDATE",profileId);
         List<String> ids=new ArrayList<>();
         for(Candidate p:plans) {
@@ -374,7 +377,12 @@ public class PlanImportService {
             reminders.insertPlan(planId,profileId,medicineId,source,creator,p.dosageText(),
                 p.doseAmount(),doseUnit,"每"+p.intervalDays()+"天，服药日"+p.times().size()+"次",
                 p.totalQuantity(),p.totalQuantity(),quantityUnit,rule,start,end,expiry);
-            for(int day=0;day<p.durationDays();day+=p.intervalDays()) for(String time:p.times()) {
+            /*
+             * 未勾选「立即开启提醒」时只落计划，不生成任何剂次：
+             * 没有待服任务的计划不会触发提醒，用户在计划列表里开启时再按 schedule_rule 排期。
+             */
+            if(!startReminder) reminders.setReminderEnabled(planId,false);
+            else for(int day=0;day<p.durationDays();day+=p.intervalDays()) for(String time:p.times()) {
                 LocalDateTime at=LocalDateTime.of(start.plusDays(day),LocalTime.parse(time)); boolean past=!at.isAfter(LocalDateTime.now());
                 String task=reminders.upsertTask(planId,at,past?"SKIPPED":"PENDING");
                 if(past) reminders.insertRecord(UUID.randomUUID().toString(),task,"SKIPPED",p.medicineName(),user.getId(),"USER","计划确认时该时间点已过");
@@ -382,7 +390,7 @@ public class PlanImportService {
             jdbc.update("INSERT INTO plan_origins(plan_id,source_id,invitation_id,provided_by,provided_name,institution_name,confirmed_by) VALUES(?,?,?,?,?,?,?)",
                 planId,sourceId,invite==null?null:invite.get("id"),provider,invite==null?user.getDisplayName():invite.get("doctor_name"),doctor==null?null:doctor.institutionName(),user.getId());
             if(invite!=null && invite.get("replaces_plan_id")!=null) jdbc.update("UPDATE plan_origins SET previous_plan_id=? WHERE plan_id=?",invite.get("replaces_plan_id"),planId);
-            audit.record(user,"PLAN_IMPORT_CONFIRM","用药计划",planId,"SUCCESS",Map.of("sourceId",sourceId,"sourceType",source));
+            audit.record(user,"PLAN_IMPORT_CONFIRM","用药计划",planId,"SUCCESS",Map.of("sourceId",sourceId,"sourceType",source,"startReminder",startReminder));
             ids.add(planId);
         }
         return ids;

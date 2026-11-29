@@ -524,6 +524,40 @@ public class ReminderRepository {
 
     /* ------------------------------ 暂停与恢复 ------------------------------ */
 
+    /**
+     * 保存计划时可以选择"先不开启提醒"。
+     * 未启用的计划不生成任何待服剂次，因此列表里不会出现"待服 0 个剂次"的假进行中计划；
+     * 开启时由 ReminderService 按 schedule_rule 重算排期。
+     */
+    public void setReminderEnabled(String planId, boolean enabled) {
+        jdbc.update("UPDATE medication_plans SET reminder_enabled = ? WHERE id = ?", enabled ? 1 : 0, planId);
+    }
+
+    /** 兼容 MySQL(TINYINT) 与 H2(BOOLEAN/INT) 的取值差异；缺列或空值按启用处理 */
+    public boolean isReminderEnabled(String planId) {
+        List<Object> rows = jdbc.queryForList("SELECT reminder_enabled FROM medication_plans WHERE id = ?",
+            Object.class, planId);
+        if (rows.isEmpty() || rows.get(0) == null) return true;
+        Object value = rows.get(0);
+        if (value instanceof Boolean bool) return bool;
+        if (value instanceof Number number) return number.intValue() != 0;
+        String text = String.valueOf(value);
+        return !("0".equals(text) || "false".equalsIgnoreCase(text));
+    }
+
+    /** 开启提醒所需的原始排期：未启用的计划没有任务，只能从计划本身读回 */
+    public record PlanSchedule(String startDate, String endDate, String scheduleRule) { }
+
+    public PlanSchedule findPlanSchedule(String planId) {
+        return jdbc.query("SELECT start_date, end_date, schedule_rule FROM medication_plans WHERE id = ?",
+            (rs, index) -> {
+                Date start = rs.getDate("start_date");
+                Date end = rs.getDate("end_date");
+                return new PlanSchedule(start == null ? null : start.toLocalDate().toString(),
+                    end == null ? null : end.toLocalDate().toString(), rs.getString("schedule_rule"));
+            }, planId).stream().findFirst().orElse(null);
+    }
+
     /** 暂停计划：只标记时刻，不动 status——"已暂停"与"已停止"是两件事，后者不可恢复 */
     public void pausePlan(String planId) {
         jdbc.update("UPDATE medication_plans SET paused_at = NOW() WHERE id = ?", planId);

@@ -41,7 +41,12 @@ public final class PlanImportDtos {
         @AssertTrue(message="请先核对并确认计划内容") boolean confirmed,
         @Size(max=64) String recipientUsername,
         @NotEmpty @Size(max=12) List<@Valid Candidate> plans,
-        @Size(max=36) String replacesPlanId) { }
+        @Size(max=36) String replacesPlanId,
+        /**
+         * 保存时是否立即开启提醒。缺省（null）按 true 处理：老版本客户端没有这个选项，
+         * 原来"确认即开始提醒"的行为不能因为新增勾选框而悄悄改变。
+         */
+        Boolean startReminder) { }
     public record AcceptRequest(@NotBlank String profileId, @AssertTrue boolean confirmed) { }
     public record Draft(String id, String originalText, String sourceType, String model,
                         Object candidates, boolean imageAvailable) { }

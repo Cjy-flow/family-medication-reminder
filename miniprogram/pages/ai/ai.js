@@ -490,7 +490,8 @@ Page({
       wx.navigateTo({ url: '/pages/plan-code/plan-code' })
       return
     }
-    wx.switchTab({ url: '/pages/reminders/reminders' })
+    // 计划列表是保存结果与开启提醒的落脚点，不再跳到以"今日待办"为主的提醒页
+    wx.navigateTo({ url: '/pages/plan-list/plan-list' })
   },
 
   /* ---------- 管理 ---------- */

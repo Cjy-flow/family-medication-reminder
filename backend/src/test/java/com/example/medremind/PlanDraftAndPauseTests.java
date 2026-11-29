@@ -183,6 +183,54 @@ class PlanDraftAndPauseTests {
         mvc.perform(post("/api/v1/reminders/plans/"+planId+"/resume").header("Authorization",token(a))).andExpect(status().isConflict());
     }
 
+    @Test void saveWithoutEnablingCanBeOpenedFromPlanList()throws Exception {
+        String draft=manualDraft();
+        Map<String,Object> request=new LinkedHashMap<>();
+        request.put("confirmed",true);
+        request.put("plans",List.of(plan()));
+        request.put("startReminder",false);
+        String planId=body(mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(a))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
+            .andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
+
+        // 未勾选立即开启：计划落库，但不产生任何待服剂次
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=?",Integer.class,planId));
+        assertFalse(reminderEnabled(planId));
+
+        // 计划列表（PLANS）里可见，状态为"未启用提醒"
+        var plans=body(mvc.perform(get("/api/v1/reminders/plan-history").param("profileId",profile)
+            .param("status","PLANS").header("Authorization",token(a))).andExpect(status().isOk()).andReturn());
+        var item=findPlan(plans,planId);
+        assertEquals("DISABLED",item.get("historyStatus").asText());
+        assertEquals("未启用提醒",item.get("statusLabel").asText());
+        assertFalse(item.get("reminderEnabled").asBoolean());
+
+        // 开启提醒：按 schedule_rule 排出未来的剂次（2 天 × 2 个时刻）
+        var enabled=body(mvc.perform(post("/api/v1/reminders/plans/"+planId+"/enable")
+            .header("Authorization",token(a))).andExpect(status().isOk()).andReturn());
+        assertTrue(reminderEnabled(planId));
+        assertEquals(4,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='PENDING'",Integer.class,planId));
+        assertEquals(4,enabled.get("added").asInt());
+        mvc.perform(post("/api/v1/reminders/plans/"+planId+"/enable").header("Authorization",token(a))).andExpect(status().isConflict());
+
+        // 开启后进入"提醒中"页签，不再是未启用
+        var active=body(mvc.perform(get("/api/v1/reminders/plan-history").param("profileId",profile)
+            .param("status","ACTIVE").header("Authorization",token(a))).andExpect(status().isOk()).andReturn());
+        assertEquals("ACTIVE",findPlan(active,planId).get("historyStatus").asText());
+    }
+
+    @Test void confirmDefaultsToStartingReminderForOldClients()throws Exception {
+        String planId=createPlan();
+        assertTrue(reminderEnabled(planId));
+        assertEquals(4,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='PENDING'",Integer.class,planId));
+    }
+
+    private boolean reminderEnabled(String planId) {
+        Object value=jdbc.queryForObject("SELECT reminder_enabled FROM medication_plans WHERE id=?",Object.class,planId);
+        if(value instanceof Boolean bool) return bool;
+        return value instanceof Number number && number.intValue()!=0;
+    }
+
     private JsonNode findPlan(JsonNode history,String planId) {
         for(JsonNode item:history.get("items")) if(planId.equals(item.get("id").asText())) return item;
         fail("历史计划列表里找不到 "+planId);

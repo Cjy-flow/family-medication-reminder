@@ -615,6 +615,9 @@ public class ReminderService {
     @Transactional
     public ReminderDtos.PausePlanResult pausePlan(User user, String planId) {
         ReminderRepository.PlanRef plan = editablePlan(user, planId, "EDIT_OWN_REMINDER");
+        if (!reminders.isReminderEnabled(planId)) {
+            throw new BusinessException("PLAN_NOT_ENABLED", "该计划尚未开启提醒，无需暂停", HttpStatus.CONFLICT);
+        }
         if (plan.pausedAt() != null) {
             throw new BusinessException("PLAN_ALREADY_PAUSED", "该计划已处于暂停状态", HttpStatus.CONFLICT);
         }
@@ -639,19 +642,32 @@ public class ReminderService {
         if (plan.pausedAt() == null) {
             throw new BusinessException("PLAN_NOT_PAUSED", "该计划未暂停，无需恢复", HttpStatus.CONFLICT);
         }
+        if (!reminders.isReminderEnabled(planId)) {
+            throw new BusinessException("PLAN_NOT_ENABLED", "该计划尚未开启提醒", HttpStatus.CONFLICT);
+        }
         reminders.clearPausedAt(planId);
 
         List<TaskRow> all = reminders.findTasksOfPlans(List.of(planId));
-        if (all.isEmpty()) {
-            throw new BusinessException("REMINDER_PLAN_NOT_FOUND", "该用药计划没有任何提醒", HttpStatus.NOT_FOUND);
-        }
-        TaskRow sample = all.get(0);
+        ReminderRepository.PlanSchedule schedule = reminders.findPlanSchedule(planId);
         List<String> times = timesFromRule(planId);
-        if (times.isEmpty()) times = timesOf(all);
-        if (times.isEmpty()) times = List.of("08:00");
-        int intervalDays = sample.intervalDays() == null ? 1 : sample.intervalDays();
-        int durationDays = durationOf(sample);
-        LocalDate start = orToday(sample.startDate());
+        int intervalDays;
+        int durationDays;
+        LocalDate start;
+        if (!all.isEmpty()) {
+            TaskRow sample = all.get(0);
+            if (times.isEmpty()) times = timesOf(all);
+            intervalDays = sample.intervalDays() == null ? 1 : sample.intervalDays();
+            durationDays = durationOf(sample);
+            start = orToday(sample.startDate());
+        } else {
+            // 只保存、从未排期的计划也可能走到这里：从计划本身读回规则，而不是当成"没有提醒"
+            intervalDays = ruleInt(schedule == null ? null : schedule.scheduleRule(), "intervalDays", 1);
+            durationDays = scheduleDuration(schedule);
+            start = orToday(schedule == null ? null : schedule.startDate());
+        }
+        if (times.isEmpty()) {
+            throw new BusinessException("PLAN_SCHEDULE_INCOMPLETE", "该计划缺少服药时间，无法恢复提醒", HttpStatus.CONFLICT);
+        }
 
         Reconcile reconcile = reconcile(user, plan, times, intervalDays, durationDays, start, "恢复计划");
 
@@ -660,6 +676,66 @@ public class ReminderService {
                 "restored", reconcile.restored(), "skipped", reconcile.keptFacts().size()));
         return new ReminderDtos.ResumePlanResult(planId, plan.medicineName(),
             reconcile.added(), reconcile.restored(), reconcile.keptFacts().size());
+    }
+
+    /**
+     * 开启保存时选择了"暂不提醒"的计划。
+     *
+     * 与恢复暂停计划的区别只在入口：这里没有暂停标记，也没有历史剂次，
+     * 直接用 schedule_rule 从计划开始日排期；已过去的时刻记为跳过，不产生漏服。
+     */
+    @Transactional
+    public ReminderDtos.ResumePlanResult enablePlan(User user, String planId) {
+        ReminderRepository.PlanRef plan = editablePlan(user, planId, "EDIT_OWN_REMINDER");
+        if (reminders.isReminderEnabled(planId)) {
+            throw new BusinessException("PLAN_ALREADY_ENABLED", "该计划已开启提醒", HttpStatus.CONFLICT);
+        }
+        ReminderRepository.PlanSchedule schedule = reminders.findPlanSchedule(planId);
+        LocalDate start = orToday(schedule == null ? null : schedule.startDate());
+        int durationDays = scheduleDuration(schedule);
+        if (start.plusDays(durationDays - 1L).isBefore(LocalDate.now())) {
+            throw new BusinessException("PLAN_ENDED", "该计划的疗程已结束，不能再开启提醒", HttpStatus.CONFLICT);
+        }
+        List<String> times = timesFromRule(planId);
+        if (times.isEmpty()) {
+            throw new BusinessException("PLAN_SCHEDULE_INCOMPLETE", "该计划缺少服药时间，无法开启提醒", HttpStatus.CONFLICT);
+        }
+        int intervalDays = ruleInt(schedule == null ? null : schedule.scheduleRule(), "intervalDays", 1);
+
+        reminders.setReminderEnabled(planId, true);
+        Reconcile reconcile = reconcile(user, plan, times, intervalDays, durationDays, start, "开启提醒");
+
+        audit.record(user, "REMINDER_PLAN_ENABLE", "用药提醒", planId, "SUCCESS",
+            Map.of("medicineName", plan.medicineName(), "added", reconcile.added(),
+                "restored", reconcile.restored(), "skipped", reconcile.keptFacts().size()));
+        return new ReminderDtos.ResumePlanResult(planId, plan.medicineName(),
+            reconcile.added(), reconcile.restored(), reconcile.keptFacts().size());
+    }
+
+    /** 从 schedule_rule 读整数配置；缺失或非法时用调用方给的兜底值 */
+    private int ruleInt(String rule, String key, int fallback) {
+        if (rule == null || rule.isBlank() || "null".equals(rule)) return fallback;
+        try {
+            Map<?, ?> parsed = objectMapper.readValue(rule, Map.class);
+            Object value = parsed.get(key);
+            if (value instanceof Number number && number.intValue() > 0) return number.intValue();
+        } catch (Exception ignored) {
+            // 脏规则不应阻断开启提醒：后面还有起止日期与默认值兜底
+        }
+        return fallback;
+    }
+
+    /** 计划疗程：优先读 schedule_rule，其次用起止日期反推，最后按旧数据的 7 天窗口兜底 */
+    private int scheduleDuration(ReminderRepository.PlanSchedule schedule) {
+        if (schedule == null) return LONG_TERM_WINDOW_DAYS;
+        int fromRule = ruleInt(schedule.scheduleRule(), "durationDays", 0);
+        if (fromRule > 0) return fromRule;
+        LocalDate start = parseDate(schedule.startDate());
+        LocalDate end = parseDate(schedule.endDate());
+        if (start != null && end != null && !end.isBefore(start)) {
+            return (int) (end.toEpochDay() - start.toEpochDay()) + 1;
+        }
+        return LONG_TERM_WINDOW_DAYS;
     }
 
     /** 从 schedule_rule 读回时间点；规则缺失、为空或格式异常时返回空列表，由调用方退回任务反推 */

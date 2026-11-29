@@ -140,6 +140,15 @@ public class ReminderController {
     }
 
     /**
+     * 开启保存时未启用提醒的计划：按 schedule_rule 排期；已过去的时刻记为跳过。
+     * 与 /resume 分开，是因为"未启用"与"已暂停"是两种状态，前端需要不同的操作入口与文案。
+     */
+    @PostMapping("/plans/{planId}/enable")
+    public ReminderDtos.ResumePlanResult enablePlan(@AuthenticationPrincipal User user, @PathVariable String planId) {
+        return reminders.enablePlan(user, planId);
+    }
+
+    /**
      * 删除计划（软删除）。
      * 待服剂次作废、已处理的剂次原样保留——删计划不该抹掉已经发生的事。
      */

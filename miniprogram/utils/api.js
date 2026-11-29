@@ -76,9 +76,12 @@ const pausePlan = (planId) =>
 /** 恢复暂停的计划：按原时间规则重排；暂停期间错过的剂次记为跳过（不算漏服） */
 const resumePlan = (planId) =>
   request({ url: '/reminders/plans/' + encodeURIComponent(planId) + '/resume', method: 'POST' })
+/** 开启保存时未启用提醒的计划：按计划规则排期，已过去的时刻记为跳过 */
+const enablePlan = (planId) =>
+  request({ url: '/reminders/plans/' + encodeURIComponent(planId) + '/enable', method: 'POST' })
 
-/* ---------- 过往计划 ---------- */
-/** profileId 必填；status 取 ALL / ENDED / STOPPED / DELETED */
+/* ---------- 用药计划列表 ---------- */
+/** profileId 必填；status 取 PLANS / ACTIVE / DISABLED / PAUSED / ENDED / STOPPED / DELETED */
 const listPlanHistory = (params) =>
   request({ url: '/reminders/plan-history', data: params || {} })
 const getPlanHistory = (id) =>
@@ -168,6 +171,7 @@ module.exports = {
   deletePlan,
   pausePlan,
   resumePlan,
+  enablePlan,
   listPlanHistory,
   getPlanHistory,
   previewPlanCode,
