@@ -279,14 +279,24 @@
             <text class="stock-toggle-action">{{item.stockOpen ? '收起' : '补充'}}</text>
           </view>
           <view class="stock-body" wx:if="{{item.stockOpen}}">
-            <view class="stock-note">登记后可在统计里查看剩余量与预计可用天数，并在到期前收到预警。</view>
+            <view class="stock-note">填每盒（袋）规格与盒（袋）数，合计自动换算成片/粒；统计按合计扣减并在到期前预警。</view>
             <view class="stock-note" wx:if="{{item.doseAmount}}">每次剂量：{{item.doseAmount}} {{item.doseUnit || '片'}}（在上方「用法用量」修改）</view>
             <view class="stock-note" wx:else>先在上方「用法用量」填写一次剂量，剩余量的估算会更准确。</view>
-            <view class="stock-row">
-              <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.totalQuantity}}" data-index="{{ci}}" data-field="totalQuantity" bindinput="onField" placeholder="整盒数量" />
+            <view class="stock-field">
+              <text class="stock-field-label">每盒 / 袋规格</text>
+              <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.packageSize}}" data-index="{{ci}}" data-field="packageSize" bindinput="onStockInput" placeholder="如 24" maxlength="8" />
               <picker class="stock-unit-picker" range="{{doseUnits}}" value="{{item.quantityUnitIndex}}" data-index="{{ci}}" bindchange="onQuantityUnitChange">
                 <view class="stock-unit">{{item.quantityUnit || item.doseUnit || '片'}}<text class="stock-unit-arrow">▾</text></view>
               </picker>
+            </view>
+            <view class="stock-field">
+              <text class="stock-field-label">盒 / 袋数</text>
+              <input class="field-input stock-input" type="number" placeholder-class="ph" value="{{item.packageCount}}" data-index="{{ci}}" data-field="packageCount" bindinput="onStockInput" placeholder="如 2" maxlength="4" />
+            </view>
+            <view class="stock-total">
+              <text class="stock-total-label">合计</text>
+              <text wx:if="{{item.stockTotalText}}" class="stock-total-value">{{item.stockTotalText}}</text>
+              <text wx:else class="stock-total-hint">填规格与盒（袋）数后自动计算</text>
             </view>
             <view class="stock-date">
               <picker class="stock-date-picker" mode="date" value="{{item.expiryDate}}" start="{{today}}" data-index="{{ci}}" bindchange="onExpiry">

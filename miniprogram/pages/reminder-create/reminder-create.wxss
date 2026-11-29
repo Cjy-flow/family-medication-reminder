@@ -366,6 +366,66 @@
   min-width: 0;
 }
 
+/* 库存按「规格 × 盒/袋数」录入：标签定宽，两行输入框左对齐 */
+.stock-field {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14rpx;
+}
+
+.stock-field-label {
+  flex: none;
+  width: 190rpx;
+  font-size: 23rpx;
+  color: #5b6474;
+}
+
+.stock-unit-picker {
+  flex: 0 0 auto;
+  margin-left: 12rpx;
+}
+
+.stock-unit {
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 24rpx;
+  border-radius: 16rpx;
+  background: #eef5ff;
+  font-size: 24rpx;
+  color: #2f7bf6;
+  white-space: nowrap;
+}
+
+.stock-unit-arrow {
+  margin-left: 6rpx;
+  font-size: 18rpx;
+}
+
+/* 合计是派生值：只展示，不让改，避免与规格、盒数对不上 */
+.stock-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+  padding: 18rpx 24rpx;
+  border-radius: 16rpx;
+  background: #eef5ff;
+  font-size: 24rpx;
+}
+
+.stock-total-label {
+  color: #5b6474;
+}
+
+.stock-total-value {
+  color: #2f7bf6;
+  font-weight: 600;
+}
+
+.stock-total-hint {
+  color: #8ba6cc;
+}
+
 /* 有效期是选填项：选中后右侧给一个「清空」，不能只能改选别的日期 */
 .stock-date {
   display: flex;

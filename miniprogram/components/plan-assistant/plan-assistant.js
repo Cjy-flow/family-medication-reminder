@@ -113,7 +113,12 @@ function blankCandidate() {
     doseAmount: '',
     doseUnit: '',
     doseUnitIndex: 0,
+    // 库存：按「每盒/袋规格 × 盒/袋数」换算成最小单位合计，统计只看合计
+    packageSize: '',
+    packageCount: '',
     totalQuantity: '',
+    // 展示用：合计 48 片；未填齐时为空，由界面给提示
+    stockTotalText: '',
     // 数量单位与剂量单位共用同一套可选值；留空时展示剂量单位（后端也按此回退）
     quantityUnit: '',
     quantityUnitIndex: 0,
@@ -144,6 +149,39 @@ function textOrNull(value) {
 function intervalOrOne(value) {
   const raw = String(value == null ? '' : value).trim()
   return raw === '' ? 1 : Number(raw)
+}
+
+/** 规格允许两位小数（如 0.5 克/袋），盒/袋数只能是正整数 */
+function positiveNumber(value) {
+  const raw = String(value == null ? '' : value).trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null
+  const number = Number(raw)
+  return number > 0 && number <= 100000 ? number : null
+}
+
+function positiveInteger(value) {
+  const raw = String(value == null ? '' : value).trim()
+  if (!/^\d+$/.test(raw)) return null
+  const number = Number(raw)
+  return number >= 1 && number <= 1000 ? number : null
+}
+
+/**
+ * 库存合计 = 每盒（袋）规格 × 盒（袋）数。
+ * 统计扣减的是最小单位（片/粒/毫升），所以合计必须换算到最小单位，
+ * 不能把「2 盒」直接当 2 片记。
+ */
+function stockTotalOf(item) {
+  const size = positiveNumber(item.packageSize)
+  const count = positiveInteger(item.packageCount)
+  if (size == null || count == null) return null
+  const total = Math.round(size * count * 100) / 100
+  return total <= 100000 ? total : null
+}
+
+/** 去掉多余的 0：48.00 → 48，10.50 → 10.5 */
+function amountText(value) {
+  return Number.isInteger(value) ? String(value) : String(value).replace(/0+$/, '').replace(/\.$/, '')
 }
 
 function todayText() {
@@ -739,6 +777,7 @@ Component({
     }
     this.setData(patch)
     this.syncDosage(index, true)
+    this.recalcStock(index)
   },
 
   /**
@@ -752,6 +791,28 @@ Component({
     this.setData({
       ['candidates[' + index + '].quantityUnit']: unit,
       ['candidates[' + index + '].quantityUnitIndex']: unitIndex
+    })
+    this.recalcStock(index)
+  },
+
+  /* ---------- 草稿：库存 ---------- */
+
+  /** 规格与盒数任一项变化都要重算合计，避免用户自己乘错或漏乘 */
+  onStockInput(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const field = e.currentTarget.dataset.field
+    this.setData({ ['candidates[' + index + '].' + field]: e.detail.value })
+    this.recalcStock(index)
+  },
+
+  recalcStock(index) {
+    const candidate = this.data.candidates[index]
+    if (!candidate) return
+    const total = stockTotalOf(candidate)
+    const unit = candidate.quantityUnit || candidate.doseUnit || '片'
+    this.setData({
+      ['candidates[' + index + '].totalQuantity']: total == null ? '' : String(total),
+      ['candidates[' + index + '].stockTotalText']: total == null ? '' : amountText(total) + ' ' + unit
     })
   },
 
@@ -943,21 +1004,26 @@ Component({
       return
     }
 
-    const plans = this.data.candidates.map((p) => ({
-      medicineId: p.medicineId || null,
-      medicineName: String(p.medicineName || '').trim(),
-      dosageText: String(p.dosageText || '').trim(),
-      times: (p.times || []).slice(),
-      startDate: p.startDate,
-      durationDays: Number(p.durationDays),
-      intervalDays: intervalOrOne(p.intervalDays),
-      customOtcConfirmed: !!p.customOtcConfirmed,
-      doseAmount: numberOrNull(p.doseAmount),
-      doseUnit: textOrNull(p.doseUnit),
-      totalQuantity: numberOrNull(p.totalQuantity),
-      quantityUnit: textOrNull(p.quantityUnit),
-      expiryDate: p.expiryDate || null
-    }))
+    const plans = this.data.candidates.map((p) => {
+      const stockTotal = stockTotalOf(p)
+      return {
+        medicineId: p.medicineId || null,
+        medicineName: String(p.medicineName || '').trim(),
+        dosageText: String(p.dosageText || '').trim(),
+        times: (p.times || []).slice(),
+        startDate: p.startDate,
+        durationDays: Number(p.durationDays),
+        intervalDays: intervalOrOne(p.intervalDays),
+        customOtcConfirmed: !!p.customOtcConfirmed,
+        doseAmount: numberOrNull(p.doseAmount),
+        doseUnit: textOrNull(p.doseUnit),
+        // 规格 × 盒数才是统计要扣减的最小单位总数；旧字段只在兼容旧数据时兜底
+        totalQuantity: stockTotal == null ? numberOrNull(p.totalQuantity) : stockTotal,
+        // 单位与界面展示保持一致：没单独选过就沿用剂量单位，最后兜底「片」
+        quantityUnit: textOrNull(p.quantityUnit || p.doseUnit || '片'),
+        expiryDate: p.expiryDate || null
+      }
+    })
 
     if (!plans.length) {
       wx.showToast({ title: '请至少填写一种药品', icon: 'none' })
@@ -981,6 +1047,23 @@ Component({
     }
     if (plans.some((p) => !p.medicineId && !p.customOtcConfirmed)) {
       wx.showToast({ title: '目录外药品需先确认属于非处方药', icon: 'none', duration: 2600 })
+      return
+    }
+    // 库存是选填的包装换算：规格与盒（袋）数要么都空，要么都填且能算出合计
+    const stockIssue = this.data.candidates.reduce((issue, p) => {
+      if (issue) return issue
+      const hasSize = String(p.packageSize == null ? '' : p.packageSize).trim() !== ''
+      const hasCount = String(p.packageCount == null ? '' : p.packageCount).trim() !== ''
+      if (!hasSize && !hasCount) return ''
+      if (hasSize !== hasCount) return 'partial'
+      return stockTotalOf(p) == null ? 'invalid' : ''
+    }, '')
+    if (stockIssue === 'partial') {
+      wx.showToast({ title: '库存请补齐每盒规格和盒（袋）数，或全部留空', icon: 'none', duration: 2800 })
+      return
+    }
+    if (stockIssue === 'invalid') {
+      wx.showToast({ title: '规格请填 0 以上数字，盒（袋）数请填 1 至 1000 的整数', icon: 'none', duration: 2800 })
       return
     }
     // 库存两项选填；一旦填了就必须是能参与统计的正数，避免把 "3片" 这类文字塞进 DECIMAL 列

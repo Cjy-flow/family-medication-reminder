@@ -860,9 +860,18 @@
   color: #a3aab6;
 }
 
-.stock-row {
+/* 库存按「规格 × 盒/袋数」录入，标签固定宽度让两行输入框左对齐 */
+.stock-field {
   display: flex;
+  align-items: center;
   margin-bottom: 12rpx;
+}
+
+.stock-field-label {
+  flex: none;
+  width: 176rpx;
+  font-size: 22rpx;
+  color: #5b6474;
 }
 
 .stock-input {
@@ -891,6 +900,31 @@
 .stock-unit-arrow {
   margin-left: 6rpx;
   font-size: 18rpx;
+}
+
+/* 合计是派生值，不提供输入：避免用户填的总数与规格、盒数对不上 */
+.stock-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 2rpx 0 14rpx;
+  padding: 14rpx 18rpx;
+  background: #eef5ff;
+  border-radius: 14rpx;
+  font-size: 22rpx;
+}
+
+.stock-total-label {
+  color: #5b6474;
+}
+
+.stock-total-value {
+  color: #2f7bf6;
+  font-weight: 600;
+}
+
+.stock-total-hint {
+  color: #8ba6cc;
 }
 
 /* 有效期是选填项：选中后右侧给一个「清空」，不能只能改选别的日期 */

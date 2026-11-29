@@ -122,7 +122,7 @@
 
 草稿只作为识别结果：`candidates` 里缺失的时刻、间隔会留空并写进 `uncertainties`，必须由用户补齐后才能确认。本人计划只允许落在他自己的 `SELF` 档案；为他人建立必须走家人模式生成计划码，不直接写对方档案。
 
-`plans[]` 除药名、用法用量、时刻、开始日期与疗程外，还可选 `doseAmount` / `doseUnit` / `totalQuantity` / `quantityUnit` / `expiryDate`，与 `POST /reminders/otc` 同口径：只有登记了 `totalQuantity` 才计算剩余量（初始剩余 = 总数），不填就不估算耗尽天数；有效期只校验格式与真实日期，允许补录已过期的药（由统计页的到期预警处理）。
+`plans[]` 除药名、用法用量、时刻、开始日期与疗程外，还可选 `doseAmount` / `doseUnit` / `totalQuantity` / `quantityUnit` / `expiryDate`，与 `POST /reminders/otc` 同口径：只有登记了 `totalQuantity` 才计算剩余量（初始剩余 = 总数），不填就不估算耗尽天数；有效期只校验格式与真实日期，允许补录已过期的药（由统计页的到期预警处理）。小程序库存区按「每盒（袋）规格 × 盒（袋）数」自动换算成最小单位合计后提交，服务端只保存合计与单位，不把「2 盒」当成 2 片扣减。
 
 ## 受控 AI 问答
 

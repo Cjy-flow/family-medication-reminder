@@ -72,14 +72,26 @@
     <text class="hint">多数药每天服，留空即可；需要隔天或更久时再填，1 为每天、2 为隔天。</text>
 
     <text class="label">库存与有效期（选填）</text>
-    <view class="stock-note">登记后可在统计里查看剩余数量、预计可用天数，并在到期前收到预警。</view>
+    <view class="stock-note">填每盒（袋）规格与盒（袋）数，合计自动换算成片/粒；统计按合计扣减并在到期前预警。</view>
     <view class="stock-row">
       <input class="input stock-input" type="digit" value="{{doseAmount}}" bindinput="onDoseAmount" placeholder="每次剂量" placeholder-class="ph" />
       <input class="input stock-input" value="{{doseUnit}}" bindinput="onDoseUnit" placeholder="剂量单位" placeholder-class="ph" maxlength="16" />
     </view>
-    <view class="stock-row">
-      <input class="input stock-input" type="digit" value="{{totalQuantity}}" bindinput="onTotalQuantity" placeholder="整盒数量" placeholder-class="ph" />
-      <input class="input stock-input" value="{{quantityUnit}}" bindinput="onQuantityUnit" placeholder="数量单位" placeholder-class="ph" maxlength="16" />
+    <view class="stock-field">
+      <text class="stock-field-label">每盒 / 袋规格</text>
+      <input class="input stock-input" type="digit" value="{{packageSize}}" bindinput="onPackageSize" placeholder="如 24" placeholder-class="ph" maxlength="8" />
+      <picker class="stock-unit-picker" range="{{quantityUnits}}" value="{{quantityUnitIndex}}" bindchange="onQuantityUnitPick">
+        <view class="stock-unit">{{quantityUnit || doseUnit || '片'}}<text class="stock-unit-arrow">▾</text></view>
+      </picker>
+    </view>
+    <view class="stock-field">
+      <text class="stock-field-label">盒 / 袋数</text>
+      <input class="input stock-input" type="number" value="{{packageCount}}" bindinput="onPackageCount" placeholder="如 2" placeholder-class="ph" maxlength="4" />
+    </view>
+    <view class="stock-total">
+      <text class="stock-total-label">合计</text>
+      <text wx:if="{{stockTotalText}}" class="stock-total-value">{{stockTotalText}}</text>
+      <text wx:else class="stock-total-hint">填规格与盒（袋）数后自动计算</text>
     </view>
     <view class="stock-date">
       <picker class="stock-date-picker" mode="date" value="{{expiryDate}}" start="{{today}}" bindchange="onExpiryDate">

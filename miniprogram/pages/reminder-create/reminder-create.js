@@ -2,6 +2,8 @@ const api = require('../../utils/api')
 const app = getApp()
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+/** 与计划录入助手保持同一套单位，避免两个入口出现不同选项 */
+const QUANTITY_UNITS = ['片', '粒', '袋', '支', '毫升', '滴', '喷']
 
 /** 8:00 这类写法补成 08:00，定长后才能直接按字符串排时间序 */
 function normalizeTime(raw) {
@@ -32,6 +34,25 @@ const today = () => {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
 }
 
+/** 规格允许两位小数，盒/袋数只能是正整数：合计要换算成最小单位才能参与统计 */
+function positiveNumber(value) {
+  const raw = String(value == null ? '' : value).trim()
+  if (!/^\d+(\.\d{1,2})?$/.test(raw)) return null
+  const number = Number(raw)
+  return number > 0 && number <= 100000 ? number : null
+}
+
+function positiveInteger(value) {
+  const raw = String(value == null ? '' : value).trim()
+  if (!/^\d+$/.test(raw)) return null
+  const number = Number(raw)
+  return number >= 1 && number <= 1000 ? number : null
+}
+
+function amountText(value) {
+  return Number.isInteger(value) ? String(value) : String(value).replace(/0+$/, '').replace(/\.$/, '')
+}
+
 Page({
   data: {
     profileName: '',
@@ -51,8 +72,15 @@ Page({
     // 库存与有效期：不填则不做剩余量与到期预警，填了才参与统计
     doseAmount: '',
     doseUnit: '',
+    // 库存按「每盒/袋规格 × 盒/袋数」换算成最小单位合计，统计只认合计
+    packageSize: '',
+    packageCount: '',
     totalQuantity: '',
+    stockTotalText: '',
+    quantityUnits: QUANTITY_UNITS,
+    // 未单独选过时沿用剂量单位，展示与提交都按这个回退
     quantityUnit: '',
+    quantityUnitIndex: 0,
     expiryDate: '',
     scanBusy: false,
     interactionHits: [],
@@ -139,9 +167,37 @@ Page({
   },
 
   onDoseAmount(e) { this.setData({ doseAmount: e.detail.value }) },
-  onDoseUnit(e) { this.setData({ doseUnit: e.detail.value }) },
-  onTotalQuantity(e) { this.setData({ totalQuantity: e.detail.value }) },
-  onQuantityUnit(e) { this.setData({ quantityUnit: e.detail.value }) },
+  onDoseUnit(e) {
+    this.setData({ doseUnit: e.detail.value })
+    // 数量单位没单独选过时跟随剂量单位，合计文案也要同步换单位
+    this.recalcStock()
+  },
+  onPackageSize(e) {
+    this.setData({ packageSize: e.detail.value })
+    this.recalcStock()
+  },
+  onPackageCount(e) {
+    this.setData({ packageCount: e.detail.value })
+    this.recalcStock()
+  },
+  onQuantityUnitPick(e) {
+    const index = Number(e.detail.value) || 0
+    this.setData({
+      quantityUnit: this.data.quantityUnits[index] || '片',
+      quantityUnitIndex: index
+    })
+    this.recalcStock()
+  },
+  /** 合计 = 规格 × 盒（袋）数，用户不用自己乘，也避免两处对不上 */
+  recalcStock() {
+    const size = positiveNumber(this.data.packageSize)
+    const count = positiveInteger(this.data.packageCount)
+    const total = size == null || count == null ? null : Math.round(size * count * 100) / 100
+    this.setData({
+      totalQuantity: total == null ? '' : String(total),
+      stockTotalText: total == null ? '' : amountText(total) + ' ' + (this.data.quantityUnit || this.data.doseUnit || '片')
+    })
+  },
   onExpiryDate(e) { this.setData({ expiryDate: e.detail.value }) },
   /** 有效期是选填项：必须能清空，否则选错后只能改成另一个日期 */
   clearExpiryDate() { this.setData({ expiryDate: '' }) },
@@ -240,8 +296,30 @@ Page({
     }
     const doseAmount = decimal(this.data.doseAmount, '每次剂量')
     if (doseAmount === undefined) return
-    const totalQuantity = decimal(this.data.totalQuantity, '药盒数量')
-    if (totalQuantity === undefined) return
+
+    // 库存按包装换算：规格与盒（袋）数要么都空，要么都填且能算出合计
+    const hasSize = String(this.data.packageSize == null ? '' : this.data.packageSize).trim() !== ''
+    const hasCount = String(this.data.packageCount == null ? '' : this.data.packageCount).trim() !== ''
+    if (hasSize !== hasCount) {
+      wx.showToast({ title: '库存请补齐每盒规格和盒（袋）数，或全部留空', icon: 'none', duration: 2800 })
+      return
+    }
+    let totalQuantity = null
+    if (hasSize && hasCount) {
+      const packageSize = decimal(this.data.packageSize, '每盒规格')
+      if (packageSize === undefined) return
+      const countRaw = String(this.data.packageCount).trim()
+      const packageCount = /^\d+$/.test(countRaw) ? Number(countRaw) : NaN
+      if (!Number.isInteger(packageCount) || packageCount < 1 || packageCount > 1000) {
+        wx.showToast({ title: '盒（袋）数请填 1 至 1000 的整数', icon: 'none', duration: 2600 })
+        return
+      }
+      totalQuantity = Math.round(packageSize * packageCount * 100) / 100
+      if (totalQuantity > 100000) {
+        wx.showToast({ title: '合计数量超出合理范围，请核对规格与盒数', icon: 'none', duration: 2600 })
+        return
+      }
+    }
 
     this.setData({ busy: true })
     api.createOtcReminder({
@@ -251,7 +329,7 @@ Page({
       doseAmount,
       doseUnit: (this.data.doseUnit || '').trim() || null,
       totalQuantity,
-      quantityUnit: (this.data.quantityUnit || '').trim() || null,
+      quantityUnit: (this.data.quantityUnit || this.data.doseUnit || '片').trim(),
       expiryDate: this.data.expiryDate || null,
       times,
       startDate: this.data.startDate,
