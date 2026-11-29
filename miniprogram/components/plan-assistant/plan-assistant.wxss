@@ -24,7 +24,7 @@
   width: 76rpx;
   height: 76rpx;
   border-radius: 24rpx;
-  background: #e6f4ef;
+  background: #e8f1fe;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -120,7 +120,7 @@
 .hero-eyebrow {
   display: block;
   font-size: 21rpx;
-  color: #6c8b84;
+  color: #5b83c9;
   letter-spacing: 2rpx;
 }
 
@@ -280,27 +280,27 @@
 }
 
 .mi--voice {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNGE5YTg2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNOSA1LjVhMyAzIDAgMCAxIDYgMFYxMmEzIDMgMCAwIDEtNiAweiIvPjxwYXRoIGQ9Ik01LjUgMTEuNWE2LjUgNi41IDAgMCAwIDEzIDAiLz48cGF0aCBkPSJNMTIgMTh2MyIvPjwvc3ZnPg==");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNOSA1LjVhMyAzIDAgMCAxIDYgMFYxMmEzIDMgMCAwIDEtNiAweiIvPjxwYXRoIGQ9Ik01LjUgMTEuNWE2LjUgNi41IDAgMCAwIDEzIDAiLz48cGF0aCBkPSJNMTIgMTh2MyIvPjwvc3ZnPg==");
 }
 
 .mi--camera {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNGE5YTg2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyA5LjJBMi4yIDIuMiAwIDAgMSA1LjIgN2gxLjVsMS0xLjdoOC42bDEgMS43aDEuNUEyLjIgMi4yIDAgMCAxIDIxIDkuMnY4LjNhMi4yIDIuMiAwIDAgMS0yLjIgMi4ySDUuMkEyLjIgMi4yIDAgMCAxIDMgMTcuNXoiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEzIiByPSIzLjMiLz48L3N2Zz4=");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyA5LjJBMi4yIDIuMiAwIDAgMSA1LjIgN2gxLjVsMS0xLjdoOC42bDEgMS43aDEuNUEyLjIgMi4yIDAgMCAxIDIxIDkuMnY4LjNhMi4yIDIuMiAwIDAgMS0yLjIgMi4ySDUuMkEyLjIgMi4yIDAgMCAxIDMgMTcuNXoiLz48Y2lyY2xlIGN4PSIxMiIgY3k9IjEzIiByPSIzLjMiLz48L3N2Zz4=");
 }
 
 .mi--scan {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNGE5YTg2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyA4LjJWNS41QTIuNSAyLjUgMCAwIDEgNS41IDNoMi43Ii8+PHBhdGggZD0iTTE1LjggM2gyLjdBMi41IDIuNSAwIDAgMSAyMSA1LjV2Mi43Ii8+PHBhdGggZD0iTTIxIDE1Ljh2Mi43YTIuNSAyLjUgMCAwIDEtMi41IDIuNWgtMi43Ii8+PHBhdGggZD0iTTguMiAyMUg1LjVBMi41IDIuNSAwIDAgMSAzIDE4LjV2LTIuNyIvPjxwYXRoIGQ9Ik0zLjUgMTJoMTciLz48L3N2Zz4=");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNMyA4LjJWNS41QTIuNSAyLjUgMCAwIDEgNS41IDNoMi43Ii8+PHBhdGggZD0iTTE1LjggM2gyLjdBMi41IDIuNSAwIDAgMSAyMSA1LjV2Mi43Ii8+PHBhdGggZD0iTTIxIDE1Ljh2Mi43YTIuNSAyLjUgMCAwIDEtMi41IDIuNWgtMi43Ii8+PHBhdGggZD0iTTguMiAyMUg1LjVBMi41IDIuNSAwIDAgMSAzIDE4LjV2LTIuNyIvPjxwYXRoIGQ9Ik0zLjUgMTJoMTciLz48L3N2Zz4=");
 }
 
 .mi--image {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNGE5YTg2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIzIiB5PSI0LjIiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxNS42IiByeD0iMi40Ii8+PGNpcmNsZSBjeD0iOC40IiBjeT0iOS40IiByPSIxLjU1Ii8+PHBhdGggZD0iTTQuMiAxNy4ybDQuNi00LjYgMy41IDMuNSAyLjktMi45IDQuNiA0LjYiLz48L3N2Zz4=");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIzIiB5PSI0LjIiIHdpZHRoPSIxOCIgaGVpZ2h0PSIxNS42IiByeD0iMi40Ii8+PGNpcmNsZSBjeD0iOC40IiBjeT0iOS40IiByPSIxLjU1Ii8+PHBhdGggZD0iTTQuMiAxNy4ybDQuNi00LjYgMy41IDMuNSAyLjktMi45IDQuNiA0LjYiLz48L3N2Zz4=");
 }
 
 .mi--text {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNGE5YTg2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNSA3aDE0Ii8+PHBhdGggZD0iTTUgMTJoMTQiLz48cGF0aCBkPSJNNSAxN2g5Ii8+PC9zdmc+");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNSA3aDE0Ii8+PHBhdGggZD0iTTUgMTJoMTQiLz48cGF0aCBkPSJNNSAxN2g5Ii8+PC9zdmc+");
 }
 
 .mi--edit {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjNGE5YTg2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNC4yIDIwaDQuMkwxOS42IDguOGEyLjIgMi4yIDAgMCAwLTMuMS0zLjFMNS4zIDE2Ljl6Ii8+PHBhdGggZD0iTTE0LjYgNi45bDMuMSAzLjEiLz48L3N2Zz4=");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJNNC4yIDIwaDQuMkwxOS42IDguOGEyLjIgMi4yIDAgMCAwLTMuMS0zLjFMNS4zIDE2Ljl6Ii8+PHBhdGggZD0iTTE0LjYgNi45bDMuMSAzLjEiLz48L3N2Zz4=");
 }
 
 
@@ -403,8 +403,8 @@
 .voice-box {
   margin-top: 18rpx;
   padding: 22rpx;
-  background: #f1faf6;
-  border: 1rpx solid #dbeee6;
+  background: #f1f7ff;
+  border: 1rpx solid #dbe8fb;
   border-radius: 22rpx;
 }
 
@@ -415,12 +415,12 @@
   height: 92rpx;
   border-radius: 999rpx;
   background: #ffffff;
-  border: 1rpx solid #cfe6dc;
+  border: 1rpx solid #cfe0fb;
 }
 
 .voice-btn--on {
-  background: #4a9a86;
-  border-color: #4a9a86;
+  background: #2f7bf6;
+  border-color: #2f7bf6;
 }
 
 .voice-wave {
@@ -434,7 +434,7 @@
   height: 16rpx;
   margin: 0 3rpx;
   border-radius: 2rpx;
-  background: #4a9a86;
+  background: #2f7bf6;
 }
 
 .voice-btn--on .wave-bar {
@@ -451,7 +451,7 @@
 
 .voice-text {
   font-size: 26rpx;
-  color: #3b6b5e;
+  color: #1f5fbf;
   font-weight: 500;
 }
 
@@ -464,7 +464,7 @@
   margin-top: 14rpx;
   font-size: 20rpx;
   line-height: 1.7;
-  color: #86a49b;
+  color: #8fb0e0;
   text-align: center;
 }
 
