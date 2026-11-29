@@ -81,9 +81,12 @@
       <input class="input stock-input" type="digit" value="{{totalQuantity}}" bindinput="onTotalQuantity" placeholder="整盒数量" placeholder-class="ph" />
       <input class="input stock-input" value="{{quantityUnit}}" bindinput="onQuantityUnit" placeholder="数量单位" placeholder-class="ph" maxlength="16" />
     </view>
-    <picker mode="date" value="{{expiryDate}}" start="{{today}}" bindchange="onExpiryDate">
-      <view class="value {{expiryDate ? '' : 'value--empty'}}">{{expiryDate || '点击选择有效期（药盒上的到期日）'}}</view>
-    </picker>
+    <view class="stock-date">
+      <picker class="stock-date-picker" mode="date" value="{{expiryDate}}" start="{{today}}" bindchange="onExpiryDate">
+        <view class="value {{expiryDate ? '' : 'value--empty'}}">{{expiryDate || '点击选择有效期（药盒上的到期日）'}}</view>
+      </picker>
+      <text wx:if="{{expiryDate}}" class="stock-date-clear" catchtap="clearExpiryDate">清空</text>
+    </view>
   </view>
 
   <button class="submit" bindtap="submit" loading="{{busy}}" disabled="{{busy}}">创建提醒</button>

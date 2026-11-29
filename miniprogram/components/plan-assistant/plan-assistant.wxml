@@ -286,9 +286,12 @@
               <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.totalQuantity}}" data-index="{{ci}}" data-field="totalQuantity" bindinput="onField" placeholder="整盒数量" />
               <input class="field-input stock-input" placeholder-class="ph" value="{{item.quantityUnit}}" data-index="{{ci}}" data-field="quantityUnit" bindinput="onField" placeholder="数量单位" maxlength="16" />
             </view>
-            <picker mode="date" value="{{item.expiryDate}}" start="{{today}}" data-index="{{ci}}" bindchange="onExpiry">
-              <view class="field-input {{item.expiryDate ? '' : 'field-input--empty'}}">{{item.expiryDate || '选择有效期（药盒上的到期日）'}}</view>
-            </picker>
+            <view class="stock-date">
+              <picker class="stock-date-picker" mode="date" value="{{item.expiryDate}}" start="{{today}}" data-index="{{ci}}" bindchange="onExpiry">
+                <view class="field-input {{item.expiryDate ? '' : 'field-input--empty'}}">{{item.expiryDate || '选择有效期（药盒上的到期日）'}}</view>
+              </picker>
+              <text wx:if="{{item.expiryDate}}" class="stock-date-clear" data-index="{{ci}}" catchtap="clearExpiry">清空</text>
+            </view>
           </view>
 
           <view class="consent" wx:if="{{!item.medicineId}}" data-index="{{ci}}" bindtap="toggleOtc">

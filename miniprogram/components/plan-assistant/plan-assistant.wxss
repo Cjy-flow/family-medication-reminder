@@ -875,6 +875,26 @@
   margin-left: 12rpx;
 }
 
+/* 有效期是选填项：选中后右侧给一个「清空」，不能只能改选别的日期 */
+.stock-date {
+  display: flex;
+  align-items: center;
+}
+
+.stock-date-picker {
+  flex: 1;
+  min-width: 0;
+}
+
+.stock-date-clear {
+  flex: none;
+  margin-left: 14rpx;
+  padding: 10rpx 4rpx;
+  font-size: 22rpx;
+  line-height: 1;
+  color: #2f7bf6;
+}
+
 /* 药品目录弹层 */
 .pick-mask {
   position: fixed;

@@ -878,6 +878,12 @@ Component({
     this.setData({ ['candidates[' + index + '].expiryDate']: e.detail.value })
   },
 
+  /** 有效期是选填项：选错了或不想登记时必须能清空，否则只能改到另一个日期 */
+  clearExpiry(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ ['candidates[' + index + '].expiryDate']: '' })
+  },
+
   toggleOtc(e) {
     const index = Number(e.currentTarget.dataset.index)
     const patch = {}

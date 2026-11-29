@@ -143,6 +143,8 @@ Page({
   onTotalQuantity(e) { this.setData({ totalQuantity: e.detail.value }) },
   onQuantityUnit(e) { this.setData({ quantityUnit: e.detail.value }) },
   onExpiryDate(e) { this.setData({ expiryDate: e.detail.value }) },
+  /** 有效期是选填项：必须能清空，否则选错后只能改成另一个日期 */
+  clearExpiryDate() { this.setData({ expiryDate: '' }) },
 
   /** 核对在服药品的两两相互作用与过敏史冲突；失败时静默，不打断录入 */
   loadInteractions() {
