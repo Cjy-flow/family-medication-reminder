@@ -26,11 +26,6 @@
     "backgroundColor": "#f4f5f8",
     "backgroundTextStyle": "light"
   },
-  "permission": {
-    "scope.record": {
-      "desc": "用于把你说的话转成文字。录音只用于本次识别，不会保存"
-    }
-  },
   "tabBar": {
     "custom": true,
     "color": "#8a919e",

@@ -63,6 +63,19 @@
 - **小程序**：普通用户与家属的主要入口，覆盖注册、建档、提醒、记录、计划码、问答、家庭照护授权与修改密码。
 - **Web 端**：同一套用户业务页面也向普通用户与家属开放；`/admin/**` 仍只对管理员开放，包含用户管理、安全告警与审计日志。
 
+## 调试器 Console 提示说明
+
+基础库 3.18.1 下打开调试器，Console 里可能出现下列提示，性质与处理如下：
+
+| 提示 | 性质 | 处理 |
+| --- | --- | --- |
+| `无效的 app.json permission["scope.record"]`（两条） | 配置错误，**已修复** | `app.json` 的 `permission` 只支持 `scope.userLocation`，录音不属于该字段。已删除整段配置；麦克风改由 `utils/audio.js` 运行时 `wx.authorize({ scope: 'scope.record' })` 申请，用途在自定义弹窗中说明。 |
+| `The resource http://127.0.0.1:43336/__dev__/WAAutoService.js ... was preloaded using link preload but not used ...`（另有 `WAServiceMainContext.js` 一条） | 微信开发者工具自身的 Chromium 预加载提示 | `127.0.0.1:43336` 是工具内部调试服务，与项目代码无关，忽略即可，真机/上传后不会出现。 |
+| `配置中关闭合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书检查` / `工具未校验合法域名、web-view（业务域名）、TLS 版本以及 HTTPS 证书` | 开发配置提醒，不是报错 | 由 `project.config.json` / `project.private.config.json` 的 `urlCheck: false` 引起，是联调本地 `http://127.0.0.1:8080` 后端的必要设置。**上线前**必须在小程序管理后台配置 HTTPS 的 request / uploadFile / downloadFile 合法域名（TLS 1.2+、有效证书），并关闭「不校验合法域名」后再自测。 |
+| `[system] Subpackages: N/A` / `[system] LazyCodeLoading: false` | 系统信息 | 表示未启用分包、未开启按需注入；本项目主包体积较小，暂不需要分包。 |
+
+移除 `permission` 后，前两条警告消失；其余提示都来自工具本身或开发期设置，不影响功能与答辩演示。
+
 ## 注意
 
 - 小程序不保存明文密码，令牌存于 `wx.setStorageSync`，401 时自动回到登录页。
