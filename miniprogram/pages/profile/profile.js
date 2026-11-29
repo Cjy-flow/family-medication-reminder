@@ -1,6 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
-const { DEFAULT_BASE_URL } = require('../../utils/config')
+const { getBaseUrl } = require('../../utils/config')
 const app = getApp()
 
 Page({
@@ -14,7 +14,7 @@ Page({
     familyCount: 0,
     loading: true,
     loadError: false,
-    baseUrlText: DEFAULT_BASE_URL,
+    baseUrlText: '',
     showPassword: false,
     busy: false,
     pwd: {
@@ -25,7 +25,7 @@ Page({
   },
 
   onLoad() {
-    this.setData({ baseUrlText: wx.getStorageSync('baseUrl') || DEFAULT_BASE_URL })
+    this.setData({ baseUrlText: getBaseUrl() })
     this.syncTabBar()
   },
 
