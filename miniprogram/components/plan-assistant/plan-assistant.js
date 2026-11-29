@@ -28,16 +28,6 @@ function methodLabelOf(sourceType) {
 }
 
 /**
- * 服药时间不做预设：每位患者的医嘱时刻都不同，预设 chip 反而会诱导用户
- * 顺手点「早 08:00」而不是照医嘱填。这里只保留用户自己选的时间。
- */
-const DURATION_PRESETS = [7, 14, 30]
-const INTERVAL_PRESETS = [
-  { value: 1, label: '每天' },
-  { value: 2, label: '隔天' }
-]
-
-/**
  * 用法用量拆成「时机 + 单次剂量」两个可点选的字段：
  * 次数来自服药时间 chips，疗程来自持续天数，避免同一件事三处输入。
  */
@@ -173,8 +163,6 @@ Component({
     stage: 1,
     busy: false,
     methods: METHODS,
-    durationPresets: DURATION_PRESETS,
-    intervalPresets: INTERVAL_PRESETS,
     doseUnits: DOSE_UNITS,
     // 药品目录弹层：草稿卡片里点「从目录选择」打开，选中后只回填药名与 medicineId
     pickerOpen: false,
@@ -788,17 +776,6 @@ Component({
 
   replaceCandidate(index, next) {
     this.setData({ ['candidates[' + index + ']']: next })
-  },
-
-  pickDuration(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    this.setData({ ['candidates[' + index + '].durationDays']: String(e.currentTarget.dataset.value) })
-    this.syncDosage(index)
-  },
-
-  pickInterval(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    this.setData({ ['candidates[' + index + '].intervalDays']: String(e.currentTarget.dataset.value) })
   },
 
   toggleStock(e) {

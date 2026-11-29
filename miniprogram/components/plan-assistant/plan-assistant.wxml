@@ -258,34 +258,20 @@
 
           <view class="field-block">
             <text class="field-label">持续天数</text>
-            <view class="chips">
-              <view
-                wx:for="{{durationPresets}}"
-                wx:for-item="d"
-                wx:key="*this"
-                class="chip {{item.durationDays == d ? 'chip--on' : ''}}"
-                data-index="{{ci}}"
-                data-value="{{d}}"
-                bindtap="pickDuration"
-              >{{d}} 天</view>
+            <view class="input-with-unit">
+              <input class="field-input" type="number" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="按医嘱填写" maxlength="3" />
+              <text class="input-unit">天</text>
             </view>
-            <input class="field-input field-input--inline" type="number" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="或直接填 1 至 365" />
+            <text class="field-hint">填 1 至 365 天，按医嘱或药盒说明填写。</text>
           </view>
 
           <view class="field-block">
             <text class="field-label">间隔</text>
-            <view class="chips">
-              <view
-                wx:for="{{intervalPresets}}"
-                wx:for-item="it"
-                wx:key="value"
-                class="chip {{item.intervalDays == it.value ? 'chip--on' : ''}}"
-                data-index="{{ci}}"
-                data-value="{{it.value}}"
-                bindtap="pickInterval"
-              >{{it.label}}</view>
+            <view class="input-with-unit">
+              <input class="field-input" type="number" placeholder-class="ph" value="{{item.intervalDays}}" data-index="{{ci}}" data-field="intervalDays" bindinput="onField" placeholder="按医嘱填写" maxlength="2" />
+              <text class="input-unit">天一次</text>
             </view>
-            <input class="field-input field-input--inline" type="number" placeholder-class="ph" value="{{item.intervalDays}}" data-index="{{ci}}" data-field="intervalDays" bindinput="onField" placeholder="或直接填 1 至 30，1 为每天" />
+            <text class="field-hint">填 1 至 30 天；1 表示每天，2 表示隔天。</text>
           </view>
 
           <view class="stock-toggle" data-index="{{ci}}" bindtap="toggleStock">

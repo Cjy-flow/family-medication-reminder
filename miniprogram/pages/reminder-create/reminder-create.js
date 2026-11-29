@@ -188,12 +188,12 @@ Page({
     this.setData({ startDate: e.detail.value })
   },
 
-  pickDuration(e) {
-    this.setData({ durationDays: Number(e.currentTarget.dataset.value) })
+  onDurationInput(e) {
+    this.setData({ durationDays: e.detail.value })
   },
 
-  pickInterval(e) {
-    this.setData({ intervalDays: Number(e.currentTarget.dataset.value) })
+  onIntervalInput(e) {
+    this.setData({ intervalDays: e.detail.value })
   },
 
   submit() {
@@ -209,6 +209,18 @@ Page({
     const times = this.selectedTimes()
     if (!times.length) {
       wx.showToast({ title: '请至少选择一个服药时间', icon: 'none' })
+      return
+    }
+    // 疗程与间隔改为自由填写后，输入框给的是字符串，必须在本机先转成整数，
+    // 否则 "" / "7.5" / "abc" 会以字符串形式发给后端并变成 400
+    const durationDays = Number(this.data.durationDays)
+    if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 365) {
+      wx.showToast({ title: '持续天数请填 1 至 365 的整数', icon: 'none' })
+      return
+    }
+    const intervalDays = Number(this.data.intervalDays)
+    if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 30) {
+      wx.showToast({ title: '间隔天数请填 1 至 30 的整数，1 为每天', icon: 'none' })
       return
     }
     // 库存字段都选填，但填了就必须合法：非法小数直接交给后端会变成 400，
@@ -239,8 +251,8 @@ Page({
       expiryDate: this.data.expiryDate || null,
       times,
       startDate: this.data.startDate,
-      durationDays: this.data.durationDays,
-      intervalDays: this.data.intervalDays
+      durationDays,
+      intervalDays
     })
       .then(() => {
         this.setData({ busy: false })

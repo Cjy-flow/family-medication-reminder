@@ -811,8 +811,22 @@
   background: #e4efff;
 }
 
-.field-input--inline {
-  margin-top: 2rpx;
+/* 数值输入 + 后缀单位：持续天数与间隔都只有这一种填法 */
+.input-with-unit {
+  display: flex;
+  align-items: center;
+}
+
+.input-with-unit .field-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-unit {
+  flex: none;
+  margin-left: 12rpx;
+  font-size: 22rpx;
+  color: #6b7484;
 }
 
 /* 库存与有效期：默认收起，避免多药品草稿被选填项撑长 */

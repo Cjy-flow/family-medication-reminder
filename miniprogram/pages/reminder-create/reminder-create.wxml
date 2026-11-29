@@ -58,17 +58,18 @@
     </picker>
 
     <text class="label">持续天数</text>
-    <view class="chips">
-      <view class="chip {{durationDays === 7 ? 'chip--on' : ''}}" data-value="7" bindtap="pickDuration">7 天</view>
-      <view class="chip {{durationDays === 14 ? 'chip--on' : ''}}" data-value="14" bindtap="pickDuration">14 天</view>
-      <view class="chip {{durationDays === 30 ? 'chip--on' : ''}}" data-value="30" bindtap="pickDuration">30 天</view>
+    <view class="input-with-unit">
+      <input class="input" type="number" value="{{durationDays}}" bindinput="onDurationInput" placeholder="按医嘱填写" placeholder-class="ph" maxlength="3" />
+      <text class="input-unit">天</text>
     </view>
+    <text class="hint">填 1 至 365 天，按医嘱或药盒说明填写。</text>
 
     <text class="label">间隔</text>
-    <view class="chips">
-      <view class="chip {{intervalDays === 1 ? 'chip--on' : ''}}" data-value="1" bindtap="pickInterval">每天</view>
-      <view class="chip {{intervalDays === 2 ? 'chip--on' : ''}}" data-value="2" bindtap="pickInterval">隔天</view>
+    <view class="input-with-unit">
+      <input class="input" type="number" value="{{intervalDays}}" bindinput="onIntervalInput" placeholder="按医嘱填写" placeholder-class="ph" maxlength="2" />
+      <text class="input-unit">天一次</text>
     </view>
+    <text class="hint">填 1 至 30 天；1 表示每天，2 表示隔天。</text>
 
     <text class="label">库存与有效期（选填）</text>
     <view class="stock-note">登记后可在统计里查看剩余数量、预计可用天数，并在到期前收到预警。</view>

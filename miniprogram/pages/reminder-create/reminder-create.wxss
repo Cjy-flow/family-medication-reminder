@@ -75,6 +75,32 @@
   color: #16191f;
 }
 
+/* 数值输入 + 后缀单位：持续天数与间隔都只有这一种填法 */
+.input-with-unit {
+  display: flex;
+  align-items: center;
+}
+
+.input-with-unit .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.input-unit {
+  flex: none;
+  margin-left: 12rpx;
+  font-size: 23rpx;
+  color: #5b6474;
+}
+
+.hint {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 21rpx;
+  line-height: 1.7;
+  color: #9aa3b2;
+}
+
 .ph {
   color: #a1a8b4;
 }
