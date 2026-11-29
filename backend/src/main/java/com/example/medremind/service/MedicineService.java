@@ -4,6 +4,7 @@ import com.example.medremind.dto.MedicineDtos;
 import com.example.medremind.exception.BusinessException;
 import com.example.medremind.repository.MedicineRepository;
 import com.example.medremind.repository.MedicineRepository.MedicineRow;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ public class MedicineService {
         this.medicines = medicines;
     }
 
+    @Cacheable(cacheNames = "medicineCatalog", key = "(#keyword == null ? '' : #keyword) + '|' + (#categoryType == null ? '' : #categoryType)")
     @Transactional(readOnly = true)
     public List<MedicineDtos.MedicineResponse> list(String keyword, String categoryType) {
         String type = categoryType == null ? null : categoryType.trim();
@@ -53,12 +55,27 @@ public class MedicineService {
         return toResponse(row);
     }
 
+    /**
+     * 扫码查询。条码做基本清洗（去空格、去 GS1 的 ]C1 前缀）后精确匹配。
+     * 查不到返回 found=false，让前端可以继续手动录入，而不是把用户卡在错误页。
+     */
+    @Transactional(readOnly = true)
+    public MedicineDtos.BarcodeLookupResponse byBarcode(String raw) {
+        String code = raw == null ? "" : raw.trim().replace(" ", "");
+        if (code.startsWith("]C1")) code = code.substring(3);
+        if (code.length() < 6 || code.length() > 64) {
+            throw new BusinessException("INVALID_BARCODE", "条码格式不正确，请重新扫描或手动输入", HttpStatus.BAD_REQUEST);
+        }
+        MedicineRow row = medicines.findPublishedByBarcode(code);
+        return new MedicineDtos.BarcodeLookupResponse(row != null, row == null ? null : toResponse(row));
+    }
+
     private static MedicineDtos.MedicineResponse toResponse(MedicineRow row) {
         MedicineDtos.LeafletView leaflet = row.leafletTitle() == null ? null : new MedicineDtos.LeafletView(
             row.leafletTitle(), row.leafletVersion(), row.reviewerName(), row.publishedAt(), row.leafletContent());
 
         return new MedicineDtos.MedicineResponse(
-            row.id(), row.displayName(), row.genericName(), row.categoryType(), row.categoryName(),
+            row.id(), row.displayName(), row.genericName(), row.barcode(), row.categoryType(), row.categoryName(),
             row.categoryVersion(), row.status(), row.special(), row.specialBasis(), leaflet);
     }
 }

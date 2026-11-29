@@ -1,0 +1,290 @@
+<view class="page cal-page">
+  <!-- 参考图：顶部当前用药档案 + 切换档案 -->
+  <view class="card profile-bar">
+    <view class="grow">
+      <text class="profile-bar-label">当前用药档案</text>
+      <text class="profile-bar-name">{{profileName}}</text>
+    </view>
+    <view class="switch-btn" bindtap="goProfiles">切换档案</view>
+  </view>
+
+  <view class="card cal-card">
+    <view class="cal-nav">
+      <view class="cal-nav-btn" data-delta="-1" bindtap="shiftMonth">‹</view>
+      <text class="cal-month">{{monthText}}</text>
+      <view class="cal-nav-btn" data-delta="1" bindtap="shiftMonth">›</view>
+    </view>
+
+    <view class="cal-week">
+      <text wx:for="{{weekdays}}" wx:key="*this" class="cal-week-item">{{item}}</text>
+    </view>
+
+    <view class="cal-grid">
+      <view
+        wx:for="{{cells}}"
+        wx:for-item="cell"
+        wx:key="key"
+        class="cal-cell {{cell.blank ? 'cal-cell--blank' : ''}} {{cell.statusCls}} {{cell.isToday ? 'cal-cell--today' : ''}} {{selectedDate === cell.date ? 'cal-cell--selected' : ''}}"
+        data-date="{{cell.date}}"
+        data-has="{{cell.hasData}}"
+        bindtap="onCell"
+      >
+        <block wx:if="{{!cell.blank}}">
+          <text class="cal-day">{{cell.dayNumber}}</text>
+          <!-- 一个计划一个标记：环色=计划，芯色=当天状态；选中某计划时其余淡化 -->
+          <view class="cal-marks" wx:if="{{cell.marks.length}}">
+            <view
+              wx:for="{{cell.marks}}"
+              wx:for-item="mark"
+              wx:key="key"
+              class="cal-mark {{mark.statusCls}} {{mark.dim ? 'cal-mark--dim' : ''}}"
+              style="border-color: {{mark.color}}"
+            ></view>
+          </view>
+          <text class="cal-count" wx:if="{{cell.expected}}">{{cell.taken}}/{{cell.expected}}</text>
+        </block>
+      </view>
+    </view>
+
+    <view class="cal-legend">
+      <view class="legend-item"><view class="legend-dot legend-dot--pending"></view><text>待服</text></view>
+      <view class="legend-item"><view class="legend-dot legend-dot--completed"></view><text>已服</text></view>
+      <view class="legend-item"><view class="legend-dot legend-dot--missed"></view><text>漏服</text></view>
+      <view class="legend-item"><view class="legend-dot legend-dot--skipped"></view><text>跳过</text></view>
+    </view>
+    <view wx:if="{{selectedPlanId}}" class="cal-legend-extra">
+      <text class="link" bindtap="clearFilter">显示全部计划</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="h2">本月概览</text>
+    <view class="summary-grid">
+      <view class="summary-item"><text class="summary-num">{{summary.expected || 0}}</text><text class="summary-label">应服</text></view>
+      <view class="summary-item"><text class="summary-num">{{summary.taken || 0}}</text><text class="summary-label">已服</text></view>
+      <view class="summary-item"><text class="summary-num summary-num--red">{{summary.missed || 0}}</text><text class="summary-label">漏服</text></view>
+      <view class="summary-item"><text class="summary-num">{{summary.skipped || 0}}</text><text class="summary-label">跳过</text></view>
+      <view class="summary-item"><text class="summary-num">{{summary.pending || 0}}</text><text class="summary-label">待服</text></view>
+    </view>
+    <view class="summary-rate">
+      <text>按时服药率</text>
+      <text class="summary-rate-value">{{rateText}}</text>
+    </view>
+    <text class="tiny muted">口径：已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后按一个剂次归并。</text>
+  </view>
+
+  <view class="card" wx:if="{{selectedDay}}">
+    <view class="between">
+      <text class="h2">{{selectedDay.dateText}} · 服药明细</text>
+      <text class="link" bindtap="closeDay">收起</text>
+    </view>
+    <view wx:for="{{selectedDay.items}}" wx:key="id" class="dose-row">
+      <text class="dose-time">{{item.time}}</text>
+      <view class="grow">
+        <text class="dose-name">{{item.medicineName}}</text>
+        <text class="dose-sub">{{item.dosageText}}</text>
+      </view>
+      <text class="tag {{item.statusCls}}">{{item.statusText}}</text>
+    </view>
+    <view wx:if="{{!selectedDay.items.length}}" class="empty">这一天没有该计划的剂次</view>
+  </view>
+
+  <!-- 参考图：本月涉及的用药计划 -->
+  <view wx:if="{{plans.length}}" class="plan-section">
+    <view class="section-title">本月涉及的用药计划</view>
+    <view class="plan-hint">
+      <block wx:if="{{selectedPlanId}}">
+        <text>日历上正在只看「{{selectedPlanName}}」，其余计划的标记已淡化。</text>
+        <text class="link" bindtap="clearFilter">显示全部计划</text>
+      </block>
+      <text wx:else>点一下下面任意一条计划，日历上只保留它的标记。</text>
+    </view>
+    <view class="card plan-list">
+      <view
+        wx:for="{{plans}}"
+        wx:key="planId"
+        class="plan-cell {{item.isActive ? 'plan-cell--active' : ''}}"
+        data-plan-id="{{item.planId}}"
+        bindtap="togglePlan"
+      >
+        <view class="plan-cell-body">
+          <view class="plan-cell-title">
+            <view class="plan-dot" style="background: {{item.color}}"></view>
+            <text class="plan-cell-name">{{item.medicineName}}</text>
+          </view>
+          <text class="plan-cell-line">{{item.periodText}}</text>
+          <text class="plan-cell-hint">{{item.hintText}}</text>
+        </view>
+        <view class="manage-btn" data-plan-id="{{item.planId}}" catchtap="managePlan">管理</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <view class="foot-note">
+    <text>点击有标记的日期可查看当天剂次；过去日期上超过判定窗口仍未确认的按漏服统计。</text>
+    <text>同名同周期的计划已合并为一条；点「管理」可原地修改时间、周期、药品或删除计划。</text>
+  </view>
+</view>
+
+<!-- 管理动作弹窗：参考图为底部 action sheet，压暗背后的日历页 -->
+<view wx:if="{{manageOpen}}" class="sheet-mask" catchtap="closeManage"></view>
+<view wx:if="{{manageOpen}}" class="sheet action-sheet">
+  <view class="sheet-head">
+    <text class="sheet-title">管理「{{managePlan.medicineName}}」</text>
+    <text class="sheet-close" catchtap="closeManage">×</text>
+  </view>
+  <view class="action-list">
+    <view
+      wx:for="{{actions}}"
+      wx:key="key"
+      class="action-item {{item.danger ? 'action-item--danger' : ''}}"
+      data-action="{{item.key}}"
+      bindtap="chooseAction"
+    >
+      <text class="action-name">{{item.name}}</text>
+      <text class="action-sub">{{item.subname}}</text>
+    </view>
+  </view>
+  <view class="sheet-gap"></view>
+  <view class="sheet-cancel" catchtap="closeManage">取消</view>
+</view>
+
+<!--
+  二级表单：与 Web 端 ReminderPlanSheet / ReminderPeriodSheet / MedicinePicker 同款。
+  标题左对齐、字段行 + 步进器 + 橙色提示框 + 胶囊按钮；改药品是「点选即生效」的目录弹层。
+-->
+<view wx:if="{{formOpen}}" class="sheet-mask" catchtap="closeForm"></view>
+<view wx:if="{{formOpen}}" class="sheet form-sheet {{formType === 'medicine' ? 'form-sheet--picker' : ''}}">
+  <view class="sheet-head sheet-head--left">
+    <text class="sheet-title">{{formTitle}}</text>
+    <text wx:if="{{formType === 'medicine'}}" class="sheet-link" catchtap="closeForm">关闭</text>
+  </view>
+
+  <!-- 修改服药时间与用法用量 -->
+  <block wx:if="{{formType === 'times'}}">
+    <view class="form-body">
+      <view class="field-row">
+        <text class="field-label">药品</text>
+        <text class="field-value">{{managePlan.medicineName}}</text>
+      </view>
+      <view class="field-row">
+        <text class="field-label">用法用量</text>
+        <input class="field-input" value="{{dosageInput}}" bindinput="onDosageInput" placeholder="例如：1 片，饭后服" />
+      </view>
+      <view class="field-row field-row--multi">
+        <view class="grow">
+          <text class="field-label">每日次数</text>
+          <text class="field-sub">增减次数会自动增删服药时间</text>
+        </view>
+        <view class="stepper">
+          <view class="stepper-btn {{doseCount <= 1 ? 'is-off' : ''}}" data-delta="-1" catchtap="changeDoseCount">−</view>
+          <view class="stepper-value">{{doseCount}}</view>
+          <view class="stepper-btn {{doseCount >= 4 ? 'is-off' : ''}}" data-delta="1" catchtap="changeDoseCount">+</view>
+        </view>
+      </view>
+      <picker
+        wx:for="{{timeRows}}"
+        wx:for-item="row"
+        wx:key="key"
+        mode="time"
+        value="{{row.value}}"
+        data-index="{{index}}"
+        bindchange="onTimeChange"
+      >
+        <view class="field-row field-row--link">
+          <text class="field-label">服药时间 {{index + 1}}</text>
+          <view class="field-value-wrap">
+            <text class="field-value">{{row.value}}</text>
+            <text class="field-arrow">›</text>
+          </view>
+        </view>
+      </picker>
+      <view class="field-add" catchtap="addTime">+ 添加服药时间</view>
+
+      <view class="notice">
+        <text class="notice-icon">ⓘ</text>
+        <text class="notice-text">只影响尚未确认的提醒；已确认或已产生服药记录的事实不会被修改。药品选错了、或整个计划不想要了，请用「修改药品」「删除计划」。</text>
+      </view>
+    </view>
+    <view class="form-actions">
+      <view class="btn-plain" catchtap="closeForm">取消</view>
+      <view class="btn-primary {{submitting ? 'is-disabled' : ''}}" catchtap="submitForm">{{submitting ? '提交中…' : '保存'}}</view>
+    </view>
+  </block>
+
+  <!-- 调整用药周期 -->
+  <block wx:elif="{{formType === 'cycle'}}">
+    <view class="form-body">
+      <view class="field-row">
+        <text class="field-label">药品</text>
+        <text class="field-value">{{managePlan.medicineName}}</text>
+      </view>
+      <view class="field-row">
+        <text class="field-label">开始日期</text>
+        <text class="field-value">{{managePlan.startDate || '-'}}</text>
+      </view>
+      <view class="field-row field-row--step">
+        <view class="grow">
+          <text class="field-label">持续天数</text>
+          <text class="field-sub">{{cyclePreview}}</text>
+        </view>
+        <view class="stepper">
+          <view class="stepper-btn {{cycleDuration <= 1 ? 'is-off' : ''}}" data-field="duration" data-delta="-1" catchtap="changeCycle">−</view>
+          <view class="stepper-value">{{cycleDuration}}</view>
+          <view class="stepper-btn {{cycleDuration >= 365 ? 'is-off' : ''}}" data-field="duration" data-delta="1" catchtap="changeCycle">+</view>
+        </view>
+      </view>
+      <view class="field-row field-row--step">
+        <view class="grow">
+          <text class="field-label">服药间隔</text>
+          <text class="field-sub">1 = 每天，2 = 隔日；天数按周期长度算，剂数由它推导</text>
+        </view>
+        <view class="stepper">
+          <view class="stepper-btn {{cycleInterval <= 1 ? 'is-off' : ''}}" data-field="interval" data-delta="-1" catchtap="changeCycle">−</view>
+          <view class="stepper-value">{{cycleInterval}}</view>
+          <view class="stepper-btn {{cycleInterval >= 30 ? 'is-off' : ''}}" data-field="interval" data-delta="1" catchtap="changeCycle">+</view>
+        </view>
+      </view>
+
+      <view class="notice">
+        <text class="notice-icon">ⓘ</text>
+        <text class="notice-text">延长周期、缩短间隔会为新增的服药日补出提醒；缩短周期、拉长间隔会取消不再需要的待服药提醒。已经确认、漏服或跳过的记录属于既成事实，不会被删除。</text>
+      </view>
+      <text class="form-impact">{{cycleImpact}}</text>
+    </view>
+    <view class="form-actions">
+      <view class="btn-plain" catchtap="closeForm">取消</view>
+      <view class="btn-primary {{submitting ? 'is-disabled' : ''}}" catchtap="submitForm">{{submitting ? '提交中…' : '保存'}}</view>
+    </view>
+  </block>
+
+  <!-- 修改药品：目录只加载一次，搜索本地过滤，点选即提交 -->
+  <block wx:elif="{{formType === 'medicine'}}">
+    <view class="picker-search">
+      <view class="search-icon"></view>
+      <input class="search-input" value="{{medicineKeyword}}" bindinput="onMedicineKeyword" placeholder="搜索药品名称或通用名" placeholder-class="search-placeholder" />
+    </view>
+    <scroll-view scroll-y class="medicine-list">
+      <view
+        wx:for="{{medicineOptions}}"
+        wx:key="id"
+        class="medicine-option"
+        data-id="{{item.id}}"
+        data-special="{{item.isSpecial}}"
+        bindtap="onPickMedicine"
+      >
+        <view class="med-icon"></view>
+        <view class="grow">
+          <text class="medicine-name">{{item.displayName}}</text>
+          <text class="medicine-sub">{{item.subText}}</text>
+        </view>
+        <text wx:if="{{item.isSpecial}}" class="medicine-tag">特殊药品</text>
+        <text wx:elif="{{item.selected}}" class="medicine-check">✓</text>
+        <text wx:else class="medicine-arrow">›</text>
+      </view>
+      <view wx:if="{{!medicineOptions.length}}" class="empty">没有匹配的药品</view>
+    </scroll-view>
+  </block>
+</view>

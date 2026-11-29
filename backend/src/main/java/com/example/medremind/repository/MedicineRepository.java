@@ -18,14 +18,14 @@ import java.util.List;
 public class MedicineRepository {
 
     /** 药品 + 分类 + 特殊管理 + 说明书 + 审核人的扁平结果 */
-    public record MedicineRow(String id, String displayName, String genericName, String categoryType,
+    public record MedicineRow(String id, String displayName, String genericName, String barcode, String categoryType,
                               String categoryName, int categoryVersion, String status,
                               boolean special, String specialBasis,
                               String leafletTitle, String leafletVersion, String leafletContent,
                               String reviewerName, String publishedAt) { }
 
     private static final String BASE_SQL = """
-        SELECT m.id, m.display_name, m.generic_name, m.category_version, m.status,
+        SELECT m.id, m.display_name, m.generic_name, m.barcode, m.category_version, m.status,
                c.category_type, c.name AS category_name,
                spc.regulatory_basis AS special_basis,
                l.title AS leaflet_title, l.version_label AS leaflet_version, l.content AS leaflet_content,
@@ -56,6 +56,7 @@ public class MedicineRepository {
                 rs.getString("id"),
                 rs.getString("display_name"),
                 rs.getString("generic_name"),
+                rs.getString("barcode"),
                 rs.getString("category_type"),
                 rs.getString("category_name"),
                 rs.getInt("category_version"),
@@ -97,6 +98,16 @@ public class MedicineRepository {
     public MedicineRow findPublishedById(String id) {
         List<MedicineRow> rows = jdbc.query(
             BASE_SQL + " WHERE m.id = ? AND m.status = 'PUBLISHED' AND c.status = 'ACTIVE'", mapper(), id);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    /**
+     * 按条码取已发布药品。
+     * 条码是扫码录入唯一的查询键，必须是精确匹配；查不到就返回空，由调用方提示"未收录"。
+     */
+    public MedicineRow findPublishedByBarcode(String barcode) {
+        List<MedicineRow> rows = jdbc.query(
+            BASE_SQL + " WHERE m.barcode = ? AND m.status = 'PUBLISHED' AND c.status = 'ACTIVE'", mapper(), barcode);
         return rows.isEmpty() ? null : rows.get(0);
     }
 

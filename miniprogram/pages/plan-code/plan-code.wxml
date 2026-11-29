@@ -1,0 +1,63 @@
+<view class="page">
+  <view class="intro">
+    <text class="intro-title">输入用药计划码</text>
+    <text class="intro-sub">由家属代录非处方药后生成，只发给指定的接收账号。核对药名、用量和时间后才创建提醒。</text>
+  </view>
+
+  <view class="card code-card">
+    <input
+      class="code-input"
+      value="{{code}}"
+      maxlength="32"
+      placeholder="16 位用药计划码"
+      placeholder-class="code-ph"
+      bindinput="onCode"
+    />
+    <view class="code-actions">
+      <text class="code-paste" bindtap="paste">从剪贴板粘贴</text>
+      <button class="btn btn--primary code-btn" loading="{{loading}}" bindtap="verify">核 对</button>
+    </view>
+  </view>
+
+  <block wx:if="{{preview}}">
+    <view class="card preview">
+      <view class="between">
+        <text class="preview-provider">{{preview.providerName}}</text>
+        <text class="tag {{preview.accepted ? 'tag--gray' : 'tag--green'}}">{{preview.accepted ? '已领取' : '待接收'}}</text>
+      </view>
+      <text class="preview-type">{{preview.codeTypeText}}</text>
+      <text class="preview-expire">有效期至 {{preview.expiresText}}</text>
+
+      <view class="divider" style="margin: 22rpx 0"></view>
+
+      <view class="plan" wx:for="{{plans}}" wx:key="index">
+        <text class="plan-name">{{item.medicineName}}</text>
+        <text class="plan-dosage">{{item.dosageText}}</text>
+        <text class="plan-cycle">{{item.startDate}} 起{{item.durationDays ? '，共 ' + item.durationDays + ' 天' : ''}}{{item.intervalDays ? '，每 ' + item.intervalDays + ' 天' : ''}}</text>
+        <text class="plan-times" wx:if="{{item.timeText}}">服药时间：{{item.timeText}}</text>
+      </view>
+
+      <view class="divider" style="margin: 22rpx 0"></view>
+
+      <view class="picker-row">
+        <text class="picker-label">接收档案</text>
+        <picker mode="selector" range="{{profileNames}}" value="{{profileIndex}}" bindchange="onProfile">
+          <view class="picker-value">
+            <text>{{profileNames[profileIndex] || '请先创建档案'}}</text>
+            <text class="picker-arrow">›</text>
+          </view>
+        </picker>
+      </view>
+
+      <view class="notice" wx:if="{{preview.codeType === 'FAMILY_OTC'}}">
+        家属代录的非处方药计划。确认后由你管理，不向提供人开放档案、记录或聊天权限。
+      </view>
+
+      <button class="btn btn--primary accept-btn" loading="{{busy}}" bindtap="accept">确认档案并接收</button>
+    </view>
+  </block>
+
+  <view class="tip">
+    <text>计划码只用于交接计划，不等于共享档案。重复确认不会生成重复提醒。</text>
+  </view>
+</view>

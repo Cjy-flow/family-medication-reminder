@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "智能问答",
+  "usingComponents": {
+    "plan-assistant": "/components/plan-assistant/plan-assistant"
+  }
+}

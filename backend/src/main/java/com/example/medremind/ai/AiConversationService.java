@@ -100,7 +100,7 @@ public class AiConversationService {
         if (image != null && !visionClient.available()) {
             audit(user, "AI_ASK", null, "DENIED", Map.of("reason", "IMAGE_NOT_CONFIGURED", "withImage", true));
             return refusal("IMAGE_NOT_CONFIGURED",
-                "图片问答尚未配置：请在后端设置 AI_VISION_MODEL（如 qwen-vl-plus），并确认 API Key 可调用该视觉模型。配置前系统不会用文本模型硬答图片。");
+                "图片问答尚未配置：请在后端设置 AI_VISION_MODEL（当前项目使用 deepseek-flash），并确认 API Key 可调用该视觉模型。配置前系统不会用文本模型硬答图片。");
         }
 
         // 2) 授权数据检索（只取当前账号被授权、且已审核的来源）

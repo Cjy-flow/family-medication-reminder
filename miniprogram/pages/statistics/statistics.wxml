@@ -1,0 +1,88 @@
+<wxs module="fmt">
+var num = function (v) {
+  return (v === null || v === undefined || v === '') ? '-' : '' + v
+}
+module.exports = { num: num }
+</wxs>
+
+<view class="page">
+  <view class="intro">
+    <text class="intro-title">用药统计</text>
+    <text class="intro-sub">按已登记的服药记录汇总。未登记不代表未服药，统计仅作回顾参考。</text>
+  </view>
+
+  <view class="card filter">
+    <view class="filter-row">
+      <picker mode="date" value="{{from}}" end="{{to}}" bindchange="onFrom">
+        <view class="date-box"><text class="date-label">开始</text><text>{{from}}</text></view>
+      </picker>
+      <picker mode="date" value="{{to}}" start="{{from}}" end="{{today}}" bindchange="onTo">
+        <view class="date-box"><text class="date-label">结束</text><text>{{to}}</text></view>
+      </picker>
+    </view>
+    <view class="filter-actions">
+      <view class="ghost-btn" bindtap="load">重新统计</view>
+      <view class="ghost-btn ghost-btn--primary" bindtap="exportHint">导出说明</view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="card empty">正在统计…</view>
+  <view wx:elif="{{failed}}" class="card empty">统计暂时无法加载，请稍后重试。</view>
+
+  <block wx:else>
+    <view class="card rate-card">
+      <text class="rate-value">{{rateText}}</text>
+      <text class="rate-label">按时服药率 = 已服 ÷（已服 + 漏服）</text>
+      <view class="metric-grid">
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.expected)}}</text><text>应服</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.taken)}}</text><text>已服</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.missed)}}</text><text>漏服</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.skipped)}}</text><text>跳过</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.pending)}}</text><text>待确认</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.activeDays)}}</text><text>有安排天数</text></view>
+      </view>
+      <text class="range-text">{{from}} 至 {{to}}{{profileName ? ' · ' + profileName : ''}}</text>
+    </view>
+
+    <view class="section-head">
+      <text class="section-title">有效期预警（{{withinDays}} 天内）</text>
+    </view>
+    <view class="card">
+      <block wx:if="{{expiring.length}}">
+        <view wx:for="{{expiring}}" wx:key="planId" class="expiry-row">
+          <view class="expiry-days {{item.daysToExpiry <= 7 ? 'is-urgent' : ''}}">{{item.daysToExpiry}}<text class="unit">天</text></view>
+          <view class="expiry-body">
+            <text class="expiry-name">{{item.medicineName}}</text>
+            <text class="expiry-meta">{{item.profileName}} · 有效期至 {{item.expiryDate}}</text>
+            <text wx:if="{{item.remainingQuantity !== null}}" class="expiry-meta">剩余 {{fmt.num(item.remainingQuantity)}}{{item.quantityUnit || ''}}</text>
+          </view>
+        </view>
+      </block>
+      <text wx:else class="empty-inline">近 {{withinDays}} 天没有到期的在服药品。</text>
+    </view>
+
+    <view class="section-head">
+      <text class="section-title">药品消耗与剩余估算</text>
+    </view>
+    <view class="card">
+      <block wx:if="{{plans.length}}">
+        <view wx:for="{{plans}}" wx:key="planId" class="plan-row">
+          <text class="plan-name">{{item.medicineName}}</text>
+          <text class="plan-meta">{{item.dosageText || '用法未填写'}}</text>
+          <view class="plan-metrics">
+            <text>已服 {{item.takenDoses}} 次 · 漏服 {{item.missedDoses}} 次 · 消耗 {{fmt.num(item.consumed)}}</text>
+          </view>
+          <view class="plan-metrics">
+            <text>剩余 {{fmt.num(item.remainingQuantity)}}{{item.quantityUnit || ''}}</text>
+            <text wx:if="{{item.daysRemaining !== null}}">预计可用 {{item.daysRemaining}} 天</text>
+            <text wx:if="{{item.expiryDate}}">有效期 {{item.expiryDate}}</text>
+          </view>
+          <text wx:if="{{item.remainingQuantity === null}}" class="plan-hint">未登记库存数量，剩余与耗尽时间不作估算。</text>
+        </view>
+      </block>
+      <text wx:else class="empty-inline">所选区间内没有服药记录。</text>
+    </view>
+
+    <text class="disclaimer">{{disclaimer}}</text>
+  </block>
+</view>

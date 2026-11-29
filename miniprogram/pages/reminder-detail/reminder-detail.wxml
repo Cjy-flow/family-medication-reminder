@@ -1,0 +1,58 @@
+<view class="page" wx:if="{{item}}">
+  <view class="detail-head">
+    <view class="between">
+      <text class="tag {{item.statusCls}}">{{item.statusText}}</text>
+      <text class="detail-date">{{item.date}} {{item.weekday}}</text>
+    </view>
+    <text class="detail-time">{{item.time}}</text>
+    <text class="detail-name">{{item.medicineName}}</text>
+    <text class="detail-dosage">{{item.dosageText}}</text>
+  </view>
+
+  <view class="card">
+    <view class="kv">
+      <text class="kv-label">用药档案</text>
+      <text class="kv-value">{{item.profileName || '本人'}}</text>
+    </view>
+    <view class="divider"></view>
+    <view class="kv">
+      <text class="kv-label">计划来源</text>
+      <text class="kv-value">{{item.sourceLabel || '用药计划'}}</text>
+    </view>
+    <view class="divider" wx:if="{{planText}}"></view>
+    <view class="kv" wx:if="{{planText}}">
+      <text class="kv-label">计划周期</text>
+      <text class="kv-value">{{planText}}</text>
+    </view>
+    <view class="divider" wx:if="{{item.postponedText}}"></view>
+    <view class="kv" wx:if="{{item.postponedText}}">
+      <text class="kv-label">延后至</text>
+      <text class="kv-value">{{item.postponedText}}</text>
+    </view>
+  </view>
+
+  <view class="notice">
+    <text>来源信息用于追溯：剂量与频次只来自用药计划原文或你自行核对的非处方药说明。</text>
+    <text>系统不提供补服建议，也不会自动调整下一次服药时间。</text>
+  </view>
+
+  <view class="actions" wx:if="{{item.status === 'PENDING' || item.status === 'POSTPONED'}}">
+    <button class="btn btn--primary" data-action="TAKEN" loading="{{busy}}" bindtap="act">确认已服药</button>
+    <view class="action-row">
+      <button class="btn btn--ghost action-half" data-action="POSTPONED" disabled="{{busy}}" bindtap="act">延后 30 分钟</button>
+      <button class="btn btn--danger action-half" data-action="MISSED" disabled="{{busy}}" bindtap="act">标记漏服</button>
+    </view>
+  </view>
+
+  <view class="done-note" wx:else>
+    <text>这一剂已处理，记录不可覆盖。如需调整后续计划，请修改用药计划。</text>
+  </view>
+</view>
+
+<view class="page" wx:elif="{{loading}}">
+  <view class="empty">正在加载…</view>
+</view>
+
+<view class="page" wx:else>
+  <view class="empty">没有找到这条提醒，可能已被处理</view>
+</view>

@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "过往计划",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark",
+  "usingComponents": {}
+}

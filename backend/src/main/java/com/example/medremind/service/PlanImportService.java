@@ -171,6 +171,12 @@ public class PlanImportService {
                 if(p.durationDays()==null || p.durationDays()<1 || p.durationDays()>365 || p.intervalDays()==null || p.intervalDays()<1 || p.intervalDays()>30) throw invalid("请明确填写疗程（1至365天）和间隔（1至30天）");
                 if(p.times()==null || p.times().isEmpty() || p.times().size()>8 || new HashSet<>(p.times()).size()!=p.times().size()) throw invalid("请设置1至8个不重复的服药时刻");
                 for(String time:p.times()) if(!time.matches("([01]\\d|2[0-3]):[0-5]\\d")) throw invalid("服药时间格式应为HH:mm");
+                // 有效期只做"格式合法且真实存在"的校验：过期的药可以录入，
+                // 由统计页的到期预警去提醒，录入时直接拦截反而挡住了补录历史用药
+                if(p.expiryDate()!=null && !p.expiryDate().isBlank()) {
+                    try { LocalDate.parse(p.expiryDate().trim()); }
+                    catch(java.time.DateTimeException e) { throw invalid("有效期应为有效日期，例如 2027-06-30"); }
+                }
             } catch(java.time.DateTimeException e) { throw invalid("请填写有效的开始日期和时间"); }
         }
     }
@@ -257,7 +263,17 @@ public class PlanImportService {
             String planId=UUID.randomUUID().toString();
             String rule=encode(Map.of("times",p.times(),"intervalDays",p.intervalDays(),"durationDays",p.durationDays()));
             String source=doctor!=null?"DOCTOR_PRESCRIPTION":invite!=null?"GUARDIAN_OTC":(profiles.isOwnProfile(user,profileId)?"SELF_OTC":"GUARDIAN_OTC");
-            reminders.insertPlan(planId,profileId,medicineId,source,creator,p.dosageText(),"每"+p.intervalDays()+"天，服药日"+p.times().size()+"次",rule,start,end);
+            /*
+             * 库存与有效期是用户在核对草稿时手填的（模型不会提取）：
+             * - 只登记总数时才记剩余量，初始剩余 = 总数，否则统计里不估算耗尽天数；
+             * - 没填数量单位时沿用剂量单位，避免出现"30 片 / 每次 1"这种对不上的口径。
+             */
+            String doseUnit=blank(p.doseUnit())==null?null:p.doseUnit().trim();
+            String quantityUnit=blank(p.quantityUnit())==null?doseUnit:p.quantityUnit().trim();
+            LocalDate expiry=blank(p.expiryDate())==null?null:LocalDate.parse(p.expiryDate().trim());
+            reminders.insertPlan(planId,profileId,medicineId,source,creator,p.dosageText(),
+                p.doseAmount(),doseUnit,"每"+p.intervalDays()+"天，服药日"+p.times().size()+"次",
+                p.totalQuantity(),p.totalQuantity(),quantityUnit,rule,start,end,expiry);
             for(int day=0;day<p.durationDays();day+=p.intervalDays()) for(String time:p.times()) {
                 LocalDateTime at=LocalDateTime.of(start.plusDays(day),LocalTime.parse(time)); boolean past=!at.isAfter(LocalDateTime.now());
                 String task=reminders.upsertTask(planId,at,past?"SKIPPED":"PENDING");

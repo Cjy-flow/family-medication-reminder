@@ -1,0 +1,305 @@
+.me-card {
+  display: flex;
+  align-items: center;
+  background: linear-gradient(160deg, #4a94fd 0%, #2f7bf6 60%, #256edc 100%);
+  border-radius: 30rpx;
+  padding: 38rpx 32rpx;
+  color: #ffffff;
+  box-shadow: 0 16rpx 40rpx rgba(20, 60, 140, 0.18);
+}
+
+.me-avatar {
+  width: 108rpx;
+  height: 108rpx;
+  border-radius: 34rpx;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 44rpx;
+  font-weight: 600;
+}
+
+.me-info {
+  flex: 1;
+  margin-left: 24rpx;
+}
+
+.me-name {
+  display: block;
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.me-sub {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.me-tag {
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 20rpx;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.profile-card {
+  margin-top: 24rpx;
+}
+
+/* 后端不可达时的可见提示，避免页面看起来「什么都没有」 */
+.error-card {
+  margin-top: 20rpx;
+  border-left: 6rpx solid #f0a35e;
+}
+
+.error-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.error-tip {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.error-url {
+  display: block;
+  margin: 14rpx 0;
+  padding: 16rpx 20rpx;
+  border-radius: 14rpx;
+  background: #f4f6fa;
+  font-size: 22rpx;
+  color: #2f7bf6;
+  word-break: break-all;
+}
+
+.retry-btn {
+  margin-top: 24rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  font-size: 26rpx;
+}
+
+.profile-label {
+  font-size: 22rpx;
+  color: #98a0ad;
+  letter-spacing: 1rpx;
+}
+
+.profile-name {
+  margin-top: 6rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.profile-switch {
+  font-size: 24rpx;
+  color: #2f7bf6;
+}
+
+.profile-stats {
+  display: flex;
+  align-items: center;
+  margin-top: 26rpx;
+  padding-top: 22rpx;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stat-num {
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #2f7bf6;
+}
+
+.stat-label {
+  margin-top: 2rpx;
+  font-size: 21rpx;
+  color: #98a0ad;
+}
+
+.stat-line {
+  width: 1rpx;
+  height: 48rpx;
+  background: #f0f2f6;
+}
+
+.menu {
+  padding: 4rpx 26rpx;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 0;
+  border-bottom: 1rpx solid #f4f6f9;
+}
+
+.menu-item:last-child {
+  border-bottom: none;
+}
+
+.menu-icon {
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  margin-right: 20rpx;
+}
+
+.menu-icon--mint {
+  background: #e8f1fe;
+  color: #2f7bf6;
+}
+
+.menu-icon--sand {
+  background: #fbf1e4;
+  color: #b26a24;
+}
+
+.menu-icon--rose {
+  background: #f9ebeb;
+  color: #a94a44;
+}
+
+.menu-icon--blue {
+  background: #e8eff7;
+  color: #3a5f86;
+}
+
+.menu-icon--gray {
+  background: #f0f2f5;
+  color: #6b7280;
+}
+
+.menu-text {
+  flex: 1;
+  font-size: 28rpx;
+  color: #16191f;
+}
+
+.menu-arrow {
+  font-size: 30rpx;
+  color: #c5cad3;
+}
+
+.logout {
+  margin-top: 40rpx;
+}
+
+.version {
+  margin-top: 36rpx;
+  text-align: center;
+  font-size: 20rpx;
+  color: #b7bdc7;
+}
+
+/* 自定义悬浮 tabBar 占位 */
+.page {
+  padding-bottom: calc(190rpx + env(safe-area-inset-bottom));
+}
+
+/* 修改密码弹层 */
+.mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  z-index: 1000;
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  padding: 34rpx 40rpx calc(64rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+
+.sheet-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.sheet-close {
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.field-label {
+  display: block;
+  margin: 24rpx 0 12rpx;
+  font-size: 23rpx;
+  color: #5b6474;
+}
+
+.field {
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 24rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.field-ph {
+  color: #a1a8b4;
+}
+
+.sheet-btn {
+  margin-top: 34rpx;
+  height: 90rpx;
+  line-height: 90rpx;
+  border-radius: 18rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 29rpx;
+  font-weight: 600;
+}
+
+.sheet-btn::after {
+  border: none;
+}
+
+.sheet-tip {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 21rpx;
+  line-height: 1.7;
+  color: #98a0ad;
+}

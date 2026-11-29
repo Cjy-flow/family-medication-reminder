@@ -76,6 +76,14 @@ public final class AiDtos {
     /** 图片上传结果：ask 请求携带这个 id 即代表"带着这张图提问" */
     public record ImageUploadResponse(String id) { }
 
+    /**
+     * 语音转写结果。
+     *
+     * 只回文字与时长：音频不落盘，也不返回可回放的地址——用户核对文字后
+     * 仍走原来的 ask 接口提问，语音不形成第二条消息通道。
+     */
+    public record TranscriptResponse(String text, long durationMs) { }
+
     /** 读取图片的字节与类型；越权/过期/不存在统一按 GONE 处理（404 会被前端当成接口未实现） */
     public record ImageValue(byte[] bytes, String mime) { }
 }

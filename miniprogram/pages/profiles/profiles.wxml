@@ -1,0 +1,62 @@
+<view class="page page--footer">
+  <view class="notice">
+    <text class="notice-icon">ⓘ</text>
+    <text class="notice-text">账号与用药档案是解耦的：一个账号可以管理本人档案，也可以在获得照护授权后查看被照护者档案。</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <block wx:elif="{{list.length}}">
+    <view
+      wx:for="{{list}}"
+      wx:key="id"
+      class="card pcard"
+      data-id="{{item.id}}"
+      bindtap="openDetail"
+      hover-class="pcard--hover"
+      hover-stay-time="80"
+    >
+      <view class="pcard-head">
+        <view class="grow">
+          <view class="pcard-name-row">
+            <text class="pcard-name">{{item.displayName}}</text>
+            <text wx:if="{{item.isCurrent}}" class="chip chip--current">当前档案</text>
+          </view>
+          <text class="pcard-sub">{{item.typeText}} · {{item.relationText}}</text>
+        </view>
+        <text class="chip chip--status">{{item.statusText}}</text>
+      </view>
+
+      <view class="kv">
+        <text class="kv-label">出生日期</text>
+        <text class="kv-value">{{item.birthText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">紧急联系人</text>
+        <text class="kv-value">{{item.contactText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">创建原因</text>
+        <text class="kv-value kv-value--wrap">{{item.reasonText}}</text>
+      </view>
+
+      <view class="pcard-actions">
+        <view
+          class="pbtn {{item.isCurrent ? 'pbtn--current' : 'pbtn--primary'}}"
+          data-item="{{item}}"
+          catchtap="choose"
+        >{{item.isCurrent ? '当前档案' : '设为当前档案'}}</view>
+        <view class="pbtn pbtn--plain" data-id="{{item.id}}" catchtap="openDetail">查看详情</view>
+      </view>
+    </view>
+  </block>
+
+  <view wx:else class="empty">还没有用药档案，先新建一份即可开始使用</view>
+
+  <view class="footer-bar">
+    <view class="footer-btn" bindtap="openCreate" hover-class="footer-btn--hover">
+      <text class="footer-plus">＋</text>
+      <text>新建用药档案</text>
+    </view>
+  </view>
+</view>

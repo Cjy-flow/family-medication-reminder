@@ -39,6 +39,7 @@ const entries = computed(() => {
     // 日历单独给入口：提醒页回答"现在该吃什么"，日历回答"这段时间吃得怎么样"，两件事不该互相找
     { key: 'calendar', label: '服药日历', icon: 'calendar-o', to: '/calendar' },
     { key: 'records', label: '服药记录', icon: 'records', to: '/records' },
+    { key: 'statistics', label: '用药统计', icon: 'chart-trending-o', to: '/statistics' },
     { key: 'medicines', label: '药品知识', icon: 'bookmark-o', to: '/medicines' },
     { key: 'family', label: '家庭与照护', icon: 'friends-o', to: '/family' },
     { key: 'prescriptions', label: '家庭计划码', icon: 'orders-o', to: '/plans/invitation' },

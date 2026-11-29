@@ -65,6 +65,13 @@ public final class ReminderDtos {
         @NotBlank(message = "请选择用药档案") String profileId,
         @NotBlank(message = "请选择药品") String medicineId,
         String dosageText,
+        // 剂量数值用于消耗统计；不填时按 dosageText 的前导数字推断，仍推不出就按"每次 1 份"
+        java.math.BigDecimal doseAmount,
+        String doseUnit,
+        // 药盒上的总数量、单位与有效期：都可不填，不填则不做剩余量与到期预警
+        java.math.BigDecimal totalQuantity,
+        String quantityUnit,
+        String expiryDate,
         @NotEmpty(message = "请至少选择一个服药时间") List<String> times,
         String startDate,
         Integer durationDays,
@@ -172,4 +179,65 @@ public final class ReminderDtos {
     public record CalendarResponse(String month, List<CalendarDay> days, List<CalendarPlan> plans,
                                    @JsonInclude(JsonInclude.Include.NON_NULL) CalendarRange range,
                                    CalendarSummary summary) { }
+
+    /* --------------------------- 有效期预警与统计 --------------------------- */
+
+    /** 距有效期不足 30 天的在服药品。daysToExpiry 为负表示已过期。 */
+    public record ExpiringPlan(
+        String planId,
+        String profileId,
+        String profileName,
+        String medicineId,
+        String medicineName,
+        String dosageText,
+        String expiryDate,
+        int daysToExpiry,
+        @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal remainingQuantity,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String quantityUnit) { }
+
+    public record ExpiringResponse(List<ExpiringPlan> items, int withinDays) { }
+
+    /** 汇总口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待服不进分母 */
+    public record StatisticsSummary(
+        int expected,
+        int taken,
+        int missed,
+        int skipped,
+        int pending,
+        int activeDays,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Double adherenceRate) { }
+
+    /**
+     * 单个计划的消耗与库存。
+     *
+     * remainingQuantity 为空表示用户没有登记库存，此时 daysRemaining 也为空——
+     * "没登记"和"已经吃完了"是两件事，不能用 0 混淆。
+     */
+    public record PlanConsumption(
+        String planId,
+        String medicineId,
+        String medicineName,
+        String dosageText,
+        @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal doseAmount,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String doseUnit,
+        int takenDoses,
+        int missedDoses,
+        int skippedDoses,
+        java.math.BigDecimal consumed,
+        @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal totalQuantity,
+        @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal remainingQuantity,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String quantityUnit,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String expiryDate,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer daysToExpiry,
+        @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal dailyConsumption,
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer daysRemaining) { }
+
+    public record StatisticsResponse(
+        String profileId,
+        String profileName,
+        String from,
+        String to,
+        StatisticsSummary summary,
+        List<PlanConsumption> plans,
+        String disclaimer) { }
 }

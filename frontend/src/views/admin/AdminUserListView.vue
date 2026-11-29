@@ -14,7 +14,7 @@ const keyword = ref('')
 const purging = ref(false)
 const pendingCount = computed(() => items.value.filter((item) => item.pendingResetRequest).length)
 const closedCount = computed(() => items.value.filter((item) => item.status === 'CLOSED').length)
-/** 客户端只保留普通用户与管理员；历史医生角色统一按普通用户展示。 */
+/** 客户端只保留普通用户、家属与管理员；历史遗留角色统一按普通用户展示。 */
 const roleLabelOf = (item) => (item.roles || []).includes('ADMIN') ? '管理员' : '普通用户'
 const filtered = computed(() => {
   const text = keyword.value.trim().toLowerCase()

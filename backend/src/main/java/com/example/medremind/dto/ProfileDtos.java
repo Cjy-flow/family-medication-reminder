@@ -29,6 +29,9 @@ public final class ProfileDtos {
         String profileType,
         String displayName,
         String birthDate,
+        // 病史与过敏史只给"能看档案"的人；前端的相互作用与问答提示都依赖这两项
+        String medicalHistory,
+        String allergyHistory,
         String ownerUserId,
         String primaryContactUserId,
         String emergencyContactName,
@@ -55,6 +58,12 @@ public final class ProfileDtos {
 
         String birthDate,
 
+        @Size(max = 2000, message = "病史不能超过 2000 字")
+        String medicalHistory,
+
+        @Size(max = 1000, message = "过敏史不能超过 1000 字")
+        String allergyHistory,
+
         @Size(max = 100, message = "紧急联系人不能超过 100 字")
         String emergencyContactName,
 
@@ -73,6 +82,8 @@ public final class ProfileDtos {
     public record UpdateProfileRequest(
         String displayName,
         String birthDate,
+        String medicalHistory,
+        String allergyHistory,
         String emergencyContactName,
         String emergencyContactPhoneMasked) { }
 
@@ -87,6 +98,8 @@ public final class ProfileDtos {
         String profileType,
         String displayName,
         String birthDate,
+        String medicalHistory,
+        String allergyHistory,
         String ownerUserId,
         String primaryContactUserId,
         String emergencyContactName,

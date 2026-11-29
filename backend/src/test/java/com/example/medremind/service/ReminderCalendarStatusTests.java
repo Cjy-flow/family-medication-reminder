@@ -3,6 +3,7 @@ package com.example.medremind.service;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -48,6 +49,17 @@ class ReminderCalendarStatusTests {
     void postponedDoseUsesRootScheduledTime() {
         assertEquals("MISSED",
             ReminderService.calendarStatus("POSTPONED", "2026-10-16T18:00", NOW, 60));
+    }
+
+    @Test
+    void postponedChainCollapsesToItsFinalOutcome() {
+        // 延后根永远停在 POSTPONED，但这一剂后来被吃掉了，日历和统计都该记成已服
+        assertEquals("COMPLETED", ReminderService.doseOutcome(List.of("POSTPONED", "COMPLETED")));
+        assertEquals("MISSED", ReminderService.doseOutcome(List.of("POSTPONED", "MISSED")));
+        assertEquals("SKIPPED", ReminderService.doseOutcome(List.of("POSTPONED", "SKIPPED")));
+        // 仍是待办时：当前载体 PENDING 优先于历史锚点 POSTPONED
+        assertEquals("PENDING", ReminderService.doseOutcome(List.of("POSTPONED", "PENDING")));
+        assertEquals("POSTPONED", ReminderService.doseOutcome(List.of("POSTPONED")));
     }
 
     @Test

@@ -3,20 +3,29 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppNav from '../../components/AppNav.vue'
 import EmptyState from '../../components/EmptyState.vue'
-import { getMedicine } from '../../api/medicines'
+import { getMedicine, getMedicineInteractions } from '../../api/medicines'
 import { formatDateTime } from '../../utils/format'
 
 const route = useRoute()
 const router = useRouter()
 
 const medicine = ref(null)
+const interactions = ref([])
 const loading = ref(true)
 
 const CATEGORY_LABELS = { OTC: '非处方药', PRESCRIPTION: '处方药', SPECIAL: '特殊管理药品', CONTROLLED: '管制药品' }
+const RISK_COLORS = { HIGH: 'danger', MEDIUM: 'warning', LOW: 'primary' }
 
 onMounted(async () => {
+  const id = route.params.id
   try {
-    medicine.value = await getMedicine(route.params.id)
+    // 说明书与相互作用分开取：知识库接口失败不应连带把整个药品详情页打空
+    const [detail, hits] = await Promise.all([
+      getMedicine(id),
+      getMedicineInteractions(id).catch(() => [])
+    ])
+    medicine.value = detail || null
+    interactions.value = Array.isArray(hits) ? hits : []
   } catch (error) {
     medicine.value = null
   } finally {
@@ -36,6 +45,7 @@ onMounted(async () => {
           <p>{{ CATEGORY_LABELS[medicine.categoryType] || medicine.categoryName }}</p>
           <h1>{{ medicine.displayName }}</h1>
           <small>通用名：{{ medicine.genericName }} · 分类版本 v{{ medicine.categoryVersion }}</small>
+          <small v-if="medicine.barcode">包装条码：{{ medicine.barcode }}（可在计划录入时扫码匹配）</small>
         </div>
 
         <div v-if="medicine.isSpecial" class="stack mt-12">
@@ -55,6 +65,24 @@ onMounted(async () => {
           <div class="kv"><span class="kv-label">审核人</span><span class="kv-value">{{ medicine.leaflet?.reviewerName || '-' }}</span></div>
           <div class="kv"><span class="kv-label">发布时间</span><span class="kv-value">{{ formatDateTime(medicine.leaflet?.publishedAt) }}</span></div>
           <p class="muted small mt-12" style="margin-bottom: 0; line-height: 1.7;">{{ medicine.leaflet?.content }}</p>
+        </div>
+
+        <!-- 可核对来源的本地知识库摘录：每条都带来源标题与版本，不替换说明书 -->
+        <div class="section-title">药物相互作用（本地知识库摘录）</div>
+        <div class="card card--flat">
+          <template v-if="interactions.length">
+            <div v-for="item in interactions" :key="item.id" class="interaction-item">
+              <div class="interaction-head">
+                <strong>与 {{ item.interactingGeneric }} 合用</strong>
+                <van-tag :type="RISK_COLORS[item.riskLevel] || 'default'">{{ item.riskLabel }}风险</van-tag>
+              </div>
+              <p class="muted small">{{ item.summary }}</p>
+              <p class="muted small">建议：{{ item.advice }}</p>
+              <p class="muted small interaction-source">来源：{{ item.sourceTitle }} · {{ item.sourceVersion }}</p>
+            </div>
+            <p class="muted small" style="margin: 10px 0 0;">以上仅为资料摘录，不构成用药建议；是否合用请遵医嘱或咨询药师。未列出的组合不代表可以同服。</p>
+          </template>
+          <p v-else class="muted small" style="margin: 0;">本地知识库暂未收录该药的相互作用资料。资料不足不等于安全，合用前请查阅说明书或咨询药师。</p>
         </div>
 
         <div class="section-title">可执行操作</div>
@@ -80,3 +108,11 @@ onMounted(async () => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.interaction-item { padding: 12px 0; border-bottom: 1px solid #eef1f6; }
+.interaction-item:last-of-type { border-bottom: none; }
+.interaction-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.interaction-item p { margin: 4px 0; line-height: 1.6; }
+.interaction-source { font-size: 11px; opacity: .8; }
+</style>

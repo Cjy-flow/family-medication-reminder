@@ -10,11 +10,15 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 用药提醒业务（读取部分）。
@@ -140,8 +144,22 @@ public class ReminderService {
         // 频次文案由间隔与时间点数推导，不采纳客户端传值：两处各写一份必然会对不上
         String frequency = frequencyLabel(intervalDays, times.size());
 
+        /*
+         * 剂量与库存：
+         * - 剂量优先用客户端填的数值；没填就从"1片""半粒"这类文本里取前导数字；
+         * - 取不到就留空，统计时按"每次 1 份"计，不假装知道规格；
+         * - 库存只在用户登记了总数时才计算剩余，初始剩余 = 总数。
+         */
+        java.math.BigDecimal doseAmount = validQuantity(req.doseAmount(), "单次剂量")
+            .orElseGet(() -> parseDoseAmount(dosage));
+        String doseUnit = or(blankToNull(req.doseUnit()), parseDoseUnit(dosage));
+        java.math.BigDecimal totalQuantity = validQuantity(req.totalQuantity(), "药盒数量").orElse(null);
+        String quantityUnit = or(blankToNull(req.quantityUnit()), doseUnit);
+        LocalDate expiry = parseExpiryDate(req.expiryDate());
+
         reminders.insertPlan(planId, req.profileId(), medicine.id(), sourceType, user.getId(),
-            dosage, frequency, scheduleRule(times, intervalDays, durationDays), start, end);
+            dosage, doseAmount, doseUnit, frequency, totalQuantity, totalQuantity, quantityUnit,
+            scheduleRule(times, intervalDays, durationDays), start, end, expiry);
 
         List<String> touched = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
@@ -199,6 +217,8 @@ public class ReminderService {
                 // PARTIAL 与 TAKEN 在任务状态上都记为已服用，差别只在记录里的 action——
                 // "吃了一半"这件事需要留下，但不需要让任务状态变成第三种。
                 reminders.updateTaskStatus(task.id(), "COMPLETED", null);
+                // 库存按"确认了一次服药"扣减；没登记数量的计划这条语句不会改到行
+                reminders.consumePlanDose(task.planId());
                 yield result(task.id(), action, req.note(), task, user, actorRole, null);
             }
             case "MISSED" -> {
@@ -448,6 +468,49 @@ public class ReminderService {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    /**
+     * 有效期必须严格解析。
+     *
+     * 和开始日期不同：开始日期写错可以回退到今天，有效期写错会被静默忽略，
+     * 用户以为登记了、系统却不会预警——这种"看起来生效了"的失败最难发现。
+     */
+    private static LocalDate parseExpiryDate(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (Exception invalid) {
+            throw new BusinessException("INVALID_EXPIRY_DATE", "有效期格式应为 yyyy-MM-dd", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static Optional<BigDecimal> validQuantity(BigDecimal value, String label) {
+        if (value == null) return Optional.empty();
+        if (value.signum() <= 0 || value.compareTo(new BigDecimal("100000")) > 0) {
+            throw new BusinessException("INVALID_QUANTITY", label + "必须大于 0 且不超过 100000",
+                HttpStatus.BAD_REQUEST);
+        }
+        return Optional.of(value.setScale(2, RoundingMode.HALF_UP));
+    }
+
+    /** 从"1片""每次 0.5 粒"里取单次剂量；取不到返回 null，不猜 */
+    private static BigDecimal parseDoseAmount(String dosageText) {
+        if (dosageText == null) return null;
+        Matcher matcher = Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(dosageText);
+        if (!matcher.find()) return null;
+        try {
+            BigDecimal amount = new BigDecimal(matcher.group(1));
+            return amount.signum() > 0 && amount.compareTo(new BigDecimal("1000")) <= 0 ? amount : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static String parseDoseUnit(String dosageText) {
+        if (dosageText == null) return null;
+        Matcher matcher = Pattern.compile("\\d+(?:\\.\\d+)?\\s*([\\u4e00-\\u9fa5A-Za-z]{1,4})").matcher(dosageText);
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     /* ------------------------------- 计划级操作 ------------------------------- */
@@ -947,12 +1010,24 @@ public class ReminderService {
     /** 一个剂次：谱系根 + 归并后的状态 */
     private record Dose(TaskRow root, String status) { }
 
-    /** 一剂的状态取谱系里"最需要注意"的那个；整条链都作废时返回 null（调用方跳过该剂次） */
+    /** 一剂的状态取谱系里的最终结论；整条链都作废时返回 null（调用方跳过该剂次） */
     private static String doseStatus(List<TaskRow> chain) {
         List<String> statuses = chain.stream()
             .filter(node -> !"CANCELLED".equals(node.status()))
             .map(TaskRow::status).toList();
-        return statuses.isEmpty() ? null : highest(statuses);
+        return statuses.isEmpty() ? null : doseOutcome(statuses);
+    }
+
+    /**
+     * 谱系里延后根会一直是 POSTPONED，真正吃过的是后面那条 COMPLETED 载体。
+     * 一剂药的最终结论以终态为准；日历格子的"最需要注意"配色仍走 highest()，
+     * 两者用途不同：这里回答"这一剂到底怎么样了"，那里回答"今天还要不要管"。
+     */
+    static String doseOutcome(List<String> statuses) {
+        for (String terminal : List.of("COMPLETED", "SKIPPED", "MISSED")) {
+            if (statuses.contains(terminal)) return terminal;
+        }
+        return statuses.contains("PENDING") ? "PENDING" : "POSTPONED";
     }
 
     /**

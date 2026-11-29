@@ -1,0 +1,13 @@
+<view class="tabbar" wx:if="{{!hidden}}">
+  <view
+    wx:for="{{list}}"
+    wx:key="pagePath"
+    class="tabbar-item {{selected === index ? 'is-active' : ''}}"
+    data-index="{{index}}"
+    data-path="{{item.pagePath}}"
+    bindtap="onTap"
+  >
+    <image class="tabbar-icon" src="{{selected === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
+    <text class="tabbar-text">{{item.text}}</text>
+  </view>
+</view>

@@ -1,0 +1,97 @@
+.record-head {
+  background: #ffffff;
+  border-radius: 24rpx;
+  padding: 30rpx;
+  box-shadow: 0 6rpx 24rpx rgba(20, 28, 45, 0.05);
+}
+
+.record-count {
+  font-size: 56rpx;
+  font-weight: 700;
+  color: #2f7bf6;
+}
+
+.record-unit {
+  margin-left: 12rpx;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.record-note {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: #98a0ad;
+  line-height: 1.7;
+}
+
+.date-head {
+  margin: 30rpx 8rpx 14rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #5b6474;
+}
+
+.record {
+  display: flex;
+  background: #ffffff;
+  border-radius: 22rpx;
+  padding: 26rpx 26rpx 24rpx;
+  margin-bottom: 16rpx;
+  box-shadow: 0 6rpx 20rpx rgba(20, 28, 45, 0.04);
+}
+
+.record-line {
+  width: 44rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 10rpx;
+}
+
+.record-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: #2f7bf6;
+}
+
+.record-bar {
+  flex: 1;
+  width: 3rpx;
+  background: #e9f1fd;
+  margin-top: 8rpx;
+  min-height: 40rpx;
+}
+
+.record-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.record-name {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: #16191f;
+  flex: 1;
+  margin-right: 12rpx;
+}
+
+.record-meta {
+  display: flex;
+  align-items: center;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #98a0ad;
+}
+
+.record-sep {
+  margin: 0 8rpx;
+}
+
+.record-dosage {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: #6b7280;
+}

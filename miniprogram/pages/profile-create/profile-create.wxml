@@ -1,0 +1,149 @@
+<view class="page">
+  <view class="banner">
+    <text class="banner-icon">⚠</text>
+    <text class="banner-text">档案只用于区分用药计划与提醒归属，请勿填写真实身份证号、完整手机号等敏感信息。</text>
+  </view>
+
+  <view class="group-title">档案信息</view>
+  <view class="group">
+    <view class="frow" bindtap="openTypeSheet" hover-class="frow--hover" hover-stay-time="80">
+      <text class="flabel">档案类型</text>
+      <text class="fvalue">{{typeLabel}}</text>
+      <view class="fchev"></view>
+    </view>
+
+    <view class="frow">
+      <text class="flabel">档案名称</text>
+      <input
+        class="finput"
+        value="{{form.displayName}}"
+        data-key="displayName"
+        bindinput="onInput"
+        placeholder="例如：本人或家人的称呼"
+        placeholder-class="fph"
+        maxlength="100"
+      />
+    </view>
+
+    <picker mode="date" value="{{form.birthDate}}" end="{{today}}" bindchange="onBirthDate">
+      <view class="frow">
+        <text class="flabel">出生日期</text>
+        <text class="fvalue {{form.birthDate ? '' : 'fvalue--empty'}}">{{form.birthDate || '用于提醒时的年龄提示，可留空'}}</text>
+        <view class="fchev"></view>
+      </view>
+    </picker>
+  </view>
+
+  <view class="group-title">健康信息（可选）</view>
+  <view class="group">
+    <view class="frow frow--area">
+      <text class="flabel flabel--top">病史</text>
+      <view class="area-wrap">
+        <textarea
+          class="farea farea--auto"
+          value="{{form.medicalHistory}}"
+          data-key="medicalHistory"
+          bindinput="onInput"
+          placeholder="已确诊疾病、长期用药等；没有可留空"
+          placeholder-class="fph"
+          maxlength="1000"
+          auto-height
+        ></textarea>
+        <text class="counter">{{historyLen}}/1000</text>
+      </view>
+    </view>
+
+    <view class="frow frow--area">
+      <text class="flabel flabel--top">过敏史</text>
+      <view class="area-wrap">
+        <textarea
+          class="farea farea--auto"
+          value="{{form.allergyHistory}}"
+          data-key="allergyHistory"
+          bindinput="onInput"
+          placeholder="药物或食物过敏，例如：青霉素过敏"
+          placeholder-class="fph"
+          maxlength="1000"
+          auto-height
+        ></textarea>
+        <text class="counter">{{allergyLen}}/1000</text>
+      </view>
+    </view>
+  </view>
+  <text class="group-tip">用于用药相互作用与过敏冲突提示，不参与剂量判断；也可以稍后在档案详情里补充。</text>
+
+  <view class="group-title">紧急联系人（可选）</view>
+  <view class="group">
+    <view class="frow">
+      <text class="flabel">姓名</text>
+      <input
+        class="finput"
+        value="{{form.emergencyContactName}}"
+        data-key="emergencyContactName"
+        bindinput="onInput"
+        placeholder="紧急联系人称呼"
+        placeholder-class="fph"
+        maxlength="100"
+      />
+    </view>
+
+    <view class="frow">
+      <text class="flabel">联系方式</text>
+      <input
+        class="finput"
+        value="{{form.emergencyContactPhoneMasked}}"
+        data-key="emergencyContactPhoneMasked"
+        bindinput="onInput"
+        placeholder="建议填写掩码形式，如 138****0000"
+        placeholder-class="fph"
+        maxlength="32"
+      />
+    </view>
+  </view>
+
+  <view class="group-title">审计信息</view>
+  <view class="group">
+    <view class="frow frow--area">
+      <text class="flabel flabel--top">创建原因</text>
+      <view class="area-wrap">
+        <textarea
+          class="farea"
+          value="{{form.creationReason}}"
+          data-key="creationReason"
+          bindinput="onInput"
+          placeholder="例如：为家中老人代建档案，用于提醒服药"
+          placeholder-class="fph"
+          maxlength="300"
+        ></textarea>
+        <text class="counter">{{reasonLen}}/300</text>
+      </view>
+    </view>
+  </view>
+
+  <text class="page-tip">创建原因会写入审计日志；被照护型档案需要家属确认邀请并授予照护权限后才可代为操作。</text>
+
+  <view class="footer-bar">
+    <view class="footer-btn {{busy ? 'is-busy' : ''}}" bindtap="submit">{{busy ? '创建中…' : '创建档案'}}</view>
+  </view>
+
+  <view wx:if="{{typeSheetOpen}}" class="mask" bindtap="closeTypeSheet"></view>
+  <view wx:if="{{typeSheetOpen}}" class="sheet">
+    <view class="sheet-head"><text class="sheet-title">选择档案类型</text></view>
+    <view
+      wx:for="{{typeOptions}}"
+      wx:key="key"
+      class="type-option"
+      data-key="{{item.key}}"
+      bindtap="pickType"
+      hover-class="type-option--hover"
+      hover-stay-time="80"
+    >
+      <view class="type-body">
+        <text class="type-label">{{item.label}}</text>
+        <text class="type-desc">{{item.description}}</text>
+      </view>
+      <text wx:if="{{form.profileType === item.key}}" class="type-check">✓</text>
+    </view>
+    <view class="sheet-cancel" bindtap="closeTypeSheet">取消</view>
+  </view>
+</view>

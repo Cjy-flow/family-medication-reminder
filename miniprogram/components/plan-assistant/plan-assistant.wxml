@@ -1,0 +1,344 @@
+<view class="pa">
+  <view class="pa-head">
+    <view class="pa-title-row">
+      <view class="pa-brand"><view class="mi mi--edit mi--brand"></view></view>
+      <view class="pa-copy">
+        <text class="pa-title">计划录入助手</text>
+        <text class="pa-sub">整理资料 · 提取草稿 · 人工核对</text>
+      </view>
+      <view class="pa-link" bindtap="openPlanList" hover-class="pa-link--hover">
+        <text>计划列表</text>
+        <text class="pa-link-arrow">›</text>
+      </view>
+    </view>
+
+    <view class="pa-tabs">
+      <view class="pa-tab" bindtap="goChat" hover-class="pa-tab--hover">智能问答</view>
+      <view class="pa-tab pa-tab--on">计划录入助手</view>
+    </view>
+  </view>
+
+  <scroll-view class="pa-body" scroll-y scroll-into-view="{{scrollInto}}" scroll-with-animation>
+    <view id="pa-top"></view>
+    <!-- 家人模式结果页 -->
+    <block wx:if="{{inviteCode}}">
+      <view class="card result-card">
+        <text class="result-title">家庭计划码已生成</text>
+        <text class="result-code">{{inviteCode}}</text>
+        <text class="result-line">接收账号：{{recipientUsername}}</text>
+        <text class="field-hint">有效期至 {{expiresAt}}。对方在小程序「家庭计划码」里核对药品、用量和时间后接收，届时才会创建对方的计划和提醒。</text>
+        <view class="primary-btn" bindtap="copyCode">复制家庭计划码</view>
+        <view class="ghost-btn" bindtap="resetAll">继续录入另一份</view>
+      </view>
+    </block>
+
+    <block wx:else>
+      <view class="hero">
+        <text class="hero-eyebrow">用药计划智能体</text>
+        <text class="hero-title">把用药资料，整理成计划</text>
+        <text class="hero-desc">说一段、拍一张，或粘贴原文。先生成草稿，再由你核对保存。</text>
+      </view>
+
+      <view class="purpose">
+        <view
+          class="purpose-item {{purpose === 'own' ? 'purpose-item--on' : ''}}"
+          data-mode="own"
+          bindtap="setPurpose"
+        >本人用药计划</view>
+        <view
+          class="purpose-item {{purpose === 'family' ? 'purpose-item--on' : ''}}"
+          data-mode="family"
+          bindtap="setPurpose"
+        >为家人代录非处方药</view>
+      </view>
+
+      <text class="purpose-note">{{purpose === 'family'
+        ? '为家人代录后只生成家庭计划码，不加入你的提醒。对方输入码并确认后，才创建对方的计划和提醒。'
+        : '为本人建立计划，核对后直接保存到本人的提醒，不生成计划码。'}}</text>
+
+      <view class="steps">
+        <text class="step {{stage === 1 ? 'step--on' : ''}}">1 提交资料</text>
+        <text class="step-sep">›</text>
+        <text class="step {{stage === 2 ? 'step--on' : ''}}">2 核对草稿</text>
+        <text class="step-sep">›</text>
+        <text class="step {{stage === 3 ? 'step--on' : ''}}">3 确认{{purpose === 'family' ? '计划码' : '保存'}}</text>
+      </view>
+
+      <view class="card">
+        <text class="card-title">选择录入方式</text>
+        <view class="method-grid">
+          <view
+            wx:for="{{methods}}"
+            wx:key="id"
+            class="method {{sourceType === item.id ? 'method--on' : ''}}"
+            data-id="{{item.id}}"
+            bindtap="chooseMethod"
+            hover-class="method--hover"
+          >
+            <view class="mi mi--{{item.icon}}"></view>
+            <text class="method-name">{{item.name}}</text>
+            <text class="method-desc">{{item.desc}}</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="card" wx:if="{{purpose === 'own'}}">
+        <text class="card-title">本人用药档案</text>
+        <view
+          wx:for="{{profiles}}"
+          wx:key="id"
+          class="profile-row {{profileId === item.id ? 'profile-row--on' : ''}}"
+          data-id="{{item.id}}"
+          bindtap="chooseProfile"
+        >
+          <text class="profile-name">{{item.displayName}}</text>
+          <view class="check {{profileId === item.id ? 'check--on' : ''}}"></view>
+        </view>
+        <view class="profile-empty" wx:if="{{!profiles.length}}" bindtap="createProfile">
+          <text>还没有本人用药档案，去创建 ›</text>
+        </view>
+        <text class="field-hint" wx:else>本人计划只能保存到本人的档案；为他人建立请切到「为家人代录」。</text>
+      </view>
+
+      <view class="card" wx:if="{{purpose === 'family'}}">
+        <text class="card-title">指定接收账号</text>
+        <input
+          class="field-input" placeholder-class="ph"
+          value="{{recipientUsername}}"
+          placeholder="填写已注册的登录用户名"
+          maxlength="64"
+          bindinput="onRecipientInput"
+        />
+        <text class="field-hint">对方在小程序「家庭计划码」里输入码并确认后，才会创建计划；不会向你开放对方的档案。</text>
+      </view>
+
+      <view class="card" wx:if="{{sourceType !== 'MANUAL'}}">
+        <text class="card-title">{{currentMethod.name}}资料</text>
+        <text class="field-hint">{{sourceHint}}</text>
+
+        <view class="voice-box" wx:if="{{sourceType === 'VOICE'}}">
+          <view
+            class="voice-btn {{recording ? 'voice-btn--on' : ''}}"
+            bindtouchstart="startRecord"
+            bindtouchmove="onRecordMove"
+            bindtouchend="stopRecord"
+            bindtouchcancel="cancelRecord"
+          >
+            <view class="voice-wave">
+              <view class="wave-bar"></view>
+              <view class="wave-bar wave-bar--2"></view>
+              <view class="wave-bar wave-bar--3"></view>
+            </view>
+            <text class="voice-text">{{recording ? (recordCancel ? '松开取消' : '松开发送 · ' + recordSeconds + 's') : (transcribing ? '正在转文字…' : '按住 说话')}}</text>
+          </view>
+          <text class="voice-hint">松手转成文字并回填下面的输入框，核对后再提取。上滑取消，最长 60 秒。</text>
+        </view>
+
+        <view class="image-box" wx:if="{{imageMode}}">
+          <view class="image-actions" wx:if="{{!filePath}}">
+            <view class="image-btn" data-source="camera" bindtap="pickImage">拍照</view>
+            <view class="image-btn" data-source="album" bindtap="pickImage">从相册选择</view>
+          </view>
+          <view class="image-preview" wx:else>
+            <image class="image-thumb" src="{{filePath}}" mode="aspectFit" bindtap="previewImage" />
+            <view class="image-remove" bindtap="removeImage">移除</view>
+          </view>
+        </view>
+
+        <textarea
+          class="text-area" placeholder-class="ph"
+          value="{{text}}"
+          bindinput="onTextInput"
+          maxlength="12000"
+          placeholder="{{imageMode ? '可补充本张图片的说明（选填）' : sourceType === 'VOICE' ? '语音识别的文字会显示在这里，请核对药名、剂量和时间' : '粘贴原始医嘱或用药聊天记录'}}"
+        />
+        <view class="count-row"><text>{{textCount}}/12000</text></view>
+
+        <view class="consent" bindtap="toggleConsent">
+          <view class="check {{consent ? 'check--on' : ''}}"></view>
+          <text class="consent-text">允许将本次资料发送至配置的外部模型，提取计划草稿</text>
+        </view>
+
+        <view class="primary-btn {{busy ? 'primary-btn--busy' : ''}}" bindtap="extract">
+          {{busy ? '正在提取…' : '提取用药计划草稿'}}
+        </view>
+      </view>
+
+      <view class="card" wx:if="{{originalText}}">
+        <text class="card-title">原始资料</text>
+        <text class="original">{{originalText}}</text>
+        <text class="field-hint">{{model ? '识别模型：' + model + '；结果待人工核对' : '手动录入资料'}}</text>
+      </view>
+
+      <block wx:if="{{draftReady}}">
+        <view class="review-head" id="review-head">
+          <text class="review-title">核对用药计划草稿</text>
+          <text class="review-desc">核对每一种药品的用量、日期和时间，确认后才会保存。</text>
+        </view>
+
+        <view class="card candidate" wx:for="{{candidates}}" wx:key="key" wx:for-index="ci">
+          <view class="candidate-head">
+            <text class="candidate-title">药品 {{ci + 1}} · 核对草稿</text>
+            <text
+              class="candidate-remove"
+              wx:if="{{candidates.length > 1}}"
+              data-index="{{ci}}"
+              bindtap="removeCandidate"
+            >移除</text>
+          </view>
+          <text class="candidate-warn" wx:if="{{item.uncertainties}}">待核对：{{item.uncertainties}}</text>
+
+          <view class="field">
+            <text class="field-label">药品名称</text>
+            <input class="field-input" placeholder-class="ph" value="{{item.medicineName}}" data-index="{{ci}}" data-field="medicineName" bindinput="onField" placeholder="按原始资料填写" maxlength="160" />
+          </view>
+          <view class="med-tools">
+            <view class="med-tool" data-index="{{ci}}" bindtap="openPicker">从目录选择</view>
+            <view class="med-tool" data-index="{{ci}}" bindtap="scanBarcode">{{scanBusy ? '识别中…' : '扫包装条码'}}</view>
+            <text class="med-tool-hint">扫码只匹配药名，仍需核对</text>
+          </view>
+
+          <view class="field">
+            <text class="field-label">用法用量</text>
+            <input class="field-input" placeholder-class="ph" value="{{item.dosageText}}" data-index="{{ci}}" data-field="dosageText" bindinput="onField" placeholder="仅填已有医嘱或说明，不自行推断" maxlength="200" />
+          </view>
+
+          <view class="field-block">
+            <text class="field-label">服药时间</text>
+            <view class="chips">
+              <view
+                wx:for="{{item.timeStates}}"
+                wx:for-item="t"
+                wx:for-index="ti"
+                wx:key="time"
+                class="chip {{t.on ? 'chip--on' : ''}}"
+                data-index="{{ci}}"
+                data-time="{{t.time}}"
+                bindtap="toggleTime"
+              >{{t.label}} {{t.time}}</view>
+              <view
+                wx:for="{{item.extraTimes}}"
+                wx:for-item="t"
+                wx:for-index="ei"
+                wx:key="*this"
+                class="chip chip--on chip--extra"
+                data-index="{{ci}}"
+                data-time="{{t}}"
+                bindtap="toggleTime"
+              >{{t}} ×</view>
+            </view>
+            <picker mode="time" data-index="{{ci}}" bindchange="addTime">
+              <view class="add-time">+ 添加其他时间</view>
+            </picker>
+          </view>
+
+          <view class="field">
+            <text class="field-label">开始日期</text>
+            <picker mode="date" value="{{item.startDate || today}}" data-index="{{ci}}" bindchange="onDate">
+              <view class="field-input {{item.startDate ? '' : 'field-input--empty'}}">{{item.startDate || '选择日期'}}</view>
+            </picker>
+          </view>
+
+          <view class="field-block">
+            <text class="field-label">持续天数</text>
+            <view class="chips">
+              <view
+                wx:for="{{durationPresets}}"
+                wx:for-item="d"
+                wx:key="*this"
+                class="chip {{item.durationDays == d ? 'chip--on' : ''}}"
+                data-index="{{ci}}"
+                data-value="{{d}}"
+                bindtap="pickDuration"
+              >{{d}} 天</view>
+            </view>
+            <input class="field-input field-input--inline" type="number" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="或直接填 1 至 365" />
+          </view>
+
+          <view class="field-block">
+            <text class="field-label">间隔</text>
+            <view class="chips">
+              <view
+                wx:for="{{intervalPresets}}"
+                wx:for-item="it"
+                wx:key="value"
+                class="chip {{item.intervalDays == it.value ? 'chip--on' : ''}}"
+                data-index="{{ci}}"
+                data-value="{{it.value}}"
+                bindtap="pickInterval"
+              >{{it.label}}</view>
+            </view>
+            <input class="field-input field-input--inline" type="number" placeholder-class="ph" value="{{item.intervalDays}}" data-index="{{ci}}" data-field="intervalDays" bindinput="onField" placeholder="或直接填 1 至 30，1 为每天" />
+          </view>
+
+          <view class="stock-toggle" data-index="{{ci}}" bindtap="toggleStock">
+            <text class="stock-toggle-label">库存与有效期（选填）</text>
+            <text class="stock-toggle-action">{{item.stockOpen ? '收起' : '补充'}}</text>
+          </view>
+          <view class="stock-body" wx:if="{{item.stockOpen}}">
+            <view class="stock-note">登记后可在统计里查看剩余量与预计可用天数，并在到期前收到预警。</view>
+            <view class="stock-row">
+              <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.doseAmount}}" data-index="{{ci}}" data-field="doseAmount" bindinput="onField" placeholder="每次剂量" />
+              <input class="field-input stock-input" placeholder-class="ph" value="{{item.doseUnit}}" data-index="{{ci}}" data-field="doseUnit" bindinput="onField" placeholder="剂量单位" maxlength="16" />
+            </view>
+            <view class="stock-row">
+              <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.totalQuantity}}" data-index="{{ci}}" data-field="totalQuantity" bindinput="onField" placeholder="整盒数量" />
+              <input class="field-input stock-input" placeholder-class="ph" value="{{item.quantityUnit}}" data-index="{{ci}}" data-field="quantityUnit" bindinput="onField" placeholder="数量单位" maxlength="16" />
+            </view>
+            <picker mode="date" value="{{item.expiryDate}}" start="{{today}}" data-index="{{ci}}" bindchange="onExpiry">
+              <view class="field-input {{item.expiryDate ? '' : 'field-input--empty'}}">{{item.expiryDate || '选择有效期（药盒上的到期日）'}}</view>
+            </picker>
+          </view>
+
+          <view class="consent" wx:if="{{!item.medicineId}}" data-index="{{ci}}" bindtap="toggleOtc">
+            <view class="check {{item.customOtcConfirmed ? 'check--on' : ''}}"></view>
+            <text class="consent-text">已核对该药属于非处方药；目录外录入不会发布为公共药品资料</text>
+          </view>
+        </view>
+
+        <view class="ghost-btn" bindtap="addCandidate">＋ 添加另一种药品</view>
+        <view class="primary-btn {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">
+          {{purpose === 'family' ? '核对并生成家庭计划码' : '核对并保存用药计划'}}
+        </view>
+        <text class="foot-note">识别只生成草稿，计划以你的核对结果为准。不会把说明书通用用法自动认定为个人医嘱。</text>
+      </block>
+    </block>
+    <!-- 底部悬浮标签栏是 fixed 的，留出等高的空白，滚到底也不会被压住 -->
+    <view class="bottom-space"></view>
+  </scroll-view>
+
+  <view wx:if="{{pickerOpen}}" class="pick-mask" bindtap="closePicker"></view>
+  <view wx:if="{{pickerOpen}}" class="pick-sheet">
+    <view class="pick-head">
+      <text class="pick-title">选择药品</text>
+      <text class="pick-close" bindtap="closePicker">关闭</text>
+    </view>
+    <view class="pick-search">
+      <input class="pick-input" placeholder-class="ph" value="{{keyword}}" bindinput="onKeyword" bindconfirm="searchMedicine" confirm-type="search" placeholder="输入药名搜索" />
+      <view class="pick-search-btn" bindtap="searchMedicine">搜索</view>
+    </view>
+    <view wx:if="{{searching}}" class="pick-state">正在搜索…</view>
+    <scroll-view wx:elif="{{medicines.length}}" class="pick-list" scroll-y>
+      <view wx:for="{{medicines}}" wx:key="id" class="pick-item" data-item="{{item}}" bindtap="pickMedicine" hover-class="pick-item--hover">
+        <text class="pick-name">{{item.displayName}}</text>
+        <text class="pick-meta">{{item.categoryName || item.categoryType}}</text>
+      </view>
+    </scroll-view>
+    <view wx:else class="pick-state">没有匹配的药品，换个关键词，或直接填写药名</view>
+    <view class="pick-foot">选中后只回填药名；用量、时间仍以你的核对结果为准。</view>
+  </view>
+
+  <view class="record-mask" wx:if="{{recording}}" catchtouchmove="noop">
+    <view class="record-panel">
+      <view class="record-waves">
+        <view class="record-wave"></view>
+        <view class="record-wave record-wave--2"></view>
+        <view class="record-wave record-wave--3"></view>
+        <view class="record-wave record-wave--4"></view>
+        <view class="record-wave record-wave--5"></view>
+      </view>
+      <text class="record-time">{{recordSeconds}}s</text>
+      <text class="record-tip">{{recordCancel ? '松开手指，取消录音' : '松开发送，上滑取消'}}</text>
+    </view>
+  </view>
+</view>

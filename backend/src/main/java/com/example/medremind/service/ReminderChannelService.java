@@ -17,13 +17,14 @@ public class ReminderChannelService {
     private final JdbcTemplate jdbc;
     private final SmsGateway sms;
     private final MedicationProfileService profiles;
-    public ReminderChannelService(JdbcTemplate jdbc,SmsGateway sms,MedicationProfileService profiles) {this.jdbc=jdbc;this.sms=sms;this.profiles=profiles;}
+    private final CryptoService crypto;
+    public ReminderChannelService(JdbcTemplate jdbc,SmsGateway sms,MedicationProfileService profiles,CryptoService crypto) {this.jdbc=jdbc;this.sms=sms;this.profiles=profiles;this.crypto=crypto;}
     private BusinessException invalid(String text) {return new BusinessException("CHANNEL_CONFIGURATION",text,HttpStatus.BAD_REQUEST);}
     private void ensure(User user) { jdbc.update("INSERT IGNORE INTO user_reminder_channels(user_id) VALUES(?)",user.getId()); }
     public Map<String,Object> settings(User user) {
         ensure(user);var row=jdbc.queryForMap("SELECT phone,phone_verified,sms_enabled FROM user_reminder_channels WHERE user_id=?",user.getId());
         Map<String,Object> result=new LinkedHashMap<>();
-        String phone=Objects.toString(row.get("phone"),"");
+        String phone=crypto.decrypt(Objects.toString(row.get("phone"),""));
         result.put("phoneMasked",phone.length()>7?phone.substring(0,3)+"****"+phone.substring(phone.length()-4):"");
         result.put("phoneVerified",Boolean.TRUE.equals(row.get("phone_verified")));result.put("smsEnabled",Boolean.TRUE.equals(row.get("sms_enabled")));result.put("smsConfigured",sms.configured());
         return result;
@@ -38,7 +39,7 @@ public class ReminderChannelService {
         if(count!=null && count>=5) throw invalid("本小时验证码发送次数已达上限");
         String code=String.format("%06d",new SecureRandom().nextInt(1000000));
         // Claim the cooldown before the provider call. Only the owner can confirm the code.
-        int claimed=jdbc.update("UPDATE user_reminder_channels SET phone=?,phone_verified=FALSE,sms_enabled=FALSE,verification_hash=?,verification_until=?,verification_sent_at=CURRENT_TIMESTAMP,verification_attempts=0 WHERE user_id=? AND (verification_sent_at IS NULL OR verification_sent_at<=?)",phone,hash(user.getId()+":"+code),Timestamp.valueOf(LocalDateTime.now().plusMinutes(5)),user.getId(),Timestamp.valueOf(LocalDateTime.now().minusSeconds(60)));
+        int claimed=jdbc.update("UPDATE user_reminder_channels SET phone=?,phone_verified=FALSE,sms_enabled=FALSE,verification_hash=?,verification_until=?,verification_sent_at=CURRENT_TIMESTAMP,verification_attempts=0 WHERE user_id=? AND (verification_sent_at IS NULL OR verification_sent_at<=?)",crypto.encrypt(phone),hash(user.getId()+":"+code),Timestamp.valueOf(LocalDateTime.now().plusMinutes(5)),user.getId(),Timestamp.valueOf(LocalDateTime.now().minusSeconds(60)));
         if(claimed==0) throw invalid("请间隔60秒再获取验证码");
         jdbc.update("INSERT INTO phone_verification_events(id,user_id) VALUES(?,?)",UUID.randomUUID().toString(),user.getId());
         try { sms.send(phone,"PHONE_VERIFY",Map.of("code",code),UUID.randomUUID().toString()); }

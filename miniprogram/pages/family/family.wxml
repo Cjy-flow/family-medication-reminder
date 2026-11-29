@@ -1,0 +1,66 @@
+<view class="page">
+  <view class="intro">
+    <text class="intro-title">家庭照护授权</text>
+    <text class="intro-sub">家属使用普通账号，经你授权后只能查看指定档案的用药提醒与服药记录；授权可随时撤销，撤销后立即失效。</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <block wx:elif="{{list.length}}">
+    <view class="card relation" wx:for="{{list}}" wx:key="id">
+      <view class="between">
+        <view class="col">
+          <view class="name-row">
+            <text class="name">{{item.relatedUserName}}</text>
+            <text class="relation">{{item.relationText}}</text>
+          </view>
+          <text class="profile">照护档案 · {{item.profileName}}</text>
+        </view>
+        <text class="tag {{item.active ? 'tag--green' : 'tag--gray'}}">{{item.active ? '生效中' : '已撤销'}}</text>
+      </view>
+
+      <view class="auth-list">
+        <text class="auth-chip" wx:for="{{item.labels}}" wx:for-item="label" wx:key="*this">{{label}}</text>
+      </view>
+
+      <view class="between foot">
+        <text class="foot-text">确认于 {{item.confirmedText}}</text>
+        <text class="revoke" wx:if="{{item.active}}" data-item="{{item}}" bindtap="revoke">撤销授权</text>
+      </view>
+    </view>
+  </block>
+
+  <view wx:else class="empty">还没有家庭照护关系，可邀请家属后由对方确认</view>
+
+  <button class="invite-btn" bindtap="openInvite">邀请家属照护</button>
+  <view class="claim-link" bindtap="claimInvite">收到邀请码？点此接受照护授权</view>
+
+  <view class="notice">
+    <text>照护授权只开放查看提醒、确认服药与查看服药记录，不能修改用药计划，也不能查看你的私人问答内容。</text>
+    <text>每次切换档案，后端都会重新校验授权，前端只负责展示。</text>
+  </view>
+
+  <view wx:if="{{showInvite}}" class="mask" bindtap="closeInvite"></view>
+  <view wx:if="{{showInvite}}" class="sheet">
+    <view class="sheet-head">
+      <text class="sheet-title">邀请家属照护</text>
+      <text class="sheet-close" bindtap="closeInvite">关闭</text>
+    </view>
+
+    <text class="field-label">选择要共享的档案</text>
+    <picker range="{{profileNames}}" value="{{profileIndex}}" bindchange="onProfileChange">
+      <view class="field {{profileIndex < 0 ? 'field--empty' : ''}}">{{profileName || '请选择用药档案'}}</view>
+    </picker>
+
+    <text class="field-label">对方与你的关系</text>
+    <picker range="{{relationNames}}" value="{{relationIndex}}" bindchange="onRelationChange">
+      <view class="field {{relationIndex < 0 ? 'field--empty' : ''}}">{{relationName || '请选择关系'}}</view>
+    </picker>
+
+    <text class="field-label">对方称呼（选填）</text>
+    <input class="field" value="{{inviteeName}}" bindinput="onNameInput" placeholder="例如：女儿、老伴" placeholder-class="field-ph" />
+
+    <button class="sheet-btn" bindtap="createInvite" loading="{{busy}}" disabled="{{busy}}">生成邀请码</button>
+    <text class="sheet-tip">生成后把邀请码发给家属，对方在小程序「家庭与照护」中输入即可建立授权。</text>
+  </view>
+</view>

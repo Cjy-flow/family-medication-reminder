@@ -60,6 +60,7 @@ const routes = [
   { path: '/reminders/:id', name: 'reminder-detail', component: () => import('../views/reminder/ReminderDetailView.vue'), meta: { requiresAuth: true } },
   { path: '/records', name: 'medication-records', component: () => import('../views/reminder/MedicationRecordListView.vue'), meta: { requiresAuth: true } },
   { path: '/calendar', name: 'reminder-calendar', component: () => import('../views/reminder/ReminderCalendarView.vue'), meta: { requiresAuth: true } },
+  { path: '/statistics', name: 'statistics', component: () => import('../views/statistics/StatisticsView.vue'), meta: { requiresAuth: true } },
 
   { path: '/medicines', name: 'medicines', component: () => import('../views/medicine/MedicineListView.vue'), meta: { requiresAuth: true } },
   { path: '/medicines/:id', name: 'medicine-detail', component: () => import('../views/medicine/MedicineDetailView.vue'), meta: { requiresAuth: true } },

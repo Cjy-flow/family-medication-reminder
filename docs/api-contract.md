@@ -1,6 +1,6 @@
 # Step 1 REST API 清单
 
-> 现状说明（2026-11）：客户端已按开题报告统一为**普通用户 + 家属照护授权 + 管理员**三角色，**不再暴露医生、审核医生、机构与特殊药品证明入口**。下列 `/doctor/**`、`/prescriptions/**`、`/admin/doctor-reviews/**`、`/admin/institutions/**`、`/admin/special-medicine-requests/**` 为后端历史接口，仅保留兼容与历史数据读取，不属于当前客户端契约。
+> 现状说明（2026-11）：客户端已按开题报告统一为**普通用户 + 家属照护授权 + 管理员**三角色。医生、审核医生角色与资质申请、医嘱、机构、特殊药品证明入口已随迁移 `V27__retire_doctor_role.sql` **全部下线，访问返回 404**；下列 `/doctor/**`、`/prescriptions/**`、`/admin/doctor-reviews/**`、`/admin/institutions/**`、`/admin/special-medicine-requests/**` 仅作为历史契约存档，不属于当前可用接口。
 
 约定：接口前缀 `/api/v1`；写接口必须鉴权、校验权限、记录审计；错误响应统一为 `{code, message, traceId, details}`。
 
@@ -57,6 +57,7 @@
 | PUT | `/family/relations/{id}/authorizations` | 设置细粒度照护权限 |
 | POST | `/medication-profiles` | 创建用药档案 |
 | GET | `/medication-profiles` | 查询当前账号可访问档案 |
+| PUT | `/medication-profiles/{id}` | 修改档案：字段**缺省或 `null` 表示本次不改**，**空串表示清空**（清空病史/过敏史必须传 `""`，传 `null` 会被当成“没提交”） |
 
 ## 药品、医嘱与特殊药品
 
@@ -81,11 +82,27 @@
 | GET | `/reminders/calendar` | 按月汇总服药日历；`missedMinutes` 为本机漏服判定时长（5~1440，缺省 60） |
 | POST | `/reminders/{id}/actions` | 已服、漏服、跳过、延后、部分服用 |
 | GET | `/medication-records` | 查询不可变服药记录 |
-
-日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`；今天的剂次保持待服，留给本日内补记，是否自动落成记录由「超时自动记录漏服」开关决定。
 | GET | `/admin/alarms` | 管理员查询告警 |
 | POST | `/admin/alarms/{id}/actions` | 处置、关闭、误报或升级告警 |
 | GET | `/admin/audit-logs` | 管理员查询审计留痕（操作人、动作、对象、结果） |
+
+日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`；今天的剂次保持待服，留给本日内补记，是否自动落成记录由「超时自动记录漏服」开关决定。**延后谱系按一个剂次归并，且终态优先**：一剂「延后后已服用」的药记为 `COMPLETED`，不会被算成延后或漏服。
+
+## 用药计划录入助手
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/plan-imports/extract` | multipart：`file` + `profileId` / `familyMode` / `sourceType` / `text` / `consent`，用于药盒、纸质、截图等**带图**资料 |
+| POST | `/plan-imports/extract-text` | JSON：同上但无文件，用于语音转写后的文本或长文本粘贴 |
+| POST | `/plan-imports/manual` | 表单填写：不识别，直接按手填内容建草稿 |
+| POST | `/plan-imports/{id}/confirm` | 人工核对后确认：`confirmed` 必须为 true，逐项提交 `plans`；本人模式建提醒，家人模式返回家庭计划码 |
+| GET | `/plan-sources/{id}/image` | 读取草稿关联的原始图片（仅本人，不缓存） |
+
+`sourceType` 白名单：`VOICE`、`LONG_TEXT`、`DRUG_PACKAGE`、`PAPER`、`SCREENSHOT`（`MANUAL` 只走 `/manual`）。两种入口的规则差异只在传输层——纯文本没有文件，硬拼 multipart 容易在客户端出错，因此单独给一个 JSON 端点；服务端复用同一套 `extract` 逻辑，鉴权、频次限制（每人每小时 30 次）、审计完全一致。
+
+草稿只作为识别结果：`candidates` 里缺失的时刻、间隔会留空并写进 `uncertainties`，必须由用户补齐后才能确认。本人计划只允许落在他自己的 `SELF` 档案；为他人建立必须走家人模式生成计划码，不直接写对方档案。
+
+`plans[]` 除药名、用法用量、时刻、开始日期与疗程外，还可选 `doseAmount` / `doseUnit` / `totalQuantity` / `quantityUnit` / `expiryDate`，与 `POST /reminders/otc` 同口径：只有登记了 `totalQuantity` 才计算剩余量（初始剩余 = 总数），不填就不估算耗尽天数；有效期只校验格式与真实日期，允许补录已过期的药（由统计页的到期预警处理）。
 
 ## 受控 AI 问答
 
@@ -94,6 +111,7 @@
 | POST | `/ai/ask` | 后端鉴权、检索、最小化上下文后调用适配器；`imageId` 可选（带图提问） |
 | POST | `/ai/images` | 上传随问随传的图片（multipart `file`，≤6MB 的 JPG/PNG/WEBP），返回 `imageId` |
 | GET | `/ai/images/{id}` | 读取图片字节（仅本人，24 小时内有效；越权/过期统一 410） |
+| POST | `/ai/transcriptions` | 语音转文字（multipart `file`，16 位 PCM WAV 或 Ogg Opus，≤8MB/120 秒）；返回 `{text, durationMs}`，由用户核对后再走 `/ai/ask` |
 | GET | `/ai/conversations` | 本人历史对话列表（置顶优先，标题取自定义名称或首条提问） |
 | GET | `/ai/conversations/{id}` | 查询当前用户有权查看的对话；用户消息带 `imageId` |
 | POST | `/ai/conversations/{id}/rename` | 编辑对话名称（仅本人） |
@@ -101,5 +119,25 @@
 | POST | `/ai/conversations/delete` | 批量物理删除本人对话及其消息、引用与不再被引用的图片 |
 | POST | `/ai/suggestions/{id}/apply` | 用户确认后进入普通提醒表单，不由模型写库 |
 
-图片问答的边界：提问可以只带图不说话（服务端补默认问法），但**必须配置 `AI_VISION_MODEL`（如 `qwen-vl-plus`）才可用**；未配置时返回 `refusal=IMAGE_NOT_CONFIGURED` 的拒答，不会拿文本模型硬答图片。视觉回答仍受同一套安全约束：只解读图片里明确可见的文字并与授权资料对照，不做诊断与剂量建议。图片独立存 `ai_images` 表，删除对话时一并清理；账号注销时全部删除。
+图片问答的边界：提问可以只带图不说话（服务端补默认问法），但**必须配置 `AI_VISION_MODEL`（如 `deepseek-flash`）才可用**；未配置时返回 `refusal=IMAGE_NOT_CONFIGURED` 的拒答，不会拿文本模型硬答图片。视觉回答仍受同一套安全约束：只解读图片里明确可见的文字并与授权资料对照，不做诊断与剂量建议。图片独立存 `ai_images` 表，删除对话时一并清理；账号注销时全部删除。
+
+## 药品知识补充：扫码与相互作用
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/medicines/barcode/{code}` | 按条码查药品目录，返回 `{found, medicine}`；未收录时前端转手动选药 |
+| GET | `/medicines/interactions` | 按当前档案（`profileId` 可选）检查在服药品两两相互作用与过敏冲突 |
+| GET | `/medicines/{id}/interactions` | 药品详情：该药在本地知识库中的相互作用条目（带来源标题/版本） |
+
+相互作用与过敏条目来自 `medicine_interactions` / `medicine_allergens`（教学摘录），每条带 `source_title` + `source_version` 可核对；**未检索到不等于可以同服**，提示语要求用户与医生/药师核对。`/medicines/interactions` 走档案维度权限校验。
+
+## 用药统计与报告导出
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/statistics` | `profileId` / `from` / `to` / `missedMinutes` 可选；返回按时服药率、漏服/跳过次数、每计划消耗、剩余量、预计可用天数与口径说明 |
+| GET | `/statistics/expiring` | `profileId` / `days`（默认 30）可选；返回距有效期不足 N 天且仍有存量的计划 |
+| GET | `/statistics/export` | 同 `/statistics` 参数，导出 UTF-8 BOM 的 CSV（`Content-Disposition` 用 `filename*=UTF-8''`） |
+
+统计口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后谱系按一个剂次归并；**未登记库存不显示为 0**，也不估算耗尽天数。三个接口都按档案重新调用 `requirePermission(user, target, "VIEW_REMINDERS")`，家属只能看被授权档案。CSV 附「未登记不代表未服药」免责声明；小程序端只展示统计，报告下载在 Web 端完成。
 

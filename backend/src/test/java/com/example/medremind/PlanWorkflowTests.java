@@ -39,6 +39,7 @@ class PlanWorkflowTests {
     @Autowired PasswordEncoder encoder;
     @Autowired JwtService jwt;
     @Autowired NotificationService notifications;
+    @Autowired CryptoService crypto;
     @Autowired com.example.medremind.ai.AiAuthorizedContextRepository aiContexts;
     @Autowired PlatformTransactionManager transactions;
     @MockitoBean PlanExtractionClient extraction;
@@ -83,6 +84,43 @@ class PlanWorkflowTests {
         mvc.perform(get("/api/v1/plans/"+first+"/origin").header("Authorization",token(b))).andExpect(status().isNotFound());
         confirm(b,draft,false).andExpect(status().isNotFound());
     }
+    /**
+     * 核对草稿时补填的库存与有效期必须落到计划上：
+     * 录入助手的表单与「新建用药提醒」共用同一组字段，如果这里只存剂量文本，
+     * 统计页就永远算不出剩余量与到期预警。
+     */
+    @Test void confirmedDraftCarriesStockAndExpiry()throws Exception {
+        Map<String,Object> p=new LinkedHashMap<>();
+        p.put("medicineId",medicine);
+        p.put("medicineName","测试药品"+medicine);
+        p.put("dosageText","每次 1 片");
+        p.put("times",List.of("08:00","20:00"));
+        p.put("startDate",LocalDate.now().plusDays(1).toString());
+        p.put("durationDays",3);
+        p.put("intervalDays",1);
+        p.put("customOtcConfirmed",false);
+        p.put("doseAmount",1.5);
+        p.put("doseUnit","片");
+        p.put("totalQuantity",30);
+        p.put("quantityUnit","片");
+        p.put("expiryDate",LocalDate.now().plusDays(200).toString());
+
+        String draft=manual(a,false);
+        var result=mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(a))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("confirmed",true,"plans",List.of(p)))))
+            .andExpect(status().isOk()).andReturn();
+        String planId=body(result).get("planIds").get(0).asText();
+
+        var row=jdbc.queryForMap("SELECT dose_amount,dose_unit,total_quantity,remaining_quantity,quantity_unit,expiry_date FROM medication_plans WHERE id=?",planId);
+        assertEquals(0,new java.math.BigDecimal("1.5").compareTo((java.math.BigDecimal)row.get("dose_amount")));
+        assertEquals("片",row.get("dose_unit"));
+        assertEquals(0,new java.math.BigDecimal("30").compareTo((java.math.BigDecimal)row.get("total_quantity")));
+        assertEquals(0,new java.math.BigDecimal("30").compareTo((java.math.BigDecimal)row.get("remaining_quantity")));
+        assertEquals("片",row.get("quantity_unit"));
+        assertEquals(java.sql.Date.valueOf(LocalDate.now().plusDays(200)),row.get("expiry_date"));
+    }
+
     @Test void selfPurposeCannotUseManagedDependentProfileEvenWithPermission()throws Exception {
         String source=manual(a,false);
         jdbc.update("UPDATE medication_profiles SET owner_user_id=NULL,profile_type='DEPENDENT' WHERE id=?",profile);
@@ -253,7 +291,7 @@ class PlanWorkflowTests {
     }
     @Test void schedulerDeduplicatesInAppMessagesAndKeepsMysqlTaskStatus()throws Exception {
         String plan=createPlan();jdbc.update("UPDATE reminder_tasks SET scheduled_at=? WHERE plan_id=?",java.sql.Timestamp.valueOf(LocalDateTime.now().minusSeconds(30)),plan);
-        var scheduler=new ReminderDeliveryScheduler(jdbc,notifications,sms,transactions,true);scheduler.deliverDue();scheduler.deliverDue();
+        var scheduler=new ReminderDeliveryScheduler(jdbc,notifications,sms,crypto,transactions,true);scheduler.deliverDue();scheduler.deliverDue();
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM user_notifications WHERE user_id=?",Integer.class,a.getId()));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_deliveries WHERE user_id=?",Integer.class,a.getId()));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='PENDING'",Integer.class,plan));
@@ -264,7 +302,8 @@ class PlanWorkflowTests {
         String old=body(mvc.perform(post("/api/v1/plan-invitations/"+code+"/accept").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(accept)).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
         List<String> tasks=jdbc.queryForList("SELECT id FROM reminder_tasks WHERE plan_id=? ORDER BY scheduled_at",String.class,old);
         jdbc.update("UPDATE reminder_tasks SET status='COMPLETED' WHERE id=?",tasks.get(0));
-        mvc.perform(get("/api/v1/doctor/plans/"+old).header("Authorization",token(doctor))).andExpect(status().isOk()).andExpect(jsonPath("$.recipientUsername").value(a.getUsername()));
+        // 医生计划详情端点已随医生角色下线；修订信息改由计划码预览，不再有医生专属视图
+        mvc.perform(get("/api/v1/doctor/plans/"+old).header("Authorization",token(doctor))).andExpect(status().isNotFound());
         String draft=manual(doctor,true);
         String revision=body(mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(doctor)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"recipientUsername",a.getUsername(),"plans",List.of(plan()),"replacesPlanId",old)))).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
         assertEquals("ACTIVE",jdbc.queryForObject("SELECT status FROM medication_plans WHERE id=?",String.class,old));

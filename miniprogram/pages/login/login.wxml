@@ -1,0 +1,117 @@
+<view class="login" style="padding-top: {{topInset}}px">
+  <view class="login-card">
+    <view class="brand">
+      <image class="brand-logo" src="/assets/brand/logo.png" mode="aspectFit" />
+      <text class="brand-tagline">家庭用药 · 贴心守护</text>
+      <text class="brand-title">家庭用药智能问答提醒系统</text>
+      <text class="brand-sub">记住每次用药，让提醒有据可查</text>
+    </view>
+
+    <view class="fields">
+      <view class="field {{focusField === 'username' ? 'field--on' : ''}}">
+        <view class="field-icon field-icon--user"></view>
+        <input
+          class="field-input"
+          value="{{username}}"
+          data-field="username"
+          placeholder="请输入用户名"
+          placeholder-class="ph"
+          confirm-type="next"
+          maxlength="64"
+          bindinput="onInput"
+          bindfocus="onFocus"
+          bindblur="onBlur"
+        />
+      </view>
+
+      <view class="field {{focusField === 'password' ? 'field--on' : ''}}">
+        <view class="field-icon field-icon--lock"></view>
+        <input
+          class="field-input"
+          password="{{!showPassword}}"
+          value="{{password}}"
+          data-field="password"
+          placeholder="请输入密码"
+          placeholder-class="ph"
+          confirm-type="done"
+          maxlength="64"
+          bindinput="onInput"
+          bindfocus="onFocus"
+          bindblur="onBlur"
+          bindconfirm="submit"
+        />
+        <view
+          class="field-eye {{showPassword ? 'field-eye--on' : 'field-eye--off'}}"
+          aria-role="button"
+          aria-label="{{showPassword ? '隐藏密码' : '显示密码'}}"
+          bindtap="togglePassword"
+        ></view>
+      </view>
+    </view>
+
+    <view class="options">
+      <view class="remember" bindtap="toggleRemember">
+        <view class="checkbox {{remember ? 'checkbox--on' : ''}}">
+          <view wx:if="{{remember}}" class="checkbox-tick"></view>
+        </view>
+        <text class="remember-text">记住用户名</text>
+      </view>
+      <text class="forgot" bindtap="forgotPassword">忘记密码?</text>
+    </view>
+
+    <button
+      class="login-btn"
+      hover-class="login-btn--hover"
+      loading="{{loading}}"
+      disabled="{{loading}}"
+      bindtap="submit"
+    >登 录</button>
+
+    <view class="register-row">
+      <text class="register-hint">还没有账号？</text>
+      <text class="register-link" bindtap="openRegister">立即注册</text>
+      <text class="register-arrow">→</text>
+    </view>
+  </view>
+
+  <view class="login-foot">
+    <text class="foot-note">本系统仅传达用药计划与提醒，不提供诊断、处方或剂量建议。</text>
+    <view class="demo">
+      <text class="demo-label">演示账号</text>
+      <view
+        wx:for="{{accounts}}"
+        wx:key="username"
+        class="demo-chip"
+        data-item="{{item}}"
+        bindtap="fill"
+      >
+        <text class="demo-chip-name">{{item.label}}</text>
+        <text class="demo-chip-user">{{item.username}}</text>
+      </view>
+    </view>
+    <text class="foot-link" bindtap="openWebTip">管理员请使用 Web 后台</text>
+  </view>
+
+  <view wx:if="{{showRegister}}" class="mask" bindtap="closeRegister"></view>
+  <view wx:if="{{showRegister}}" class="sheet">
+    <view class="sheet-inner">
+      <view class="sheet-head">
+        <text class="sheet-title">注册新账号</text>
+        <text class="sheet-close" bindtap="closeRegister">×</text>
+      </view>
+      <text class="sheet-tip-head">账号仅用于本系统，请勿使用其他平台的密码。</text>
+
+      <text class="sheet-label">用户名</text>
+      <input class="sheet-field" value="{{registerForm.username}}" data-key="username" bindinput="onRegisterInput" placeholder="4-64 位字母、数字或下划线" placeholder-class="sheet-ph" maxlength="64" />
+
+      <text class="sheet-label">称呼</text>
+      <input class="sheet-field" value="{{registerForm.displayName}}" data-key="displayName" bindinput="onRegisterInput" placeholder="例如：陈先生" placeholder-class="sheet-ph" maxlength="100" />
+
+      <text class="sheet-label">密码</text>
+      <input class="sheet-field" password="{{!showPassword}}" value="{{registerForm.password}}" data-key="password" bindinput="onRegisterInput" placeholder="至少 8 位" placeholder-class="sheet-ph" maxlength="64" />
+
+      <button class="sheet-btn" hover-class="sheet-btn--hover" bindtap="submitRegister" loading="{{loading}}" disabled="{{loading}}">创建账号</button>
+      <text class="sheet-foot">注册后可新建用药档案、接收提醒并提问。</text>
+    </view>
+  </view>
+</view>

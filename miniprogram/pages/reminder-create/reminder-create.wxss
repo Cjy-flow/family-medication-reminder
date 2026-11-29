@@ -1,0 +1,306 @@
+.intro {
+  padding: 12rpx 8rpx 26rpx;
+}
+
+.intro-title {
+  display: block;
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.intro-sub {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  line-height: 1.8;
+  color: #8a919e;
+}
+
+.form {
+  padding: 8rpx 28rpx 30rpx;
+}
+
+.label {
+  display: block;
+  margin: 26rpx 0 12rpx;
+  font-size: 23rpx;
+  color: #5b6474;
+}
+
+.value {
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 24rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.value--empty {
+  color: #a1a8b4;
+}
+
+.input {
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 24rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.ph {
+  color: #a1a8b4;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.chip {
+  margin: 0 14rpx 14rpx 0;
+  padding: 14rpx 26rpx;
+  border-radius: 12rpx;
+  background: #f4f6fa;
+  font-size: 24rpx;
+  color: #5b6474;
+}
+
+.chip--on {
+  background: #e8f1fe;
+  color: #2f7bf6;
+  font-weight: 600;
+}
+
+.chip--extra {
+  background: #eef4ff;
+}
+
+.add-time {
+  padding: 6rpx 0 4rpx;
+  font-size: 24rpx;
+  color: #4a80c8;
+}
+
+.submit {
+  margin-top: 34rpx;
+  height: 92rpx;
+  line-height: 92rpx;
+  border-radius: 18rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.submit::after {
+  border: none;
+}
+
+.tip {
+  margin-top: 24rpx;
+  padding: 0 12rpx;
+  font-size: 21rpx;
+  line-height: 1.8;
+  color: #a1a8b4;
+}
+
+.mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  z-index: 1000;
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  max-height: 76vh;
+  padding: 34rpx 40rpx calc(40rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20rpx;
+}
+
+.sheet-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.sheet-close {
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 18rpx;
+}
+
+.search-input {
+  flex: 1;
+  height: 80rpx;
+  line-height: 80rpx;
+  padding: 0 22rpx;
+  border-radius: 14rpx;
+  background: #f4f6fa;
+  font-size: 25rpx;
+}
+
+.search-btn {
+  margin-left: 16rpx;
+  padding: 0 26rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  border-radius: 14rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 25rpx;
+}
+
+.med-list {
+  max-height: 48vh;
+}
+
+.med-item {
+  padding: 22rpx 8rpx;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.med-name {
+  display: block;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.med-meta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: #98a0ad;
+}
+
+/* ---------- 扫码选药 ---------- */
+.scan-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 14rpx;
+}
+
+.scan-btn {
+  flex: 0 0 auto;
+  height: 66rpx;
+  line-height: 66rpx;
+  padding: 0 24rpx;
+  border-radius: 14rpx;
+  background: #eaf2ff;
+  color: #1677ff;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.scan-hint {
+  flex: 1;
+  font-size: 21rpx;
+  color: #98a0ad;
+  line-height: 1.4;
+}
+
+/* ---------- 用药风险提示 ---------- */
+.risk-card {
+  margin-top: 18rpx;
+  padding: 20rpx;
+  border-radius: 16rpx;
+  background: #fff8e6;
+  border: 1rpx solid #ffe2a8;
+}
+
+.risk-title {
+  display: block;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #8a5a00;
+  margin-bottom: 12rpx;
+}
+
+.risk-item {
+  display: block;
+  padding: 12rpx 0;
+  border-top: 1rpx solid rgba(212, 140, 0, .16);
+}
+
+.risk-tag {
+  display: inline-block;
+  margin-right: 10rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+  background: #ffd591;
+  color: #8a5a00;
+  font-size: 20rpx;
+}
+
+.risk-tag--high {
+  background: #ffccc7;
+  color: #a8071a;
+}
+
+.risk-text {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  line-height: 1.55;
+  color: #5c4300;
+}
+
+.risk-source {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: #a0803a;
+}
+
+.risk-note {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: #8a7135;
+}
+
+/* ---------- 库存与有效期 ---------- */
+.stock-note {
+  margin: 0 0 12rpx;
+  font-size: 21rpx;
+  line-height: 1.5;
+  color: #98a0ad;
+}
+
+.stock-row {
+  display: flex;
+  gap: 14rpx;
+  margin-bottom: 14rpx;
+}
+
+.stock-input {
+  flex: 1;
+  min-width: 0;
+}

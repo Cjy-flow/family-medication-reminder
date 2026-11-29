@@ -20,12 +20,14 @@ public class MedicationProfileRepository {
 
     /** 档案原始行，与 medication_profiles 的列一一对应 */
     public record ProfileRow(String id, String ownerUserId, String profileType, String displayName,
-                             String birthDate, String primaryContactUserId,
+                             String birthDate, String medicalHistory, String allergyHistory,
+                             String primaryContactUserId,
                              String emergencyContactName, String emergencyContactPhoneMasked,
                              String creationReason, String status) { }
 
     private static final String COLUMNS =
-        "p.id, p.owner_user_id, p.profile_type, p.display_name, p.birth_date, p.primary_contact_user_id, "
+        "p.id, p.owner_user_id, p.profile_type, p.display_name, p.birth_date, "
+        + "p.medical_history, p.allergy_history, p.primary_contact_user_id, "
         + "p.emergency_contact_name, p.emergency_contact_phone_masked, p.creation_reason, p.status";
 
     private final JdbcTemplate jdbc;
@@ -41,6 +43,8 @@ public class MedicationProfileRepository {
             rs.getString("profile_type"),
             rs.getString("display_name"),
             rs.getString("birth_date"),
+            rs.getString("medical_history"),
+            rs.getString("allergy_history"),
             rs.getString("primary_contact_user_id"),
             rs.getString("emergency_contact_name"),
             rs.getString("emergency_contact_phone_masked"),
@@ -123,28 +127,33 @@ public class MedicationProfileRepository {
     }
 
     public void insert(String id, String ownerUserId, String profileType, String displayName, String birthDate,
+                       String medicalHistory, String allergyHistory,
                        String primaryContactUserId, String emergencyContactName, String emergencyContactPhoneMasked,
                        String createdBy, String creationReason) {
         jdbc.update("""
             INSERT INTO medication_profiles
-                (id, owner_user_id, profile_type, display_name, birth_date, primary_contact_user_id,
-                 emergency_contact_name, emergency_contact_phone_masked, created_by, creation_reason, status)
-            VALUES (?,?,?,?,?,?,?,?,?,?,'ACTIVE')
+                (id, owner_user_id, profile_type, display_name, birth_date, medical_history, allergy_history,
+                 primary_contact_user_id, emergency_contact_name, emergency_contact_phone_masked,
+                 created_by, creation_reason, status)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')
             """,
-            id, ownerUserId, profileType, displayName, birthDate, primaryContactUserId,
-            emergencyContactName, emergencyContactPhoneMasked, createdBy, creationReason);
+            id, ownerUserId, profileType, displayName, birthDate, medicalHistory, allergyHistory,
+            primaryContactUserId, emergencyContactName, emergencyContactPhoneMasked, createdBy, creationReason);
     }
 
     /**
-     * 全量覆盖这四个可编辑字段。
+     * 全量覆盖这六个可编辑字段。
      * 服务层已经做过逐字段比对与权限过滤，这里只落最终值——不做动态 SQL 拼装，减少出错面。
      */
     public void updateEditableFields(String id, String displayName, String birthDate,
+                                     String medicalHistory, String allergyHistory,
                                      String emergencyContactName, String emergencyContactPhoneMasked) {
         jdbc.update("""
             UPDATE medication_profiles
-               SET display_name = ?, birth_date = ?, emergency_contact_name = ?, emergency_contact_phone_masked = ?
+               SET display_name = ?, birth_date = ?, medical_history = ?, allergy_history = ?,
+                   emergency_contact_name = ?, emergency_contact_phone_masked = ?
              WHERE id = ?
-            """, displayName, birthDate, emergencyContactName, emergencyContactPhoneMasked, id);
+            """, displayName, birthDate, medicalHistory, allergyHistory,
+            emergencyContactName, emergencyContactPhoneMasked, id);
     }
 }

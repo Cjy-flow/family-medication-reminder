@@ -23,11 +23,12 @@ public class AiAuthorizedContextRepository {
     private final AiProperties properties;
     private final com.example.medremind.repository.PlanHistoryRepository history;
     private final com.example.medremind.service.MedicationProfileService profilePermissions;
+    private final com.example.medremind.service.InteractionService interactions;
 
-    public AiAuthorizedContextRepository(JdbcTemplate jdbc, AiProperties properties, com.example.medremind.repository.PlanHistoryRepository history, com.example.medremind.service.MedicationProfileService profilePermissions) {
+    public AiAuthorizedContextRepository(JdbcTemplate jdbc, AiProperties properties, com.example.medremind.repository.PlanHistoryRepository history, com.example.medremind.service.MedicationProfileService profilePermissions, com.example.medremind.service.InteractionService interactions) {
         this.jdbc = jdbc;
         this.properties = properties;
-        this.history=history;this.profilePermissions=profilePermissions;
+        this.history=history;this.profilePermissions=profilePermissions;this.interactions=interactions;
     }
 
     public record ProfileView(String id, String displayName, String profileType) { }
@@ -138,10 +139,16 @@ public class AiAuthorizedContextRepository {
 
         int personal = 0;
         if (profile != null) {
+            personal += appendHealthProfile(digest, profile.id());
             personal += appendPlans(digest, profile.id());
             personal += appendOrigins(digest, profile.id(), citations);
             personal += appendUpcoming(digest, profile.id());
             personal += appendPrescriptions(digest, profile.id(), citations);
+            String interactionDigest = interactions.digestForProfile(profile.id());
+            if (!interactionDigest.isBlank()) {
+                digest.append(interactionDigest);
+                personal += 1;
+            }
         }
         int leaflets = appendLeaflets(digest, citations);
 
@@ -164,6 +171,25 @@ public class AiAuthorizedContextRepository {
      * 条数封顶是为了不让"药多、次多"的档案把医嘱和说明书挤出去——
      * 超出部分交给计划块回答（计划里有起止日期与每日时间点，足以推算）。
      */
+    /**
+     * 病史与过敏史。
+     *
+     * 这是用户自填文本，不是诊断结论：上下文里必须标明来源，模型只能据此提示"与过敏史冲突"，
+     * 不能据此推断病情或调整用药。过敏史同时被 InteractionService 用于命中药品过敏原。
+     */
+    private int appendHealthProfile(StringBuilder digest, String profileId) {
+        var rows = jdbc.queryForList(
+            "SELECT medical_history, allergy_history FROM medication_profiles WHERE id = ?", profileId);
+        if (rows.isEmpty()) return 0;
+        String medical = Objects.toString(rows.get(0).get("medical_history"), "").trim();
+        String allergy = Objects.toString(rows.get(0).get("allergy_history"), "").trim();
+        if (medical.isEmpty() && allergy.isEmpty()) return 0;
+        digest.append("【病史与过敏史（用户自填，需与医生核对）】病史：")
+              .append(medical.isEmpty() ? "未填写" : medical)
+              .append("；过敏史：").append(allergy.isEmpty() ? "未填写" : allergy).append('\n');
+        return 1;
+    }
+
     private static final int UPCOMING_DAYS = 7;
     private int appendOrigins(StringBuilder digest, String profileId, List<Citation> citations) {
         var rows=jdbc.queryForList("""

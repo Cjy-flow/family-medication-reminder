@@ -35,7 +35,8 @@ import java.util.UUID;
 public class MedicationProfileService {
 
     private static final List<String> OWNER_EDITABLE =
-        List.of("displayName", "birthDate", "emergencyContactName", "emergencyContactPhoneMasked");
+        List.of("displayName", "birthDate", "medicalHistory", "allergyHistory",
+            "emergencyContactName", "emergencyContactPhoneMasked");
     private static final List<String> CONTACT_EDITABLE =
         List.of("emergencyContactName", "emergencyContactPhoneMasked");
     private static final List<String> DOCTOR_EDITABLE = List.of("birthDate");
@@ -43,6 +44,8 @@ public class MedicationProfileService {
     private static final Map<String, String> FIELD_LABELS = new LinkedHashMap<>() {{
         put("displayName", "档案名称");
         put("birthDate", "出生日期");
+        put("medicalHistory", "病史");
+        put("allergyHistory", "过敏史");
         put("emergencyContactName", "紧急联系人");
         put("emergencyContactPhoneMasked", "联系方式");
     }};
@@ -194,6 +197,7 @@ public class MedicationProfileService {
         String ownerUserId = "SELF".equals(profileType) ? user.getId() : null;
 
         profiles.insert(id, ownerUserId, profileType, displayName, normalizeBirthDate(req.birthDate()),
+            blankToNull(req.medicalHistory()), blankToNull(req.allergyHistory()),
             user.getId(), blankToNull(req.emergencyContactName()), blankToNull(req.emergencyContactPhoneMasked()),
             user.getId(), creationReason);
 
@@ -232,12 +236,16 @@ public class MedicationProfileService {
         Map<String, String> submitted = new LinkedHashMap<>();
         submitted.put("displayName", req.displayName());
         submitted.put("birthDate", req.birthDate());
+        submitted.put("medicalHistory", req.medicalHistory());
+        submitted.put("allergyHistory", req.allergyHistory());
         submitted.put("emergencyContactName", req.emergencyContactName());
         submitted.put("emergencyContactPhoneMasked", req.emergencyContactPhoneMasked());
 
         Map<String, String> current = new LinkedHashMap<>();
         current.put("displayName", profile.displayName());
         current.put("birthDate", profile.birthDate());
+        current.put("medicalHistory", profile.medicalHistory());
+        current.put("allergyHistory", profile.allergyHistory());
         current.put("emergencyContactName", profile.emergencyContactName());
         current.put("emergencyContactPhoneMasked", profile.emergencyContactPhoneMasked());
 
@@ -260,6 +268,7 @@ public class MedicationProfileService {
         }
 
         profiles.updateEditableFields(profileId, next.get("displayName"), next.get("birthDate"),
+            next.get("medicalHistory"), next.get("allergyHistory"),
             next.get("emergencyContactName"), next.get("emergencyContactPhoneMasked"));
 
         audit.record(user, "PROFILE_UPDATE", "用药档案", profileId, "SUCCESS",
@@ -292,6 +301,7 @@ public class MedicationProfileService {
         boolean contact = full || hasPermission(user, profile.id(), "MANAGE_EMERGENCY_CONTACT");
         return new ProfileDtos.ProfileResponse(
             profile.id(), profile.profileType(), profile.displayName(), full ? profile.birthDate() : null,
+            full ? profile.medicalHistory() : null, full ? profile.allergyHistory() : null,
             full ? profile.ownerUserId() : null, full ? profile.primaryContactUserId() : null,
             contact ? profile.emergencyContactName() : null, contact ? profile.emergencyContactPhoneMasked() : null,
             full ? profile.creationReason() : null, profile.status(),
@@ -303,6 +313,7 @@ public class MedicationProfileService {
         ProfileDtos.ProfileResponse base = toResponse(profile, user);
         return new ProfileDtos.UpdateProfileResponse(
             base.id(), base.profileType(), base.displayName(), base.birthDate(),
+            base.medicalHistory(), base.allergyHistory(),
             base.ownerUserId(), base.primaryContactUserId(),
             base.emergencyContactName(), base.emergencyContactPhoneMasked(),
             base.creationReason(), base.status(),

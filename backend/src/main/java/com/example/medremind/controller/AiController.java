@@ -3,6 +3,7 @@ package com.example.medremind.controller;
 import com.example.medremind.ai.AiConversationService;
 import com.example.medremind.domain.User;
 import com.example.medremind.dto.AiDtos;
+import com.example.medremind.service.AiSpeechService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -19,9 +20,11 @@ import java.util.List;
 @RequestMapping("/api/v1/ai")
 public class AiController {
     private final AiConversationService conversations;
+    private final AiSpeechService speech;
 
-    public AiController(AiConversationService conversations) {
+    public AiController(AiConversationService conversations, AiSpeechService speech) {
         this.conversations = conversations;
+        this.speech = speech;
     }
 
     @PostMapping("/ask")
@@ -50,6 +53,18 @@ public class AiController {
             .cacheControl(CacheControl.noStore())
             .header("X-Content-Type-Options", "nosniff")
             .body(value.bytes());
+    }
+
+    /**
+     * 语音转文字（multipart，字段名 file）。
+     *
+     * 独立于 ask：先把录音转成文字回填输入框，用户核对后再发送。
+     * 不自动提交，避免识别错误被当成用户本人的提问写进对话。
+     */
+    @PostMapping(value = "/transcriptions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public AiDtos.TranscriptResponse transcribe(@AuthenticationPrincipal User user,
+                                                @RequestPart("file") MultipartFile file) {
+        return speech.transcribe(user, file);
     }
 
     @GetMapping("/conversations")

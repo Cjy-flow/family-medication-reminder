@@ -1,0 +1,114 @@
+<view class="page ch-page">
+  <view class="card">
+    <text class="h2">提醒方式</text>
+    <text class="tiny muted ch-intro">到点提醒由 Quartz 调度生成，按用户与事件去重；不同渠道的到达能力受设备与配置限制。</text>
+
+    <view class="ch-row">
+      <view class="ch-icon ch-icon--blue">页</view>
+      <view class="grow">
+        <text class="ch-name">页面提醒与站内消息</text>
+        <text class="ch-desc">始终开启 · 到点生成去重站内消息</text>
+      </view>
+      <text class="tag tag--green">已启用</text>
+    </view>
+
+    <view class="ch-row">
+      <view class="ch-icon ch-icon--violet">历</view>
+      <view class="grow">
+        <text class="ch-name">日历订阅</text>
+        <text class="ch-desc">未来 31 天待服药 ICS，含 VALARM 闹钟</text>
+      </view>
+      <text class="tag tag--gray">Web 端下载</text>
+    </view>
+
+    <view class="ch-row">
+      <view class="ch-icon ch-icon--mint">语</view>
+      <view class="grow">
+        <text class="ch-name">语音播报</text>
+        <text class="ch-desc">页面打开时用设备语音合成，不保证后台播报</text>
+      </view>
+      <text class="tag tag--gray">设备支持</text>
+    </view>
+
+    <view class="ch-row">
+      <view class="ch-icon ch-icon--sand">短</view>
+      <view class="grow">
+        <text class="ch-name">手机短信</text>
+        <text class="ch-desc">需真实短信网关 + 已验证手机号</text>
+      </view>
+      <text class="tag {{settings.smsEnabled ? 'tag--green' : 'tag--gray'}}">{{settings.smsEnabled ? '已开启' : '未开启'}}</text>
+    </view>
+
+    <view class="ch-note">
+      <text>ICS 日历文件请在 Web 端「提醒渠道」页下载后导入手机日历；小程序不直接导出带登录态的订阅链接，避免令牌泄露。短信记录只代表网关已接收，不代表手机已收到。</text>
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="h2">短信设置</text>
+
+    <view wx:if="{{!settings.smsConfigured}}" class="notice">
+      尚未配置短信网关（SMS_GATEWAY_URL），验证码发送与短信提醒均不可用。
+    </view>
+
+    <view class="ch-phone">
+      <text>当前关联手机号</text>
+      <text class="ch-phone-value">{{settings.phoneMasked || '未绑定'}}</text>
+      <text class="tag {{settings.phoneVerified ? 'tag--green' : 'tag--gray'}}">{{settings.phoneVerified ? '已验证' : '未验证'}}</text>
+    </view>
+
+    <input
+      class="input"
+      type="text"
+      placeholder="手机号，可带 +86"
+      value="{{phone}}"
+      maxlength="24"
+      bindinput="onPhone"
+    />
+
+    <view class="code-row">
+      <input
+        class="input input--code"
+        type="number"
+        placeholder="6 位验证码"
+        value="{{code}}"
+        maxlength="6"
+        bindinput="onCode"
+      />
+      <view class="code-btn {{sending ? 'code-btn--busy' : ''}}" bindtap="sendCode">
+        {{sending ? '发送中' : '获取验证码'}}
+      </view>
+    </view>
+
+    <button class="btn btn--primary ch-verify" bindtap="verifyCode">验证并绑定</button>
+
+    <view class="switch-row">
+      <view class="grow">
+        <text class="switch-title">启用短信提醒</text>
+        <text class="switch-desc">仅对本人已授权的档案生效</text>
+      </view>
+      <switch
+        checked="{{settings.smsEnabled}}"
+        disabled="{{!settings.smsConfigured || !settings.phoneVerified}}"
+        color="#2f7bf6"
+        bindchange="switchSms"
+      />
+    </view>
+  </view>
+
+  <view class="card">
+    <text class="h2">最近投递记录</text>
+    <view wx:for="{{deliveries}}" wx:key="key" class="dl-row">
+      <view class="grow">
+        <text class="dl-name">{{item.channelText}} · {{item.statusText}}</text>
+        <text class="dl-sub">{{item.note || '无备注'}}{{item.attempts ? ' · 第 ' + item.attempts + ' 次' : ''}}</text>
+      </view>
+      <text class="tiny muted">{{item.timeText}}</text>
+    </view>
+    <view wx:if="{{!deliveries.length}}" class="empty">{{loading ? '正在加载…' : '暂无投递记录'}}</view>
+  </view>
+
+  <view class="foot-note">
+    <text>系统不提供诊断、处方或剂量建议；提醒只传达已登记的用药计划。</text>
+  </view>
+</view>

@@ -1,0 +1,37 @@
+<view class="page">
+  <view class="record-head">
+    <text class="record-count">{{total}}</text>
+    <text class="record-unit">条服药事实记录</text>
+    <text class="record-note">只追加，不覆盖；删除计划也不会删除已发生的记录。</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <block wx:elif="{{list.length}}">
+    <block wx:for="{{list}}" wx:key="id">
+      <view class="date-head" wx:if="{{item.showDate}}">{{item.date}}</view>
+      <view class="record">
+        <view class="record-line">
+          <view class="record-dot"></view>
+          <view class="record-bar"></view>
+        </view>
+        <view class="record-body">
+          <view class="between">
+            <text class="record-name">{{item.medicineName}}</text>
+            <text class="tag {{item.actionCls}}">{{item.actionText}}</text>
+          </view>
+          <view class="record-meta">
+            <text>{{item.time}}</text>
+            <text class="record-sep">·</text>
+            <text>{{item.profileName || '本人'}}</text>
+            <text class="record-sep">·</text>
+            <text>{{item.actorName || '本人'}}</text>
+          </view>
+          <text class="record-dosage" wx:if="{{item.dosageText}}">{{item.dosageText}}</text>
+        </view>
+      </view>
+    </block>
+  </block>
+
+  <view wx:else class="empty">还没有服药记录</view>
+</view>

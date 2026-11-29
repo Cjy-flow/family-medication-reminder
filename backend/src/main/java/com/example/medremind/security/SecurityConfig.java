@@ -20,10 +20,12 @@ import java.util.UUID;
  *
  * 权限按 docs/step1-design.md 第 2 节的矩阵分层落地：
  * 1. 公开端点：注册、登录、健康检查、接口文档；
- * 2. 管理员专属：/api/v1/admin/**（资质审核、证明复核、告警处置、机构维护、审计查询）；
- * 3. 其余端点：登录后即可访问，再由方法级 @PreAuthorize 按角色收窄，
- *    例如发布医嘱用 @PreAuthorize("hasRole('DOCTOR')")，
- *    并在服务层校验"不能审核自己创建的医嘱"。
+ * 2. 管理员专属：/api/v1/admin/**（用户管理、告警处置、审计查询）；
+ * 3. 其余端点：登录后即可访问，再由方法级 @PreAuthorize 与数据归属校验收窄。
+ *
+ * 系统内只有三种角色：USER（普通用户）、GUARDIAN（家属，带细粒度照护授权）、ADMIN。
+ * 医生角色与医生工作台已按开题报告要求下线，客户端只保留微信小程序，
+ * Web 端只保留管理员后台。
  *
  * 角色名会被 JwtAuthenticationFilter 映射为 ROLE_<code>，与 hasRole("ADMIN") 对应。
  */

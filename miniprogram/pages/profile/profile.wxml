@@ -1,0 +1,102 @@
+<view class="page">
+  <view class="me-card">
+    <view class="me-avatar">{{initial}}</view>
+    <view class="me-info">
+      <text class="me-name">{{user.displayName || '未获取到昵称'}}</text>
+      <text class="me-sub">@{{user.username || '—'}} · {{roleText || '普通用户'}}</text>
+    </view>
+    <view class="me-tag">已登录</view>
+  </view>
+
+  <!-- 后端不可达时：静态内容与功能入口照常显示，另给可见原因与重试入口 -->
+  <view wx:if="{{loadError}}" class="card error-card">
+    <text class="error-title">账号资料没加载出来</text>
+    <text class="error-tip">昵称、档案数和家庭关系来自后端。请确认后端已启动，且小程序当前使用的地址可达：</text>
+    <text class="error-url">{{baseUrlText}}</text>
+    <text class="error-tip">下方功能入口仍可正常使用，也可以点按钮重试。</text>
+    <button class="btn btn--primary retry-btn" bindtap="retry" loading="{{loading}}">重新加载</button>
+  </view>
+
+  <view class="card profile-card" bindtap="goProfiles">
+    <view class="between">
+      <view class="col">
+        <text class="profile-label">当前用药档案</text>
+        <text class="profile-name">{{profileName}}</text>
+      </view>
+      <text class="profile-switch">切换 ›</text>
+    </view>
+    <view class="profile-stats">
+      <view class="stat">
+        <text class="stat-num">{{profileCount}}</text>
+        <text class="stat-label">可访问档案</text>
+      </view>
+      <view class="stat-line"></view>
+      <view class="stat">
+        <text class="stat-num">{{familyCount}}</text>
+        <text class="stat-label">家庭照护关系</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="section-title">常用功能</view>
+  <view class="card menu">
+    <view class="menu-item" bindtap="goProfiles">
+      <view class="menu-icon menu-icon--mint">档</view>
+      <text class="menu-text">用药档案</text>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goRecords">
+      <view class="menu-icon menu-icon--sand">记</view>
+      <text class="menu-text">服药记录</text>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goFamily">
+      <view class="menu-icon menu-icon--rose">家</view>
+      <text class="menu-text">家庭与照护授权</text>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="goPlanCode">
+      <view class="menu-icon menu-icon--blue">码</view>
+      <text class="menu-text">接收用药计划</text>
+      <text class="menu-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="section-title">其他</view>
+  <view class="card menu">
+    <view class="menu-item" bindtap="openPassword">
+      <view class="menu-icon menu-icon--blue">密</view>
+      <text class="menu-text">修改密码</text>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="about">
+      <view class="menu-icon menu-icon--gray">关</view>
+      <text class="menu-text">关于系统</text>
+      <text class="menu-arrow">›</text>
+    </view>
+  </view>
+
+  <button class="btn btn--ghost logout" bindtap="logout">退出登录</button>
+
+  <view class="version">家庭用药智能问答提醒系统 · 小程序端 v0.1.0</view>
+
+  <view wx:if="{{showPassword}}" class="mask" bindtap="closePassword"></view>
+  <view wx:if="{{showPassword}}" class="sheet">
+    <view class="sheet-head">
+      <text class="sheet-title">修改密码</text>
+      <text class="sheet-close" bindtap="closePassword">关闭</text>
+    </view>
+
+    <text class="field-label">当前密码</text>
+    <input class="field" password value="{{pwd.currentPassword}}" data-key="currentPassword" bindinput="onPwdInput" placeholder="请输入当前密码" placeholder-class="field-ph" />
+
+    <text class="field-label">新密码</text>
+    <input class="field" password value="{{pwd.newPassword}}" data-key="newPassword" bindinput="onPwdInput" placeholder="8 至 72 位" placeholder-class="field-ph" />
+
+    <text class="field-label">确认新密码</text>
+    <input class="field" password value="{{pwd.confirmPassword}}" data-key="confirmPassword" bindinput="onPwdInput" placeholder="再次输入新密码" placeholder-class="field-ph" />
+
+    <button class="sheet-btn" bindtap="submitPassword" loading="{{busy}}" disabled="{{busy}}">保存新密码</button>
+    <text class="sheet-tip">修改成功后当前登录状态不变；下次登录请使用新密码。</text>
+  </view>
+</view>

@@ -44,6 +44,8 @@ Desktop.ini
 demo-server.log
 .run/
 outputs/mobile-https/
+# 本地调试用的临时请求/令牌文件，绝不能入库
+.tmp/
 
 # ---- 本地缓存与工作区数据（不入库，避免仓库过大） ----
 # work/ 内是 Maven / npm 的离线缓存，体积数百 MB，只服务本机构建；

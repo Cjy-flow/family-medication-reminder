@@ -21,7 +21,7 @@ const notifications = useNotificationStore()
 useSessionMonitor()
 useKeyboardViewport()
 watch(()=>auth.user?.id,setAiFloatingOwner,{immediate:true,flush:'sync'})
-const showAiFloatingBall=computed(()=>auth.loggedIn && Boolean(auth.user?.id) && !auth.user?.mustChangePassword && !route.meta.bare && !['/login','/register'].includes(route.path) && aiFloatingPreferences.enabled)
+const showAiFloatingBall=computed(()=>auth.loggedIn && Boolean(auth.user?.id) && !auth.user?.mustChangePassword && route.meta.layout !== 'admin' && !route.meta.bare && !['/login','/register'].includes(route.path) && aiFloatingPreferences.enabled)
 
 /**
  * 首次导航完成前，route 仍是初始位置，meta 里没有 layout 标记。

@@ -7,6 +7,14 @@ server:
 spring:
   application:
     name: medremind-backend
+  # 让后端自己读取项目根目录的 .env.launcher，而不是只依赖启动脚本注入的环境变量。
+  # 两个路径都写上：IDEA 以 backend/ 为工作目录（../.env.launcher），
+  # 直接跑 jar 时以项目根目录为工作目录（./.env.launcher）。optional 保证文件不存在时不报错。
+  # 用 [.properties] 指定解析格式：.launcher 不是 Spring 认识的扩展名。
+  config:
+    import:
+      - optional:file:./.env.launcher[.properties]
+      - optional:file:../.env.launcher[.properties]
   datasource:
     # createDatabaseIfNotExist=true：库不存在时由驱动自动创建，配合 classpath 下的 Flyway 迁移实现空库自举。
     url: ${DB_URL:jdbc:mysql://localhost:3306/medremind?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
@@ -21,6 +29,31 @@ spring:
     baseline-on-migrate: true
     baseline-version: 1
     locations: classpath:db/migration
+  quartz:
+    # 开题要求 Quartz 调度。用内存 JobStore，不建 QRTZ_* 系统表；
+    # 每条任务都做了幂等去重，重启后重新触发不会产生重复提醒。
+    job-store-type: memory
+    auto-startup: ${QUARTZ_ENABLED:true}
+    properties:
+      org.quartz.threadPool.threadCount: 3
+  cache:
+    # 显式指定 simple：classpath 上有 spring-data-redis 时，Spring Boot 会自动
+    # 把 CacheManager 切成 Redis，本机未启动 Redis 会导致药品目录查询失败。
+    # 部署时设置 CACHE_TYPE=redis 并配置 REDIS_HOST 即可切换到 Redis 缓存。
+    type: ${CACHE_TYPE:simple}
+    cache-names: medicineCatalog
+    redis:
+      time-to-live: 600s
+      cache-null-values: false
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      # 只在 CACHE_TYPE=redis 时才真正使用；simple 模式下不会主动连接
+      timeout: 2s
+      repositories:
+        enabled: false
   servlet:
     multipart:
       # 与 AvatarStorageService 的校验保持一致：文件在进入业务代码前先被容器挡掉超大请求，
@@ -33,6 +66,12 @@ management:
     web:
       exposure:
         include: health,info
+  health:
+    redis:
+      # Redis 只是可选缓存（CACHE_TYPE=simple 时完全不参与业务）。
+      # 本机没装 Redis 也会被健康检查判成 DOWN，进而让启动脚本一直等不到"就绪"。
+      # 真要上 Redis 时把 REDIS_HEALTH_ENABLED 设为 true 即可恢复这项检查。
+      enabled: ${REDIS_HEALTH_ENABLED:false}
 logging:
   charset:
     # Windows 控制台默认使用 GBK，会把日志中的中文写成乱码，显式指定 UTF-8 便于排障。
@@ -41,8 +80,16 @@ logging:
 app:
   reminder:
     delivery-enabled: ${REMINDER_DELIVERY_ENABLED:true}
+    # 超过这个分钟数仍未确认的剂次，触发漏服补提醒与授权家属预警
+    missed-window-minutes: ${REMINDER_MISSED_WINDOW_MINUTES:60}
+    # 有效期预警提前天数（开题要求 30 天）
+    expiry-alert-days: ${REMINDER_EXPIRY_ALERT_DAYS:30}
     sms-url: ${SMS_GATEWAY_URL:}
     sms-token: ${SMS_GATEWAY_TOKEN:}
+  crypto:
+    # 敏感字段 AES-256-GCM 密钥：32 字节以上随机串，或 32 字节的 Base64。
+    # 未配置时使用开发默认密钥并在启动日志告警；生产部署必须覆盖。
+    key: ${APP_CRYPTO_KEY:}
   jwt:
     # 开发环境仅作占位；部署前必须通过 JWT_SECRET 环境变量覆盖。
     secret: ${JWT_SECRET:change-this-development-secret-at-least-32-chars}
@@ -54,6 +101,10 @@ app:
   ai:
     # 图片识别独立配置，不改变现有文字问答模型。为空时明确提示尚未配置。
     vision-model: ${AI_VISION_MODEL:}
+    # 语音转写是独立接口（不是对话模型的一种输入）：
+    # DeepSeek 为 POST {base-url}/v1/tools/asr，multipart 的 file 字段。
+    # 换服务商时若路径不同，改 AI_SPEECH_PATH 即可。
+    speech-path: ${AI_SPEECH_PATH:/v1/tools/asr}
     # none     未配置模型：问答接口直接返回"暂时无法回答"，不会使用模型常识编造
     # ollama   本地模型，数据不出本机（推荐，可离线演示）
     # external 外部 API（OpenAI 兼容），密钥只从环境变量读取
@@ -75,5 +126,5 @@ app:
       api-key: ${AI_API_KEY:}
       # 可用模型以 GET https://dashscope.aliyuncs.com/compatible-mode/v1/models 的返回为准。
       # qwen-plus 是通用档；若这把 Key 归属某个业务空间，可用模型范围以该空间为准。
-      model: ${AI_API_MODEL:qwen-plus}
+      model: ${AI_API_MODEL:}
 

@@ -1,0 +1,49 @@
+{
+  "pages": [
+    "pages/home/home",
+    "pages/reminders/reminders",
+    "pages/reminder-detail/reminder-detail",
+    "pages/reminder-create/reminder-create",
+    "pages/records/records",
+    "pages/statistics/statistics",
+    "pages/calendar/calendar",
+    "pages/channels/channels",
+    "pages/plans/plans",
+    "pages/plan-history/plan-history",
+    "pages/plan-code/plan-code",
+    "pages/ai/ai",
+    "pages/profile/profile",
+    "pages/profiles/profiles",
+    "pages/profile-create/profile-create",
+    "pages/profile-detail/profile-detail",
+    "pages/family/family",
+    "pages/login/login"
+  ],
+  "window": {
+    "navigationBarTitleText": "家庭用药提醒",
+    "navigationBarBackgroundColor": "#2f7bf6",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#f4f5f8",
+    "backgroundTextStyle": "light"
+  },
+  "permission": {
+    "scope.record": {
+      "desc": "用于把你说的话转成文字。录音只用于本次识别，不会保存"
+    }
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#8a919e",
+    "selectedColor": "#2f7bf6",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/home/home", "text": "首页" },
+      { "pagePath": "pages/reminders/reminders", "text": "提醒" },
+      { "pagePath": "pages/ai/ai", "text": "AI助手" },
+      { "pagePath": "pages/profile/profile", "text": "我的" }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

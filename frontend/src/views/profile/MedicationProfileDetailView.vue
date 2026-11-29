@@ -26,7 +26,7 @@ const saving = ref(false)
 const showEdit = ref(false)
 const showDate = ref(false)
 const dateValue = ref(['1990', '01', '01'])
-const editForm = ref({ displayName: '', birthDate: '', emergencyContactName: '', emergencyContactPhoneMasked: '' })
+const editForm = ref({ displayName: '', birthDate: '', medicalHistory: '', allergyHistory: '', emergencyContactName: '', emergencyContactPhoneMasked: '' })
 
 const profile = computed(() => profileStore.items.find((item) => item.id === route.params.id) || null)
 const isOwner = computed(() => profile.value?.ownerUserId === auth.user?.id)
@@ -44,8 +44,8 @@ const can = (field) => editableFields.value.includes(field)
 const editHint = computed(() => {
   if (!canEdit.value) return ''
   return can('displayName')
-    ? '修改会写入审计日志。出生日期只用于提醒时的年龄提示，不参与用量判断。'
-    : '当前账号只能补充出生日期；档案名称、归属与紧急联系人仍由患者本人或监护人维护。'
+    ? '修改会写入审计日志。出生日期只用于提醒时的年龄提示；病史与过敏史用于用药风险提示，不参与用量判断。'
+    : '当前账号只能补充出生日期；档案名称、病史、过敏史与紧急联系人仍由患者本人或监护人维护。'
 })
 
 const age = computed(() => ageText(profile.value?.birthDate))
@@ -78,6 +78,8 @@ const openEdit = () => {
   editForm.value = {
     displayName: item.displayName || '',
     birthDate: item.birthDate || '',
+    medicalHistory: item.medicalHistory || '',
+    allergyHistory: item.allergyHistory || '',
     emergencyContactName: item.emergencyContactName || '',
     emergencyContactPhoneMasked: item.emergencyContactPhoneMasked || ''
   }
@@ -98,7 +100,10 @@ const submitEdit = async () => {
   // 只提交有权限的字段，避免把无权字段混进请求
   const payload = {}
   editableFields.value.forEach((field) => {
-    payload[field] = editForm.value[field] || null
+    const raw = editForm.value[field]
+    // 空值传空串而不是 null：后端把 null 当作「本次不改这一项」，
+    // 传 null 会让「清空病史/过敏史」被静默忽略（界面提示"内容没有变化"）。
+    payload[field] = typeof raw === 'string' ? raw.trim() : (raw ?? '')
   })
   saving.value = true
   try {
@@ -140,6 +145,8 @@ const submitEdit = async () => {
               <span v-if="age" class="muted small">（{{ age }}）</span>
             </span>
           </div>
+          <div class="kv"><span class="kv-label">病史</span><span class="kv-value kv-value--wrap">{{ profile.medicalHistory || '未填写' }}</span></div>
+          <div class="kv"><span class="kv-label">过敏史</span><span class="kv-value kv-value--wrap">{{ profile.allergyHistory || '未填写' }}</span></div>
           <div class="kv"><span class="kv-label">紧急联系人</span><span class="kv-value">{{ profile.emergencyContactName || '未填写' }}</span></div>
           <div class="kv"><span class="kv-label">联系方式</span><span class="kv-value">{{ profile.emergencyContactPhoneMasked || '未填写' }}</span></div>
           <div class="kv"><span class="kv-label">创建原因</span><span class="kv-value">{{ profile.creationReason }}</span></div>
@@ -157,7 +164,7 @@ const submitEdit = async () => {
           </div>
 
           <p v-if="canEdit && can('displayName')" class="muted small" style="margin: 10px 0 0;">
-            档案名称、出生日期、紧急联系人与联系方式可以修改；创建原因与档案类型在创建时写入审计日志，用于说明收集目的，属于留痕信息，不支持修改。
+            档案名称、出生日期、病史、过敏史、紧急联系人与联系方式可以修改；病史与过敏史会用于问答的用药风险提示，请只填写本人已确认的信息。创建原因与档案类型在创建时写入审计日志，不支持修改。
           </p>
           <p v-if="canEdit && !can('displayName')" class="muted small" style="margin: 10px 0 0;">
             当前账号只能补充出生日期；档案名称、归属与紧急联系人仍由患者本人或监护人维护。
@@ -196,6 +203,28 @@ const submitEdit = async () => {
             @click="showDate = true"
           />
           <van-field
+            v-if="can('medicalHistory')"
+            v-model="editForm.medicalHistory"
+            label="病史"
+            type="textarea"
+            rows="2"
+            autosize
+            maxlength="1000"
+            placeholder="已确诊疾病、长期用药等；没有可留空"
+            show-word-limit
+          />
+          <van-field
+            v-if="can('allergyHistory')"
+            v-model="editForm.allergyHistory"
+            label="过敏史"
+            type="textarea"
+            rows="2"
+            autosize
+            maxlength="1000"
+            placeholder="药物或食物过敏，例如：青霉素过敏"
+            show-word-limit
+          />
+          <van-field
             v-if="can('emergencyContactName')"
             v-model="editForm.emergencyContactName"
             label="紧急联系人"
@@ -229,3 +258,8 @@ const submitEdit = async () => {
     </van-popup>
   </div>
 </template>
+
+<style scoped>
+/* 病史/过敏史是多行自由文本，右对齐会挤成窄条，这里改为左对齐、限高滚动 */
+.kv-value--wrap { text-align: left; white-space: pre-wrap; line-height: 1.6; max-height: 120px; overflow-y: auto; }
+</style>

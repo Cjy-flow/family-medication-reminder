@@ -1,0 +1,145 @@
+<view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+<view wx:elif="{{missing}}" class="empty">档案不存在或无权访问</view>
+
+<block wx:else>
+  <view class="hero">
+    <text class="hero-type">{{profile.typeText}}</text>
+    <text class="hero-name">{{profile.displayName}}</text>
+    <text class="hero-sub">{{profile.relationText}}<text wx:if="{{ageText}}"> · {{ageText}}</text></text>
+  </view>
+
+  <view class="body">
+    <view class="card detail-card">
+      <view class="kv kv--first">
+        <text class="kv-label">档案状态</text>
+        <text class="kv-value">{{profile.statusText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">出生日期</text>
+        <view class="kv-value">
+          <text>{{profile.birthText}}</text>
+          <text wx:if="{{ageText}}" class="kv-age">（{{ageText}}）</text>
+        </view>
+      </view>
+      <view class="kv">
+        <text class="kv-label">病史</text>
+        <text class="kv-value {{profile.medicalHistory ? 'kv-value--wrap' : ''}}">{{profile.medicalHistoryText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">过敏史</text>
+        <text class="kv-value {{profile.allergyHistory ? 'kv-value--wrap' : ''}}">{{profile.allergyHistoryText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">紧急联系人</text>
+        <text class="kv-value">{{profile.contactText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">联系方式</text>
+        <text class="kv-value">{{profile.phoneText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">创建原因</text>
+        <text class="kv-value kv-value--wrap">{{profile.reasonText}}</text>
+      </view>
+
+      <view class="actions">
+        <view
+          class="abtn abtn--primary {{isCurrent ? 'is-disabled' : ''}}"
+          bindtap="switchTo"
+          hover-class="{{isCurrent ? '' : 'abtn--hover'}}"
+        >{{isCurrent ? '当前档案' : '设为当前档案'}}</view>
+        <view class="abtn abtn--outline" bindtap="addReminder" hover-class="abtn--hover">添加提醒</view>
+        <view wx:if="{{canEdit}}" class="abtn abtn--plain" bindtap="openEdit" hover-class="abtn--hover">编辑档案</view>
+      </view>
+
+      <text wx:if="{{editHint}}" class="hint">{{editHint}}</text>
+    </view>
+
+    <view class="section-title">该档案的用药入口</view>
+    <view class="card entry-card">
+      <view class="entry entry--first" bindtap="goReminders" hover-class="entry--hover">
+        <view class="entry-icon entry-icon--clock"></view>
+        <view class="entry-body">
+          <text class="entry-title">用药提醒</text>
+          <text class="entry-sub">查看、确认或延后本人的服药任务</text>
+        </view>
+        <view class="chev"></view>
+      </view>
+      <view class="entry" bindtap="goRecords" hover-class="entry--hover">
+        <view class="entry-icon entry-icon--records"></view>
+        <view class="entry-body">
+          <text class="entry-title">服药记录</text>
+          <text class="entry-sub">不可覆盖的服药事实记录</text>
+        </view>
+        <view class="chev"></view>
+      </view>
+      <view class="entry" bindtap="goPlanAssistant" hover-class="entry--hover">
+        <view class="entry-icon entry-icon--plan"></view>
+        <view class="entry-body">
+          <text class="entry-title">录入用药计划</text>
+          <text class="entry-sub">整理线下医嘱或非处方药说明，核对后生成计划</text>
+        </view>
+        <view class="chev"></view>
+      </view>
+    </view>
+  </view>
+</block>
+
+<view wx:if="{{editOpen}}" class="mask" bindtap="closeEdit"></view>
+<view wx:if="{{editOpen}}" class="sheet">
+  <view class="sheet-head">
+    <text class="sheet-title">编辑档案</text>
+  </view>
+
+  <scroll-view scroll-y class="sheet-scroll" enhanced show-scrollbar="{{false}}">
+    <view wx:if="{{can.displayName}}" class="frow">
+      <text class="flabel">档案名称</text>
+      <input class="finput" value="{{form.displayName}}" data-key="displayName" bindinput="onInput" placeholder="例如：本人或家人的称呼" placeholder-class="fph" maxlength="100" />
+    </view>
+
+    <picker wx:if="{{can.birthDate}}" mode="date" value="{{form.birthDate}}" end="{{today}}" bindchange="onBirthDate">
+      <view class="frow">
+        <text class="flabel">出生日期</text>
+        <text class="fvalue {{form.birthDate ? '' : 'fvalue--empty'}}">{{form.birthDate || '用于提醒时的年龄提示'}}</text>
+        <view class="fchev"></view>
+      </view>
+    </picker>
+
+    <view wx:if="{{can.medicalHistory}}" class="frow frow--area">
+      <text class="flabel">病史</text>
+      <view class="area-wrap">
+        <textarea class="farea" value="{{form.medicalHistory}}" data-key="medicalHistory" bindinput="onInput"
+          placeholder="已确诊疾病、长期用药等；没有可留空" placeholder-class="fph" maxlength="1000" auto-height />
+        <text class="counter">{{form.medicalHistory.length}}/1000</text>
+      </view>
+    </view>
+
+    <view wx:if="{{can.allergyHistory}}" class="frow frow--area">
+      <text class="flabel">过敏史</text>
+      <view class="area-wrap">
+        <textarea class="farea" value="{{form.allergyHistory}}" data-key="allergyHistory" bindinput="onInput"
+          placeholder="药物或食物过敏，例如：青霉素过敏" placeholder-class="fph" maxlength="1000" auto-height />
+        <text class="counter">{{form.allergyHistory.length}}/1000</text>
+      </view>
+    </view>
+
+    <view wx:if="{{can.emergencyContactName}}" class="frow">
+      <text class="flabel">紧急联系人</text>
+      <input class="finput" value="{{form.emergencyContactName}}" data-key="emergencyContactName" bindinput="onInput" placeholder="紧急联系人称呼" placeholder-class="fph" maxlength="100" />
+    </view>
+
+    <view wx:if="{{can.emergencyContactPhoneMasked}}" class="frow">
+      <text class="flabel">联系方式</text>
+      <input class="finput" value="{{form.emergencyContactPhoneMasked}}" data-key="emergencyContactPhoneMasked" bindinput="onInput" placeholder="建议填写掩码形式，如 138****0000" placeholder-class="fph" maxlength="32" />
+    </view>
+
+    <text wx:if="{{editHint}}" class="sheet-note">{{editHint}}</text>
+    <text class="sheet-note">创建原因与档案类型属于创建时的留痕信息，此处不提供修改。</text>
+  </scroll-view>
+
+  <view class="sheet-actions">
+    <view class="sbtn sbtn--plain" bindtap="closeEdit">取消</view>
+    <view class="sbtn sbtn--primary {{saving ? 'is-busy' : ''}}" bindtap="submitEdit">{{saving ? '保存中…' : '保存'}}</view>
+  </view>
+</view>

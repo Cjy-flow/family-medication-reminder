@@ -9,6 +9,7 @@ $ErrorActionPreference = 'Stop'
 # Keep startup diagnostics as plain lines, including in the legacy CMD host.
 $ProgressPreference = 'SilentlyContinue'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'lib\ai-key-store.ps1')
 $ScriptFile = $PSCommandPath
 $RuntimeDir = Join-Path $ProjectRoot '.run'
 $PowerShellExe = Join-Path $PSHOME 'powershell.exe'
@@ -119,6 +120,12 @@ try {
         exit 0
     }
     Import-LocalEnvironment
+    # 密钥优先取环境变量；没有时从本机 DPAPI 加密存储解密，项目目录里不留明文。
+    try {
+        if (Restore-AiKey) { Write-Host '已从本机加密存储加载 AI 密钥。' }
+    } catch {
+        Write-Host "警告：$($_.Exception.Message)" -ForegroundColor Yellow
+    }
     if ($Action -in @('Backend', 'Frontend')) {
         if ($Action -eq 'Backend') {
             Set-Location -LiteralPath (Join-Path $ProjectRoot 'backend')
@@ -179,7 +186,7 @@ try {
         }
         Write-Host '启动成功：http://localhost:5173'
         Write-Host '运行日志位于项目 .run 文件夹。关闭此窗口不会停止系统；停止请双击“停止系统.cmd”。'
-        if (-not $env:AI_API_KEY -and $env:AI_PROVIDER -ne 'ollama') { Write-Host '未检测到 AI_API_KEY 环境变量；若未通过其他后端配置提供密钥，需配置后才能使用外部 AI。' }
+        if (-not $env:AI_API_KEY -and $env:AI_PROVIDER -ne 'ollama') { Write-Host '未检测到 AI_API_KEY：运行 scripts\ai-key.ps1 -Action set 加密保存密钥，或设置系统环境变量后重启。' }
         if (-not $NoBrowser) { Start-Process 'http://localhost:5173' }
     } finally { if ($null -ne $lock) { $lock.Dispose() } }
     exit 0

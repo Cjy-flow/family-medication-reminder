@@ -32,12 +32,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 2. 带图提问在视觉模型未配置时明确拒答，绝不拿文本模型硬答图片；
  * 3. 没有文字也没有图片的提问被入口拦住。
  *
- * 测试环境没有 AI_API_KEY，恰好构成"未配置"分支的真实运行路径。
+ * "未配置"分支必须显式固定下来：后端启动时也会读项目根目录的 .env.launcher，
+ * 开发机上通常配了 AI_API_KEY 与视觉模型，若沿用真实配置，这条测试会去调用外部接口、
+ * 也测不到"未配置"这条路径。这里把三个相关属性清空，测试结果与本机配置无关。
  */
 @SpringBootTest(properties = {
     "spring.datasource.url=jdbc:h2:mem:aiimages;MODE=MySQL;DB_CLOSE_DELAY=-1",
     "spring.flyway.enabled=false",
-    "spring.jpa.hibernate.ddl-auto=create-drop"
+    "spring.jpa.hibernate.ddl-auto=create-drop",
+    "app.ai.provider=none",
+    "app.ai.vision-model=",
+    "app.ai.external.api-key="
 })
 @AutoConfigureMockMvc
 @Sql("/isolation-schema.sql")

@@ -1,0 +1,66 @@
+<view class="page plans-page">
+  <view class="card tip-card">
+    <text class="h2">按计划管理</text>
+    <text class="tiny muted">这里列出当前档案仍在服的计划。改时间点或周期会重算排期：缺失的剂次补上，多余的作废，已确认过的记录原样保留。</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+  <view wx:elif="{{!plans.length}}" class="empty">暂无可调整的在服计划</view>
+
+  <view wx:for="{{plans}}" wx:key="planId" class="card plan-card">
+    <view class="between plan-head" data-index="{{index}}" bindtap="toggle">
+      <view class="grow">
+        <text class="h2">{{item.medicineName}}</text>
+        <text class="plan-sub">{{item.dosageText}} · {{item.frequencyText}}</text>
+        <text class="plan-sub">服药时间 {{item.timesText}}</text>
+        <text class="plan-sub">开始 {{item.startDate || '—'}} · 待处理 {{item.taskCount}} 个剂次</text>
+      </view>
+      <text class="expand-text">{{item.expanded ? '收起' : '调整'}}</text>
+    </view>
+
+    <view wx:if="{{item.expanded}}" class="edit">
+      <text class="edit-label">服药时间点（多个用逗号分隔）</text>
+      <input
+        class="input"
+        value="{{item.editTimes}}"
+        placeholder="08:00,20:00"
+        data-index="{{index}}"
+        bindinput="onTimesInput"
+      />
+
+      <view class="edit-row">
+        <view class="grow">
+          <text class="edit-label">持续天数（1~365）</text>
+          <input
+            class="input"
+            type="number"
+            value="{{item.editDuration}}"
+            data-index="{{index}}"
+            bindinput="onDurationInput"
+          />
+        </view>
+        <view class="grow">
+          <text class="edit-label">间隔天数（1~30）</text>
+          <input
+            class="input"
+            type="number"
+            value="{{item.editInterval}}"
+            data-index="{{index}}"
+            bindinput="onIntervalInput"
+          />
+        </view>
+      </view>
+
+      <view class="edit-actions">
+        <button class="btn btn--primary btn--sm" data-index="{{index}}" catchtap="saveTimes">保存时间点</button>
+        <button class="btn btn--ghost btn--sm" data-index="{{index}}" catchtap="saveCycle">保存周期</button>
+      </view>
+      <button class="btn btn--danger btn--sm btn--full" data-index="{{index}}" catchtap="stopPlan">停止计划</button>
+    </view>
+  </view>
+
+  <view class="foot-note">
+    <text>停止计划是软删除：已发生的服药记录不会被抹掉，可在「过往计划」里查看与溯源。</text>
+    <text>处方药与特殊管理药品计划不在此处开放调整。</text>
+  </view>
+</view>

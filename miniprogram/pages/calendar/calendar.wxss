@@ -1,0 +1,806 @@
+.cal-page {
+  padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
+}
+
+/* 参考图：顶部当前用药档案 + 切换档案按钮 */
+.profile-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 20rpx;
+}
+
+.profile-bar-label {
+  display: block;
+  font-size: 23rpx;
+  color: #98a0ad;
+}
+
+.profile-bar-name {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.switch-btn {
+  flex-shrink: 0;
+  padding: 12rpx 26rpx;
+  border: 1rpx solid #2f7bf6;
+  border-radius: 12rpx;
+  background: #ffffff;
+  color: #2f7bf6;
+  font-size: 25rpx;
+  line-height: 1.4;
+}
+
+.cal-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cal-month {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.cal-nav-btn {
+  width: 68rpx;
+  height: 68rpx;
+  line-height: 62rpx;
+  text-align: center;
+  border-radius: 999rpx;
+  background: #eef4ff;
+  color: #2f7bf6;
+  font-size: 46rpx;
+}
+
+.cal-week {
+  display: flex;
+  margin-top: 26rpx;
+}
+
+.cal-week-item {
+  flex: 1;
+  text-align: center;
+  font-size: 22rpx;
+  color: #98a0ad;
+}
+
+.cal-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 12rpx;
+}
+
+.cal-cell {
+  width: 14.2857%;
+  height: 92rpx;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14rpx;
+}
+
+.cal-day {
+  font-size: 26rpx;
+  color: #3a4252;
+}
+
+.cal-cell--today .cal-day {
+  color: #2f7bf6;
+  font-weight: 700;
+}
+
+.cal-cell--selected {
+  background: #e8f1fe;
+}
+
+/* 一格内可有多个计划标记：环色=哪条计划，芯色=该计划当天状态 */
+.cal-marks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 6rpx;
+  min-height: 16rpx;
+}
+
+.cal-mark {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  border: 4rpx solid #c8d2e0;
+  box-sizing: border-box;
+  margin: 0 2rpx;
+  background: #e6952e;
+}
+
+.cal-mark--completed { background: #0f9d76; }
+.cal-mark--missed { background: #dc4a3d; }
+.cal-mark--skipped { background: #9aa3b1; }
+.cal-mark--pending { background: #e6952e; }
+.cal-mark--dim { opacity: 0.22; }
+
+.cal-count {
+  font-size: 18rpx;
+  color: #8a919e;
+  margin-top: 2rpx;
+}
+
+.cal-legend-extra {
+  margin-top: 16rpx;
+  text-align: right;
+}
+
+.cal-legend {
+  display: flex;
+  justify-content: space-around;
+  margin-top: 20rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx solid #eff1f4;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  font-size: 22rpx;
+  color: #7c8492;
+}
+
+.legend-dot {
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  margin-right: 8rpx;
+}
+
+.legend-dot--pending { background: #e6952e; }
+.legend-dot--completed { background: #0f9d76; }
+.legend-dot--missed { background: #dc4a3d; }
+.legend-dot--skipped { background: #9aa3b1; }
+
+.summary-grid {
+  display: flex;
+  margin-top: 22rpx;
+}
+
+.summary-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.summary-num {
+  font-size: 38rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.summary-num--red { color: #c0392b; }
+
+.summary-label {
+  font-size: 22rpx;
+  color: #8a919e;
+  margin-top: 6rpx;
+}
+
+.summary-rate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 24rpx;
+  padding: 20rpx 24rpx;
+  background: #f5f8ff;
+  border-radius: 16rpx;
+  font-size: 26rpx;
+  color: #5b6474;
+}
+
+.summary-rate-value {
+  font-size: 34rpx;
+  font-weight: 700;
+  color: #2f7bf6;
+}
+
+.summary-rate + .tiny {
+  display: block;
+  margin-top: 14rpx;
+  line-height: 1.6;
+}
+
+.link {
+  font-size: 24rpx;
+  color: #2f7bf6;
+}
+
+.dose-row {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.dose-row:last-child {
+  border-bottom: none;
+}
+
+.dose-time {
+  width: 110rpx;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: #2f7bf6;
+}
+
+.dose-name {
+  display: block;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.dose-sub {
+  display: block;
+  font-size: 22rpx;
+  color: #8a919e;
+  margin-top: 4rpx;
+}
+
+/* 参考图：本月涉及的用药计划 */
+.plan-section .section-title {
+  margin: 34rpx 6rpx 12rpx;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #16191f;
+  letter-spacing: 0;
+}
+
+.plan-hint {
+  margin: 0 6rpx 16rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #8a919e;
+}
+
+.plan-hint .link {
+  margin-left: 12rpx;
+}
+
+.plan-list {
+  padding: 0 28rpx;
+}
+
+.plan-cell {
+  display: flex;
+  align-items: flex-start;
+  padding: 28rpx 0;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.plan-cell:last-child {
+  border-bottom: none;
+}
+
+/* 参考图：选中整条计划时整块浅蓝底 + 蓝色药名，而不是只加一根左侧竖条 */
+.plan-cell--active {
+  margin: 0 -28rpx;
+  padding: 28rpx;
+  border-radius: 16rpx;
+  background: #eef5ff;
+  border-bottom-color: transparent;
+}
+
+.plan-cell--active .plan-cell-name {
+  color: #2f7bf6;
+}
+
+.plan-cell-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.plan-cell-title {
+  display: flex;
+  align-items: center;
+}
+
+.plan-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  margin-right: 12rpx;
+  flex-shrink: 0;
+}
+
+.plan-cell-name {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.plan-cell-line,
+.plan-cell-hint {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 25rpx;
+  line-height: 1.7;
+  color: #8a919e;
+}
+
+.plan-cell-hint {
+  margin-top: 6rpx;
+  font-size: 23rpx;
+}
+
+.manage-btn {
+  flex-shrink: 0;
+  margin-left: 20rpx;
+  padding: 8rpx 20rpx;
+  border: 1rpx solid #2f7bf6;
+  border-radius: 10rpx;
+  background: #ffffff;
+  color: #2f7bf6;
+  font-size: 23rpx;
+  line-height: 1.5;
+}
+
+.foot-note {
+  margin: 30rpx 8rpx 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 22rpx;
+  color: #98a0ad;
+  line-height: 1.7;
+}
+
+/* ---------------- 管理动作弹窗（参考图：底部 action sheet） ---------------- */
+.sheet-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 1000;
+  background: rgba(18, 24, 38, 0.48);
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  box-sizing: border-box;
+  border-radius: 32rpx 32rpx 0 0;
+  background: #ffffff;
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+}
+
+.sheet-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 104rpx;
+  padding: 0 90rpx;
+  border-bottom: 1rpx solid #f0f2f5;
+}
+
+.sheet-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #16191f;
+  text-align: center;
+}
+
+.sheet-close {
+  position: absolute;
+  right: 28rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 56rpx;
+  height: 56rpx;
+  line-height: 52rpx;
+  text-align: center;
+  font-size: 42rpx;
+  color: #98a0ad;
+}
+
+.action-list {
+  padding: 6rpx 0 10rpx;
+}
+
+.action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 26rpx 30rpx;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.action-item:last-child {
+  border-bottom: none;
+}
+
+.action-name {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.action-sub {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #98a0ad;
+  text-align: center;
+}
+
+.action-item--danger .action-name {
+  color: #ef4444;
+}
+
+.sheet-gap {
+  display: block;
+  height: 14rpx;
+  background: #f4f5f8;
+}
+
+.sheet-cancel {
+  display: block;
+  width: 100%;
+  padding: 32rpx 0;
+  text-align: center;
+  font-size: 32rpx;
+  color: #16191f;
+}
+
+/* ---------------- 二级表单弹层（与 Web 端同款） ---------------- */
+/*
+ * 表单内容多（最多 4 行服药时间）时，小屏上会顶到底部按钮。
+ * 用 flex 把「标题 / 内容 / 按钮」三段固定住：只有中间内容区滚动，
+ * 取消与保存永远留在弹层底部，符合参考图。
+ */
+.form-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  overflow: hidden;
+}
+
+/* 药品目录是固定高度的底部弹层，内部列表用 flex 剩余高度滚动 */
+.form-sheet--picker {
+  height: 70vh;
+  max-height: none;
+}
+
+.sheet-head--left {
+  flex-shrink: 0;
+  justify-content: space-between;
+  min-height: 96rpx;
+  padding: 0 36rpx;
+  border-bottom: none;
+}
+
+.sheet-head--left .sheet-title {
+  text-align: left;
+}
+
+.sheet-link {
+  font-size: 27rpx;
+  color: #2f7bf6;
+}
+
+.form-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 8rpx 36rpx 20rpx;
+}
+
+/* 字段行：左标签 + 右值，行间一条细分割线 */
+.field-row {
+  display: flex;
+  align-items: center;
+  min-height: 100rpx;
+  box-sizing: border-box;
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid #eff1f4;
+}
+
+.field-label {
+  width: 200rpx;
+  flex-shrink: 0;
+  font-size: 28rpx;
+  color: #16191f;
+}
+
+.field-value,
+.field-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  color: #16191f;
+}
+
+.field-row--multi,
+.field-row--step {
+  padding: 24rpx 0;
+}
+
+.field-row--multi .field-label,
+.field-row--step .field-label {
+  display: block;
+  width: auto;
+  margin-bottom: 10rpx;
+  font-weight: 600;
+}
+
+.field-sub {
+  display: block;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: #98a0ad;
+}
+
+.field-row--link {
+  justify-content: space-between;
+}
+
+.field-value-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.field-value-wrap .field-value {
+  flex: none;
+  margin-right: 12rpx;
+}
+
+.field-arrow {
+  font-size: 40rpx;
+  line-height: 1;
+  color: #c8d2e0;
+}
+
+/* 步进器：左右浅灰方块 + 中间数字 */
+.stepper {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: 20rpx;
+}
+
+.stepper-btn,
+.stepper-value {
+  width: 64rpx;
+  height: 64rpx;
+  box-sizing: border-box;
+  line-height: 60rpx;
+  text-align: center;
+  border-radius: 8rpx;
+}
+
+.stepper-btn {
+  background: #f2f4f7;
+  color: #5b6474;
+  font-size: 38rpx;
+}
+
+.stepper-btn.is-off {
+  color: #c8d2e0;
+}
+
+.stepper-value {
+  margin: 0 6rpx;
+  background: #ffffff;
+  color: #16191f;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.field-add {
+  padding: 30rpx 0;
+  font-size: 28rpx;
+  color: #16191f;
+}
+
+/* 橙色提示框 */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 24rpx;
+  padding: 24rpx 26rpx;
+  border-radius: 16rpx;
+  background: #fff4e3;
+}
+
+.notice-icon {
+  flex-shrink: 0;
+  margin-right: 14rpx;
+  font-size: 28rpx;
+  line-height: 1.5;
+  color: #d98a1f;
+}
+
+.notice-text {
+  flex: 1;
+  font-size: 25rpx;
+  line-height: 1.7;
+  color: #a86b16;
+}
+
+.form-impact {
+  display: block;
+  margin: 20rpx 0 6rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #8a919e;
+}
+
+/* 胶囊按钮 */
+.form-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 20rpx;
+  padding: 16rpx 36rpx 32rpx;
+}
+
+.btn-plain,
+.btn-primary {
+  flex: 1;
+  box-sizing: border-box;
+  padding: 22rpx 0;
+  border-radius: 999rpx;
+  text-align: center;
+  font-size: 30rpx;
+}
+
+.btn-plain {
+  border: 1rpx solid #d7dce5;
+  color: #16191f;
+  background: #ffffff;
+}
+
+.btn-primary {
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+.btn-primary.is-disabled {
+  opacity: 0.6;
+}
+
+/* ---------------- 药品目录弹层 ---------------- */
+.picker-search {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin: 4rpx 32rpx 16rpx;
+  padding: 18rpx 26rpx;
+  border-radius: 999rpx;
+  background: #f5f6f8;
+}
+
+.search-icon {
+  position: relative;
+  flex-shrink: 0;
+  width: 26rpx;
+  height: 26rpx;
+  margin-right: 18rpx;
+  border: 3rpx solid #9aa3b1;
+  border-radius: 50%;
+}
+
+.search-icon::after {
+  content: '';
+  position: absolute;
+  right: -11rpx;
+  bottom: -7rpx;
+  width: 14rpx;
+  height: 3rpx;
+  border-radius: 2rpx;
+  background: #9aa3b1;
+  transform: rotate(45deg);
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 26rpx;
+  color: #16191f;
+}
+
+.search-placeholder {
+  color: #a2a9b5;
+}
+
+.medicine-list {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0 32rpx;
+}
+
+.medicine-option {
+  display: flex;
+  align-items: center;
+  padding: 24rpx 0;
+  border-bottom: 1rpx solid #eff1f4;
+}
+
+.med-icon {
+  position: relative;
+  flex-shrink: 0;
+  width: 88rpx;
+  height: 88rpx;
+  margin-right: 24rpx;
+  border-radius: 16rpx;
+  background: #eaf2ff;
+}
+
+.med-icon::before {
+  content: '';
+  position: absolute;
+  left: 20rpx;
+  top: 30rpx;
+  width: 48rpx;
+  height: 28rpx;
+  border-radius: 999rpx;
+  background: #c7ddfb;
+  transform: rotate(-45deg);
+}
+
+.med-icon::after {
+  content: '';
+  position: absolute;
+  left: 42rpx;
+  top: 27rpx;
+  width: 3rpx;
+  height: 34rpx;
+  background: #eaf2ff;
+  transform: rotate(-45deg);
+}
+
+.medicine-name {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.medicine-sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: #8a919e;
+}
+
+.medicine-tag {
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border: 1rpx solid #ef4444;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  color: #ef4444;
+}
+
+.medicine-check {
+  flex-shrink: 0;
+  font-size: 34rpx;
+  color: #1684e8;
+}
+
+.medicine-arrow {
+  flex-shrink: 0;
+  font-size: 42rpx;
+  line-height: 1;
+  color: #c8d2e0;
+}

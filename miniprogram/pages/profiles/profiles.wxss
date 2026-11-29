@@ -1,0 +1,189 @@
+/* 底部是固定按钮，页面留出与按钮等高的空间，否则最后一张卡会被压住 */
+.page--footer {
+  padding-bottom: calc(190rpx + env(safe-area-inset-bottom));
+}
+
+/* ---------------- 顶部说明 ---------------- */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  margin-bottom: 24rpx;
+  padding: 24rpx 28rpx;
+  border-radius: 16rpx;
+  background: #e8f1fd;
+}
+
+.notice-icon {
+  flex-shrink: 0;
+  margin-right: 12rpx;
+  font-size: 30rpx;
+  line-height: 1.5;
+  color: #2f7bf6;
+}
+
+.notice-text {
+  flex: 1;
+  font-size: 25rpx;
+  line-height: 1.75;
+  color: #2f6fd0;
+}
+
+/* ---------------- 档案卡片 ---------------- */
+.pcard {
+  padding: 30rpx 30rpx 26rpx;
+  border-radius: 20rpx;
+}
+
+.pcard--hover {
+  background: #fafcff;
+}
+
+.pcard + .pcard {
+  margin-top: 22rpx;
+}
+
+.pcard-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.pcard-name-row {
+  display: flex;
+  align-items: center;
+}
+
+.pcard-name {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #16191f;
+  margin-right: 14rpx;
+}
+
+.pcard-sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.chip {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: 4rpx 14rpx;
+  border-radius: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.chip--current {
+  border: 1rpx solid #c9dcff;
+  background: #f4f8ff;
+  color: #2f7bf6;
+}
+
+.chip--status {
+  margin-top: 4rpx;
+  border: 1rpx solid #d8dde6;
+  color: #8a919e;
+}
+
+.kv {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 18rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.kv-label {
+  flex-shrink: 0;
+  width: 170rpx;
+  font-size: 25rpx;
+  color: #8a919e;
+}
+
+.kv-value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 25rpx;
+  color: #16191f;
+}
+
+/* 创建原因可能是一整句，右对齐会折成锯齿状，这里允许换行并保持左对齐边界 */
+.kv-value--wrap {
+  text-align: right;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.pcard-actions {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-top: 24rpx;
+}
+
+.pbtn {
+  padding: 0 26rpx;
+  height: 60rpx;
+  line-height: 58rpx;
+  border-radius: 8rpx;
+  border: 1rpx solid transparent;
+  font-size: 25rpx;
+  text-align: center;
+}
+
+.pbtn--current {
+  border-color: #d6e4fb;
+  background: #f4f8ff;
+  color: #9dbcf5;
+}
+
+.pbtn--primary {
+  border-color: #2f7bf6;
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+.pbtn--plain {
+  border-color: #d8dde6;
+  background: #ffffff;
+  color: #3a4048;
+}
+
+/* ---------------- 固定底栏 ---------------- */
+.footer-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: 18rpx 28rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 1rpx solid #eef0f4;
+}
+
+.footer-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 92rpx;
+  border-radius: 999rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.footer-btn--hover {
+  opacity: 0.9;
+}
+
+.footer-plus {
+  margin-right: 10rpx;
+  font-size: 34rpx;
+  line-height: 1;
+}

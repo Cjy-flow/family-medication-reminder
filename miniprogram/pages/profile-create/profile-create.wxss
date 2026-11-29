@@ -1,0 +1,283 @@
+/* 新建用药档案：分组表单（标题 + 白卡 + 行），底栏固定主按钮 */
+.page {
+  min-height: 100vh;
+  padding: 18rpx 30rpx calc(180rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+/* ---------------- 顶部警示 ---------------- */
+.banner {
+  display: flex;
+  align-items: flex-start;
+  margin: 6rpx 20rpx 4rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 16rpx;
+  background: #fff7e2;
+}
+
+.banner-icon {
+  flex-shrink: 0;
+  margin-right: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: #d99a1c;
+}
+
+.banner-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #8a6a20;
+}
+
+/* ---------------- 分组 ---------------- */
+.group-title {
+  margin: 30rpx 20rpx 14rpx;
+  font-size: 25rpx;
+  color: #8a919e;
+}
+
+.group {
+  margin: 0 20rpx;
+  border-radius: 18rpx;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.frow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 108rpx;
+  padding: 0 28rpx;
+  box-sizing: border-box;
+}
+
+/* 分隔线从文字左边缘起，右到卡片边缘；首行不画线。
+   picker 会包一层，所以首行要同时兼容 .frow 与 picker > .frow 两种位置 */
+.frow::before {
+  content: '';
+  position: absolute;
+  left: 28rpx;
+  right: 0;
+  top: 0;
+  height: 1rpx;
+  background: #f0f2f5;
+}
+
+.group > .frow:first-child::before,
+.group > picker:first-child .frow::before {
+  display: none;
+}
+
+.frow--hover {
+  background: #fafcff;
+}
+
+.flabel {
+  flex-shrink: 0;
+  width: 240rpx;
+  font-size: 29rpx;
+  color: #16191f;
+}
+
+.finput {
+  flex: 1;
+  min-width: 0;
+  font-size: 29rpx;
+  color: #16191f;
+}
+
+.fph {
+  color: #b6bcc6;
+}
+
+.fvalue {
+  flex: 1;
+  min-width: 0;
+  font-size: 29rpx;
+  color: #16191f;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.fvalue--empty {
+  color: #b6bcc6;
+}
+
+.fchev {
+  flex-shrink: 0;
+  width: 16rpx;
+  height: 16rpx;
+  margin-left: 14rpx;
+  margin-right: 6rpx;
+  border-top: 3rpx solid #c4cad4;
+  border-right: 3rpx solid #c4cad4;
+  transform: rotate(45deg);
+}
+
+/* ---------------- 创建原因 ---------------- */
+.frow--area {
+  align-items: flex-start;
+  padding: 26rpx 28rpx 20rpx;
+}
+
+.flabel--top {
+  padding-top: 6rpx;
+}
+
+.area-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.farea {
+  display: block;
+  width: 100%;
+  height: 150rpx;
+  font-size: 29rpx;
+  line-height: 1.6;
+  color: #16191f;
+  box-sizing: border-box;
+}
+
+/* 病史/过敏史按内容自动撑高，但保留最小两行高度，避免空值时整行塌掉 */
+.farea--auto {
+  height: auto;
+  min-height: 96rpx;
+  line-height: 1.7;
+}
+
+.group-tip {
+  display: block;
+  margin: 14rpx 20rpx 0;
+  font-size: 21rpx;
+  line-height: 1.8;
+  color: #98a0ad;
+}
+
+.counter {
+  display: block;
+  margin-top: 8rpx;
+  text-align: right;
+  font-size: 22rpx;
+  color: #b6bcc6;
+}
+
+.page-tip {
+  display: block;
+  margin: 24rpx 20rpx 0;
+  font-size: 22rpx;
+  line-height: 1.8;
+  color: #98a0ad;
+}
+
+/* ---------------- 固定底栏 ---------------- */
+.footer-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: 18rpx 36rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  border-top: 1rpx solid #eef0f4;
+}
+
+.footer-btn {
+  height: 92rpx;
+  line-height: 92rpx;
+  border-radius: 999rpx;
+  text-align: center;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #ffffff;
+  background: #2f7bf6;
+}
+
+.footer-btn.is-busy {
+  opacity: 0.65;
+}
+
+/* ---------------- 档案类型选择 ---------------- */
+.mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 1000;
+  background: rgba(16, 24, 40, 0.45);
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  padding: 28rpx 32rpx calc(28rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+}
+
+.sheet-head {
+  padding: 6rpx 4rpx 14rpx;
+}
+
+.sheet-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.type-option {
+  display: flex;
+  align-items: center;
+  padding: 24rpx 4rpx;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.type-option--hover {
+  background: #fafcff;
+}
+
+.type-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.type-label {
+  display: block;
+  font-size: 29rpx;
+  color: #16191f;
+}
+
+.type-desc {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #8a919e;
+}
+
+.type-check {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  font-size: 30rpx;
+  color: #2f7bf6;
+}
+
+/* 小程序里 view 默认块级，但预览用的浏览器需要显式声明才居中 */
+.sheet-cancel {
+  display: block;
+  margin-top: 22rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 999rpx;
+  background: #f4f5f8;
+  text-align: center;
+  font-size: 29rpx;
+  color: #3a4048;
+}

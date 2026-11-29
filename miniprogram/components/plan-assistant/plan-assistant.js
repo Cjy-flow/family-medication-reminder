@@ -1,0 +1,906 @@
+const api = require('../../utils/api')
+const audio = require('../../utils/audio')
+const recorderHub = require('../../utils/recorder')
+
+const app = getApp()
+
+const RECORD_SECONDS = 60
+const CANCEL_DISTANCE = 60
+const MAX_CANDIDATES = 12
+const MAX_TEXT = 12000
+
+const METHODS = [
+  { id: 'VOICE', name: '语音录入', desc: '说出已有用药说明', icon: 'voice' },
+  { id: 'DRUG_PACKAGE', name: '药盒 / 药袋', desc: '拍照或选择图片', icon: 'camera' },
+  { id: 'PAPER', name: '纸质扫描', desc: '医嘱与手写纸条', icon: 'scan' },
+  { id: 'SCREENSHOT', name: '电子截图', desc: '聊天记录与短信', icon: 'image' },
+  { id: 'LONG_TEXT', name: '长文本录入', desc: '粘贴医嘱或聊天原文', icon: 'text' },
+  { id: 'MANUAL', name: '表单填写', desc: '逐项手动录入', icon: 'edit' }
+]
+
+const IMAGE_TYPES = ['DRUG_PACKAGE', 'PAPER', 'SCREENSHOT']
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/**
+ * 服药时间与疗程的快捷项与「新建用药提醒」页保持同一套：
+ * 两个入口如果给出不同的预设，用户会以为它们创建的是两种计划。
+ */
+const PRESET_TIMES = [
+  { time: '08:00', label: '早' },
+  { time: '12:00', label: '中' },
+  { time: '18:00', label: '晚' },
+  { time: '21:00', label: '睡前' }
+]
+const DURATION_PRESETS = [7, 14, 30]
+const INTERVAL_PRESETS = [
+  { value: 1, label: '每天' },
+  { value: 2, label: '隔天' }
+]
+
+let candidateSeq = 0
+
+/**
+ * 时间用数组存真值，预设选中态与额外时间是它的派生结果。
+ * 直接把 timesText 当唯一真源的话，chips 与文本框会各改一份，迟早对不上。
+ */
+function withTimes(candidate) {
+  const times = candidate.times || []
+  return Object.assign({}, candidate, {
+    timeStates: PRESET_TIMES.map((p) => ({
+      time: p.time,
+      label: p.label,
+      on: times.indexOf(p.time) >= 0
+    })),
+    extraTimes: times.filter((t) => !PRESET_TIMES.some((p) => p.time === t)),
+    timesText: times.join('、')
+  })
+}
+
+function blankCandidate() {
+  candidateSeq += 1
+  return withTimes({
+    key: 'c' + candidateSeq + '-' + Date.now(),
+    medicineId: '',
+    medicineName: '',
+    dosageText: '',
+    times: [],
+    startDate: '',
+    durationDays: '',
+    intervalDays: '',
+    customOtcConfirmed: false,
+    uncertainties: '',
+    // 库存与有效期：与「新建用药提醒」同口径，选填；不填就不做剩余量与到期预警
+    doseAmount: '',
+    doseUnit: '',
+    totalQuantity: '',
+    quantityUnit: '',
+    expiryDate: '',
+    stockOpen: false
+  })
+}
+
+/** 统计里的剂量必须能落到数字上：空串转 null，格式不对给 NaN 交给保存前校验拦截 */
+function numberOrNull(value) {
+  const raw = String(value == null ? '' : value).trim()
+  if (!raw) return null
+  return /^\d+(\.\d{1,2})?$/.test(raw) ? Number(raw) : NaN
+}
+
+function textOrNull(value) {
+  const raw = String(value == null ? '' : value).trim()
+  return raw || null
+}
+
+function todayText() {
+  const d = new Date()
+  const pad = (n) => (n < 10 ? '0' + n : String(n))
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+}
+
+Component({
+  data: {
+    purpose: 'own',
+    sourceType: 'LONG_TEXT',
+    currentMethod: METHODS[4],
+    imageMode: false,
+    sourceHint: '',
+    text: '',
+    textCount: 0,
+    filePath: '',
+    consent: false,
+    profiles: [],
+    profileId: '',
+    recipientUsername: '',
+    draftId: '',
+    draftReady: false,
+    originalText: '',
+    model: '',
+    candidates: [],
+    stage: 1,
+    busy: false,
+    methods: METHODS,
+    durationPresets: DURATION_PRESETS,
+    intervalPresets: INTERVAL_PRESETS,
+    // 药品目录弹层：草稿卡片里点「从目录选择」打开，选中后只回填药名与 medicineId
+    pickerOpen: false,
+    pickerIndex: 0,
+    keyword: '',
+    medicines: [],
+    searching: false,
+    scanBusy: false,
+    recording: false,
+    recordCancel: false,
+    recordSeconds: 0,
+    transcribing: false,
+    voiceText: '',
+    inviteCode: '',
+    expiresAt: '',
+    today: '',
+    scrollInto: ''
+  },
+
+  lifetimes: {
+    attached() {
+      this.recordTimer = null
+      this.recordStartY = 0
+      this.recordCancelled = false
+      this.recordBusy = false
+      this.pendingStop = false
+      this.recordArmed = false
+      this.setData({ today: todayText() })
+      this.setupRecorder()
+      this.applyMethod('LONG_TEXT')
+      this.loadProfiles()
+    },
+
+    detached() {
+      this.abortRecording()
+      if (this.releaseRecorder) {
+        this.releaseRecorder()
+        this.releaseRecorder = null
+      }
+    }
+  },
+
+  pageLifetimes: {
+    show() {
+      this.setData({ busy: false })
+    },
+    hide() {
+      this.abortRecording()
+    }
+  },
+
+  methods: {
+
+  /* ---------- 档案 ---------- */
+
+  loadProfiles() {
+    Promise.all([api.listProfiles(), api.getMe()]).then(([list, me]) => {
+      const userId = me && me.id
+      const own = (list || []).filter(
+        (p) => p.profileType === 'SELF' && (!p.ownerUserId || !userId || p.ownerUserId === userId)
+      )
+      const wanted = (me && me.currentProfileId) || app.globalData.profileId
+      const current = own.some((p) => p.id === wanted) ? wanted : own[0] && own[0].id
+      this.setData({ profiles: own, profileId: current || '' })
+    }).catch(() => {})
+  },
+
+  chooseProfile(e) {
+    if (this.data.draftReady || this.data.busy) return
+    this.setData({ profileId: e.currentTarget.dataset.id })
+  },
+
+  createProfile() {
+    wx.navigateTo({ url: '/pages/profiles/profiles' })
+  },
+
+  onRecipientInput(e) {
+    this.setData({ recipientUsername: e.detail.value })
+  },
+
+  /* ---------- 用途与录入方式 ---------- */
+
+  setPurpose(e) {
+    if (this.data.busy) return
+    if (this.data.draftId) {
+      wx.showToast({ title: '已生成草稿，请先提交或换一种录入方式', icon: 'none' })
+      return
+    }
+    const purpose = e.currentTarget.dataset.mode
+    if (purpose === this.data.purpose) return
+    this.setData({ purpose })
+  },
+
+  applyMethod(id) {
+    const method = METHODS.find((m) => m.id === id) || METHODS[4]
+    const imageMode = IMAGE_TYPES.indexOf(id) >= 0
+    let hint = ''
+    if (id === 'VOICE') hint = '请复述已有医嘱或非处方药说明。语音先转文字，你核对后再提取计划；缺失的剂量与时间不会自动补全。'
+    else if (imageMode) hint = '提交已有医嘱、用药说明或聊天原文的图片。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
+    else hint = '提交已有医嘱、用药说明或聊天原文。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
+    this.setData({
+      sourceType: id,
+      currentMethod: method,
+      imageMode,
+      sourceHint: hint,
+      consent: false,
+      draftId: '',
+      draftReady: id === 'MANUAL',
+      originalText: '',
+      model: '',
+      stage: id === 'MANUAL' ? 2 : 1,
+      candidates: [blankCandidate()]
+    })
+  },
+
+  chooseMethod(e) {
+    if (this.data.busy) return
+    const id = e.currentTarget.dataset.id
+    if (id === this.data.sourceType) return
+    if (this.data.draftId) {
+      wx.showModal({
+        title: '切换录入方式',
+        content: '切换后当前草稿会被清空，需要重新提取。',
+        confirmText: '切换',
+        success: (res) => {
+          if (res.confirm) this.applyMethod(id)
+        }
+      })
+      return
+    }
+    this.applyMethod(id)
+  },
+
+  /* ---------- 资料输入 ---------- */
+
+  onTextInput(e) {
+    const value = String(e.detail.value || '').slice(0, MAX_TEXT)
+    this.setData({ text: value, textCount: value.length })
+  },
+
+  toggleConsent() {
+    if (this.data.busy) return
+    this.setData({ consent: !this.data.consent })
+  },
+
+  pickImage(e) {
+    if (this.data.busy) return
+    const source = e.currentTarget.dataset.source === 'camera' ? 'camera' : 'album'
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: [source],
+      sizeType: ['compressed'],
+      success: (res) => {
+        const file = res.tempFiles && res.tempFiles[0]
+        if (!file) return
+        if (file.size && file.size > 6 * 1024 * 1024) {
+          wx.showToast({ title: '请选择 6MB 以内的图片', icon: 'none' })
+          return
+        }
+        this.setData({ filePath: file.tempFilePath })
+      }
+    })
+  },
+
+  previewImage() {
+    if (!this.data.filePath) return
+    wx.previewImage({ urls: [this.data.filePath] })
+  },
+
+  removeImage() {
+    if (this.data.busy) return
+    this.setData({ filePath: '' })
+  },
+
+  /* ---------- 语音 ---------- */
+
+  setupRecorder() {
+    if (!wx.getRecorderManager) return
+    this.recorder = recorderHub.get()
+    if (!this.recorder) return
+    if (this.releaseRecorder) this.releaseRecorder()
+    this.releaseRecorder = recorderHub.acquire({
+      onStart: () => {
+        this.recordBusy = true
+      },
+      onStop: (res) => this.afterRecord(res),
+      onError: (err) => {
+        this.clearRecordTimer()
+        this.recordBusy = false
+        this.recordArmed = false
+        // onError 之后可能还会触发 onStop，标记为已取消，避免再弹一次"没有录到声音"
+        this.recordCancelled = true
+        this.setData({ recording: false, recordCancel: false })
+        audio.showError(err)
+      }
+    })
+  },
+
+  startRecord(e) {
+    if (!this.recorder) {
+      wx.showToast({ title: '当前环境不支持录音', icon: 'none' })
+      return
+    }
+    if (this.data.transcribing || this.data.busy) return
+    const touch = e.touches && e.touches[0]
+    this.recordStartY = touch ? touch.clientY : 0
+    this.recordCancelled = false
+    this.pendingStop = false
+    this.setData({ recording: true, recordCancel: false, recordSeconds: 0 })
+    this.startRecordTimer()
+
+    audio.ensureRecordReady()
+      .then(() => this.beginRecording(0))
+      .catch(() => {
+        this.clearRecordTimer()
+        this.setData({ recording: false, recordCancel: false })
+      })
+  },
+
+  beginRecording(retry) {
+    if (this.pendingStop || !this.data.recording) {
+      this.pendingStop = false
+      this.clearRecordTimer()
+      this.setData({ recording: false })
+      return
+    }
+    if (this.recordBusy) {
+      if (retry >= 2) {
+        this.clearRecordTimer()
+        this.setData({ recording: false })
+        wx.showToast({ title: '麦克风被占用，请稍后再试', icon: 'none' })
+        return
+      }
+      try { this.recorder.stop() } catch (err) {}
+      setTimeout(() => this.beginRecording(retry + 1), 320)
+      return
+    }
+    this.recordBusy = true
+    // 只认领本视图发起的录音，切回问答时不会误吞上一段 onStop
+    this.recordArmed = true
+    try {
+      this.recorder.start(audio.recordOptions(RECORD_SECONDS * 1000))
+    } catch (err) {
+      this.recordArmed = false
+      this.recordBusy = false
+      this.clearRecordTimer()
+      this.setData({ recording: false, recordCancel: false })
+      audio.showError({ errMsg: (err && err.message) || 'start failed' })
+    }
+  },
+
+  onRecordMove(e) {
+    if (!this.data.recording) return
+    const touch = e.touches && e.touches[0]
+    if (!touch) return
+    const cancel = this.recordStartY - touch.clientY > CANCEL_DISTANCE
+    if (cancel !== this.data.recordCancel) this.setData({ recordCancel: cancel })
+  },
+
+  stopRecord() {
+    if (!this.data.recording) return
+    this.recordCancelled = this.data.recordCancel
+    this.pendingStop = true
+    this.setData({ recording: false, recordCancel: false })
+    this.clearRecordTimer()
+    try { this.recorder.stop() } catch (e) {}
+  },
+
+  cancelRecord() {
+    if (!this.data.recording) return
+    this.recordCancelled = true
+    this.pendingStop = true
+    this.setData({ recording: false, recordCancel: false })
+    this.clearRecordTimer()
+    try { this.recorder.stop() } catch (e) {}
+  },
+
+  abortRecording() {
+    this.clearRecordTimer()
+    if (!this.data.recording) return
+    this.recordCancelled = true
+    this.pendingStop = true
+    this.setData({ recording: false, recordCancel: false, recordSeconds: 0 })
+    try { this.recorder.stop() } catch (e) {}
+  },
+
+  startRecordTimer() {
+    this.clearRecordTimer()
+    this.recordTimer = setInterval(() => {
+      this.setData({ recordSeconds: Math.min(this.data.recordSeconds + 1, RECORD_SECONDS) })
+    }, 1000)
+  },
+
+  clearRecordTimer() {
+    if (this.recordTimer) {
+      clearInterval(this.recordTimer)
+      this.recordTimer = null
+    }
+  },
+
+  afterRecord(res) {
+    if (!this.recordArmed) return
+    this.recordArmed = false
+    this.clearRecordTimer()
+    this.recordBusy = false
+    const cancelled = this.recordCancelled
+    this.recordCancelled = false
+    this.setData({ recording: false, recordCancel: false })
+    if (cancelled) return
+    if (!res || !res.tempFilePath) {
+      wx.showToast({ title: '没有录到声音，请重试', icon: 'none' })
+      return
+    }
+    if (res.duration && res.duration < 600) {
+      wx.showToast({ title: '说话时间太短', icon: 'none' })
+      return
+    }
+    if (res.fileSize && res.fileSize > 8 * 1024 * 1024) {
+      wx.showToast({ title: '录音太大，请缩短到 60 秒以内', icon: 'none' })
+      return
+    }
+    audio.toWav(res.tempFilePath).then((result) => {
+      if (result.kind === 'webm') {
+        wx.showToast({ title: '开发者工具不支持录音，请用手机预览', icon: 'none', duration: 2600 })
+        return
+      }
+      this.transcribe(result.path)
+    })
+  },
+
+  transcribe(filePath) {
+    this.setData({ transcribing: true })
+    wx.showLoading({ title: '正在转成文字', mask: true })
+    api.transcribeAudio(filePath)
+      .then((res) => {
+        wx.hideLoading()
+        const text = String((res && res.text) || '').trim()
+        this.setData({ transcribing: false })
+        if (!text) {
+          wx.showToast({ title: '没有听清，请再说一次', icon: 'none' })
+          return
+        }
+        const merged = [this.data.text.trim(), text].filter(Boolean).join('\n')
+        const clipped = merged.slice(0, MAX_TEXT)
+        this.setData({ text: clipped, textCount: clipped.length })
+        wx.showToast({ title: '已转成文字，请核对后提取', icon: 'none', duration: 2200 })
+      })
+      .catch(() => {
+        wx.hideLoading()
+        this.setData({ transcribing: false })
+      })
+  },
+
+  /* ---------- 提取 ---------- */
+
+  extract() {
+    if (this.data.busy) return
+    if (this.data.transcribing) {
+      wx.showToast({ title: '正在识别语音，请稍候', icon: 'none' })
+      return
+    }
+    if (this.data.purpose === 'own' && !this.data.profileId) {
+      wx.showToast({ title: '请先选择本人用药档案', icon: 'none' })
+      return
+    }
+    if (!this.data.consent) {
+      wx.showToast({ title: '请先勾选允许发送到外部模型', icon: 'none' })
+      return
+    }
+    if (this.data.imageMode && !this.data.filePath) {
+      wx.showToast({ title: '请拍照或选择图片', icon: 'none' })
+      return
+    }
+    if (!this.data.imageMode && !this.data.text.trim()) {
+      wx.showToast({ title: '请粘贴用药资料', icon: 'none' })
+      return
+    }
+
+    this.setData({ busy: true })
+    const profileId = this.data.purpose === 'own' ? this.data.profileId : ''
+    const familyMode = this.data.purpose === 'family'
+    const task = this.data.imageMode
+      ? api.extractPlanImage(this.data.filePath, {
+          profileId,
+          familyMode: String(familyMode),
+          sourceType: this.data.sourceType,
+          text: this.data.text,
+          consent: 'true'
+        })
+      : api.extractPlanText({
+          profileId: profileId || undefined,
+          familyMode,
+          sourceType: this.data.sourceType,
+          text: this.data.text,
+          consent: true
+        })
+
+    task
+      .then((draft) => this.applyDraft(draft))
+      .catch(() => {})
+      .then(() => this.setData({ busy: false }))
+  },
+
+  applyDraft(draft) {
+    const list = (draft && draft.candidates) || []
+    const candidates = list.map((p) => {
+      const base = blankCandidate()
+      base.medicineId = p.medicineId || ''
+      base.medicineName = p.medicineName || ''
+      base.dosageText = p.dosageText || ''
+      base.times = Array.from(new Set(
+        (p.times || []).map((t) => String(t).trim()).filter(Boolean)
+      ))
+      base.startDate = p.startDate || ''
+      base.durationDays = p.durationDays == null ? '' : String(p.durationDays)
+      base.intervalDays = p.intervalDays == null ? '' : String(p.intervalDays)
+      base.customOtcConfirmed = !!p.customOtcConfirmed
+      base.uncertainties = (p.uncertainties || []).join('；')
+      return withTimes(base)
+    })
+    if (!candidates.length) {
+      candidates.push(blankCandidate())
+      wx.showToast({ title: '没有识别到完整计划，请对照资料手动填写', icon: 'none', duration: 2800 })
+    } else {
+      wx.showToast({ title: '已生成草稿，请逐项核对', icon: 'none' })
+    }
+    this.setData({
+      draftId: draft.id,
+      draftReady: true,
+      originalText: draft.originalText || '',
+      model: draft.model || '',
+      candidates,
+      stage: 2
+    })
+    setTimeout(() => this.scrollToId('review-head'), 120)
+  },
+
+  /* ---------- 草稿编辑 ---------- */
+
+  onField(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const field = e.currentTarget.dataset.field
+    const patch = {}
+    patch['candidates[' + index + '].' + field] = e.detail.value
+    this.setData(patch)
+  },
+
+  /* ---------- 草稿：时间 / 疗程 ---------- */
+
+  /** 时间 chips 点一下就切换：已选中的取消，未选中的加入；自定义时间也从这里删除 */
+  toggleTime(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const time = e.currentTarget.dataset.time
+    const candidate = this.data.candidates[index]
+    if (!candidate) return
+    const times = (candidate.times || []).slice()
+    const at = times.indexOf(time)
+    if (at >= 0) {
+      times.splice(at, 1)
+    } else {
+      if (times.length >= 8) {
+        wx.showToast({ title: '每位药品最多 8 个服药时间', icon: 'none' })
+        return
+      }
+      times.push(time)
+    }
+    this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
+  },
+
+  addTime(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const time = e.detail.value
+    if (!time) return
+    const candidate = this.data.candidates[index]
+    if (!candidate) return
+    const times = (candidate.times || []).slice()
+    if (times.indexOf(time) >= 0) return
+    if (times.length >= 8) {
+      wx.showToast({ title: '每位药品最多 8 个服药时间', icon: 'none' })
+      return
+    }
+    times.push(time)
+    this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
+  },
+
+  replaceCandidate(index, next) {
+    this.setData({ ['candidates[' + index + ']']: next })
+  },
+
+  pickDuration(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ ['candidates[' + index + '].durationDays']: String(e.currentTarget.dataset.value) })
+  },
+
+  pickInterval(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ ['candidates[' + index + '].intervalDays']: String(e.currentTarget.dataset.value) })
+  },
+
+  toggleStock(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const open = !this.data.candidates[index].stockOpen
+    this.setData({ ['candidates[' + index + '].stockOpen']: open })
+  },
+
+  /* ---------- 草稿：从药品目录选择 ---------- */
+
+  openPicker(e) {
+    if (this.data.busy) return
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ pickerOpen: true, pickerIndex: index })
+    if (!this.data.medicines.length) this.searchMedicine()
+  },
+
+  closePicker() {
+    this.setData({ pickerOpen: false })
+  },
+
+  onKeyword(e) {
+    this.setData({ keyword: e.detail.value })
+  },
+
+  searchMedicine() {
+    const keyword = (this.data.keyword || '').trim()
+    this.setData({ searching: true })
+    api.listMedicines(keyword)
+      .then((list) => this.setData({ medicines: (list || []).slice(0, 30), searching: false }))
+      .catch(() => this.setData({ searching: false }))
+  },
+
+  pickMedicine(e) {
+    const item = e.currentTarget.dataset.item
+    if (!item) return
+    const index = this.data.pickerIndex
+    this.setData({
+      ['candidates[' + index + '].medicineId']: item.id,
+      ['candidates[' + index + '].medicineName']: item.displayName,
+      // 目录内的药不需要再勾"目录外非处方"声明，留着反而让人以为还要补证明
+      ['candidates[' + index + '].customOtcConfirmed']: false,
+      pickerOpen: false
+    })
+  },
+
+  /** 扫码只当"查目录的快捷键"：匹配到就回填药名，匹配不到仍可手填 */
+  scanBarcode(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    if (this.data.scanBusy || !wx.scanCode) return
+    this.setData({ scanBusy: true })
+    wx.scanCode({
+      onlyFromCamera: false,
+      scanType: ['barCode', 'qrCode'],
+      success: (res) => {
+        const code = (res.result || '').trim().replace(/\s/g, '').replace(/^\]C1/, '')
+        if (!code) {
+          this.setData({ scanBusy: false })
+          wx.showToast({ title: '没有读到条码，请手动填写', icon: 'none' })
+          return
+        }
+        api.lookupBarcode(code)
+          .then((result) => {
+            if (result && result.found && result.medicine) {
+              this.setData({
+                ['candidates[' + index + '].medicineId']: result.medicine.id,
+                ['candidates[' + index + '].medicineName']: result.medicine.displayName,
+                ['candidates[' + index + '].customOtcConfirmed']: false
+              })
+              wx.showToast({ title: '已匹配：' + result.medicine.displayName, icon: 'none' })
+            } else {
+              wx.showToast({ title: '目录未收录该条码，请手动填写', icon: 'none' })
+            }
+          })
+          .catch(() => {})
+          .then(() => this.setData({ scanBusy: false }))
+      },
+      fail: () => this.setData({ scanBusy: false })
+    })
+  },
+
+  onDate(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const patch = {}
+    patch['candidates[' + index + '].startDate'] = e.detail.value
+    this.setData(patch)
+  },
+
+  onExpiry(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ ['candidates[' + index + '].expiryDate']: e.detail.value })
+  },
+
+  toggleOtc(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const patch = {}
+    patch['candidates[' + index + '].customOtcConfirmed'] = !this.data.candidates[index].customOtcConfirmed
+    this.setData(patch)
+  },
+
+  addCandidate() {
+    if (this.data.candidates.length >= MAX_CANDIDATES) {
+      wx.showToast({ title: '最多 12 种药品，请分批提交', icon: 'none' })
+      return
+    }
+    this.setData({ candidates: this.data.candidates.concat([blankCandidate()]) })
+  },
+
+  removeCandidate(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const next = this.data.candidates.slice()
+    next.splice(index, 1)
+    this.setData({ candidates: next })
+  },
+
+  /* ---------- 保存 ---------- */
+
+  save() {
+    if (this.data.busy) return
+    if (this.data.sourceType !== 'MANUAL' && !this.data.draftId) {
+      wx.showToast({ title: '请先提取当前资料并核对草稿', icon: 'none' })
+      return
+    }
+    if (this.data.purpose === 'own' && !this.data.profileId) {
+      wx.showToast({ title: '请选择档案', icon: 'none' })
+      return
+    }
+
+    const plans = this.data.candidates.map((p) => ({
+      medicineId: p.medicineId || null,
+      medicineName: String(p.medicineName || '').trim(),
+      dosageText: String(p.dosageText || '').trim(),
+      times: (p.times || []).slice(),
+      startDate: p.startDate,
+      durationDays: Number(p.durationDays),
+      intervalDays: Number(p.intervalDays),
+      customOtcConfirmed: !!p.customOtcConfirmed,
+      doseAmount: numberOrNull(p.doseAmount),
+      doseUnit: textOrNull(p.doseUnit),
+      totalQuantity: numberOrNull(p.totalQuantity),
+      quantityUnit: textOrNull(p.quantityUnit),
+      expiryDate: p.expiryDate || null
+    }))
+
+    if (!plans.length) {
+      wx.showToast({ title: '请至少填写一种药品', icon: 'none' })
+      return
+    }
+    if (plans.some((p) => !p.medicineName || !p.dosageText || !p.startDate || !p.times.length)) {
+      wx.showToast({ title: '请补齐药名、用量、开始日期和具体时刻', icon: 'none', duration: 2600 })
+      return
+    }
+    if (plans.some((p) => p.times.some((t) => !TIME_PATTERN.test(t)))) {
+      wx.showToast({ title: '时刻写成 08:00 这种格式，多个用顿号分隔', icon: 'none', duration: 2600 })
+      return
+    }
+    if (plans.some((p) => !Number.isInteger(p.durationDays) || p.durationDays < 1 || p.durationDays > 365)) {
+      wx.showToast({ title: '持续天数请填 1 至 365 的整数', icon: 'none' })
+      return
+    }
+    if (plans.some((p) => !Number.isInteger(p.intervalDays) || p.intervalDays < 1 || p.intervalDays > 30)) {
+      wx.showToast({ title: '间隔天数请填 1 至 30 的整数，1 为每天', icon: 'none', duration: 2400 })
+      return
+    }
+    if (plans.some((p) => !p.medicineId && !p.customOtcConfirmed)) {
+      wx.showToast({ title: '目录外药品需先确认属于非处方药', icon: 'none', duration: 2600 })
+      return
+    }
+    // 库存两项选填；一旦填了就必须是能参与统计的正数，避免把 "3片" 这类文字塞进 DECIMAL 列
+    const badQuantity = plans.some((p) =>
+      (p.doseAmount !== null && (!Number.isFinite(p.doseAmount) || p.doseAmount <= 0 || p.doseAmount > 100000)) ||
+      (p.totalQuantity !== null && (!Number.isFinite(p.totalQuantity) || p.totalQuantity <= 0 || p.totalQuantity > 100000)))
+    if (badQuantity) {
+      wx.showToast({ title: '库存数量请填 0 以上的数字，最多两位小数', icon: 'none', duration: 2600 })
+      return
+    }
+    if (this.data.purpose === 'family' && !/^[A-Za-z0-9_]{4,64}$/.test(this.data.recipientUsername.trim())) {
+      wx.showToast({ title: '请填写接收人的登录用户名', icon: 'none' })
+      return
+    }
+
+    const content = this.data.purpose === 'family'
+      ? '将为指定账号生成家庭计划码，共 ' + plans.length + ' 个药品。请确认药名、用量、疗程和时间均与原始资料一致。'
+      : '将为所选档案创建提醒，共 ' + plans.length + ' 个药品。请确认药名、用量、疗程和时间均与原始资料一致。'
+
+    wx.showModal({
+      title: '核对并确认',
+      content,
+      confirmText: '确认保存',
+      success: (res) => {
+        if (res.confirm) this.doConfirm(plans)
+      }
+    })
+  },
+
+  doConfirm(plans) {
+    this.setData({ busy: true })
+    const manualText = plans
+      .map((p) => p.medicineName + '\n用法用量：' + p.dosageText + '\n时刻：' + p.times.join('、') +
+        '\n' + p.startDate + '起，共' + p.durationDays + '天，每' + p.intervalDays + '天服用。')
+      .join('\n\n')
+
+    const prepare = this.data.draftId
+      ? Promise.resolve(this.data.draftId)
+      : api.createManualPlanDraft({
+          profileId: this.data.purpose === 'own' ? this.data.profileId : null,
+          doctorMode: false,
+          familyMode: this.data.purpose === 'family',
+          text: manualText
+        }).then((draft) => draft.id)
+
+    prepare
+      .then((id) =>
+        api.confirmPlanDraft(id, {
+          confirmed: true,
+          recipientUsername: this.data.purpose === 'family' ? this.data.recipientUsername.trim() : null,
+          plans,
+          replacesPlanId: null
+        })
+      )
+      .then((result) => {
+        this.setData({ busy: false, stage: 3 })
+        if (this.data.purpose === 'family') {
+          this.setData({
+            inviteCode: (result && result.inviteCode) || '',
+            expiresAt: (result && result.expiresAt) || ''
+          })
+          this.scrollToId('pa-top')
+          return
+        }
+        if (this.data.purpose === 'own' && this.data.profileId) {
+          app.globalData.profileId = this.data.profileId
+          api.switchProfile(this.data.profileId).catch(() => {})
+        }
+        wx.showModal({
+          title: '已保存',
+          content: '共 ' + plans.length + ' 个药品的用药计划和提醒已创建。',
+          showCancel: false,
+          confirmText: '去提醒页',
+          success: () => wx.switchTab({ url: '/pages/reminders/reminders' })
+        })
+      })
+      .catch(() => this.setData({ busy: false }))
+  },
+
+  scrollToId(id) {
+    // scroll-into-view 设同一个值不会再次触发，先清空再设
+    this.setData({ scrollInto: '' }, () => this.setData({ scrollInto: id }))
+  },
+
+  copyCode() {
+    if (!this.data.inviteCode) return
+    wx.setClipboardData({ data: this.data.inviteCode })
+  },
+
+  resetAll() {
+    this.setData({
+      draftId: '',
+      draftReady: this.data.sourceType === 'MANUAL',
+      originalText: '',
+      model: '',
+      candidates: [blankCandidate()],
+      stage: this.data.sourceType === 'MANUAL' ? 2 : 1,
+      text: '',
+      textCount: 0,
+      filePath: '',
+      consent: false,
+      inviteCode: '',
+      expiresAt: ''
+    })
+  },
+
+  /* ---------- 导航 ---------- */
+
+  /** 顶部的「智能问答」是 AI 页内的模式切换，不跳页面 */
+  goChat() {
+    this.triggerEvent('gochat')
+  },
+
+  openPlanList() {
+    this.triggerEvent('openplans', { purpose: this.data.purpose })
+  },
+
+  noop() {}
+  }
+})

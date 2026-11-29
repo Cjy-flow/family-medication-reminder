@@ -1,0 +1,269 @@
+<view class="ai {{mode === 'assistant' ? 'ai--assistant' : ''}}">
+  <block wx:if="{{mode === 'chat'}}">
+  <view class="ai-head">
+    <view class="head-row">
+      <view class="head-copy">
+        <view class="ai-title-row">
+          <text class="ai-title">用药问答</text>
+          <view class="ai-badge"><view class="ai-badge-dot"></view><text>依据可查</text></view>
+        </view>
+        <text class="ai-sub">只检索你有权访问的资料 · 模型只读不写库</text>
+      </view>
+      <view class="head-actions">
+        <view class="icon-btn" bindtap="openHistory" hover-class="icon-btn--hover">
+          <view class="ic ic-history">
+            <view class="ic-history-line"></view>
+            <view class="ic-history-line ic-history-line--short"></view>
+            <view class="ic-history-line"></view>
+          </view>
+        </view>
+        <view class="icon-btn" bindtap="newChat" hover-class="icon-btn--hover">
+          <view class="ic ic-plus"></view>
+        </view>
+      </view>
+    </view>
+
+    <view class="mode-tabs">
+      <view class="mode-tab mode-tab--on">智能问答</view>
+      <view class="mode-tab" bindtap="openAssistant" hover-class="mode-tab--hover">计划录入助手</view>
+    </view>
+
+    <view class="profile-chip" wx:if="{{profileName}}" bindtap="chooseProfile" hover-class="chip--hover">
+      <view class="chip-dot">{{avatarChar}}</view>
+      <text class="chip-text">当前档案：{{profileName}}</text>
+      <view class="chip-arrow"></view>
+    </view>
+  </view>
+
+  <scroll-view class="ai-body" scroll-y scroll-into-view="{{scrollTo}}" scroll-with-animation>
+    <view class="hero" wx:if="{{!messages.length}}">
+      <view class="hero-avatar">
+        <view class="hero-bubble">
+          <view class="hb-dot"></view>
+          <view class="hb-dot"></view>
+          <view class="hb-dot"></view>
+        </view>
+        <view class="hero-spark"></view>
+      </view>
+      <text class="hero-hi">Hi，{{profileName || '你好'}}</text>
+      <text class="hero-title">从用药记录里，找到答案</text>
+
+      <view class="hero-cards">
+        <view
+          wx:for="{{quick}}"
+          wx:key="key"
+          class="qcard"
+          data-text="{{item.text}}"
+          bindtap="useQuick"
+          hover-class="qcard--hover"
+        >
+          <view class="qcard-ic qcard-ic--{{item.icon}}"></view>
+          <text class="qcard-text">{{item.text}}</text>
+          <view class="qcard-arrow"></view>
+        </view>
+      </view>
+
+      <text class="hero-note">仅查询与解释已授权资料 · 不创建或修改用药计划</text>
+    </view>
+
+    <view class="msg-list" wx:else>
+      <view
+        wx:for="{{messages}}"
+        wx:key="id"
+        id="msg-{{item.id}}"
+        class="msg {{item.role === 'user' ? 'msg--user' : ''}}"
+      >
+        <view class="bubble {{item.role === 'user' ? 'bubble--user' : 'bubble--ai'}}">
+          <image
+            wx:if="{{item.imagePath}}"
+            class="bubble-image"
+            src="{{item.imagePath}}"
+            mode="widthFix"
+            data-src="{{item.imagePath}}"
+            bindtap="previewImage"
+          />
+
+          <text class="bubble-text" wx:if="{{!item.loading && item.content}}" user-select>{{item.content}}</text>
+
+          <view class="loading-row" wx:if="{{item.loading}}">
+            <view class="dot"></view><view class="dot"></view><view class="dot"></view>
+            <text class="loading-text">{{item.content}}</text>
+          </view>
+
+          <view class="refusal" wx:if="{{item.refusal}}">
+            <text>该问题超出资料范围，系统不作诊断、处方或补服建议。请咨询医师或药师。</text>
+          </view>
+
+          <view class="citations" wx:if="{{item.citations.length}}">
+            <text class="citations-title">资料来源</text>
+            <view class="citation" wx:for="{{item.citations}}" wx:for-item="c" wx:key="id">
+              <text class="citation-name">{{c.sourceTitle}}</text>
+              <text class="citation-meta" wx:if="{{c.sourceVersion}}">版本 {{c.sourceVersion}}</text>
+              <text class="citation-excerpt" wx:if="{{c.excerpt}}">{{c.excerpt}}</text>
+            </view>
+          </view>
+
+          <view class="bubble-actions" wx:if="{{item.role === 'assistant' && !item.loading && item.content}}">
+            <text class="bubble-action" data-content="{{item.content}}" bindtap="copyAnswer">复制</text>
+          </view>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="composer" wx:if="{{!historyOpen}}">
+    <view class="attach" wx:if="{{attachment}}">
+      <image
+        class="attach-img"
+        src="{{attachment.path}}"
+        mode="aspectFill"
+        data-src="{{attachment.path}}"
+        bindtap="previewImage"
+      />
+      <view class="attach-meta">
+        <text class="attach-name">图片已就绪</text>
+        <text class="attach-sub">发送时会一起交给模型解读</text>
+      </view>
+      <view class="attach-remove" bindtap="removeAttachment">×</view>
+    </view>
+
+    <view class="input-row">
+      <view class="icon-btn camera-btn" bindtap="pickImage" hover-class="icon-btn--hover">
+        <view class="ic ic-camera"></view>
+      </view>
+
+      <block wx:if="{{!voiceMode}}">
+        <input
+          class="input"
+          value="{{question}}"
+          placeholder="问问用药安排或资料来源…"
+          placeholder-class="input-ph"
+          confirm-type="send"
+          cursor-spacing="24"
+          bindinput="onInput"
+          bindconfirm="submit"
+        />
+        <view class="icon-btn voice-btn" bindtap="toggleVoice" hover-class="icon-btn--hover">
+          <view class="ic ic-wave">
+            <view class="ic-wave-bar"></view>
+            <view class="ic-wave-bar ic-wave-bar--mid"></view>
+            <view class="ic-wave-bar"></view>
+          </view>
+        </view>
+        <view class="send {{(question || attachment) ? 'send--active' : ''}}" bindtap="submit">
+          <view class="ic-arrow"></view>
+        </view>
+      </block>
+
+      <block wx:else>
+        <view
+          class="hold {{recording ? 'hold--on' : ''}}"
+          bindtouchstart="startRecord"
+          catchtouchmove="onRecordMove"
+          bindtouchend="stopRecord"
+          bindtouchcancel="cancelRecord"
+        >
+          <view class="ic ic-mic">
+            <view class="ic-mic-head"></view>
+            <view class="ic-mic-stand"></view>
+          </view>
+          <text>{{recording ? '松开转文字' : '按住 说话'}}</text>
+        </view>
+        <view class="icon-btn keyboard-btn" bindtap="toggleVoice" hover-class="icon-btn--hover">
+          <view class="ic ic-keyboard">
+            <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+            <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <text class="composer-hint">{{voiceMode ? '按住说话，松开转成文字 · 上滑取消' : '仅查询与解释已授权资料 · 不创建或修改用药计划'}}</text>
+  </view>
+
+  <view class="record-mask {{recording ? 'is-on' : ''}}" catchtouchmove="noop">
+    <view class="record-card">
+      <view class="record-wave">
+        <view class="rw-bar"></view>
+        <view class="rw-bar rw-bar--2"></view>
+        <view class="rw-bar rw-bar--3"></view>
+        <view class="rw-bar rw-bar--4"></view>
+        <view class="rw-bar rw-bar--5"></view>
+        <view class="rw-bar rw-bar--4"></view>
+        <view class="rw-bar rw-bar--2"></view>
+      </view>
+      <text class="record-text">{{recordCancel ? '松开取消' : '松开转文字，上滑取消'}}</text>
+      <text class="record-time">{{recordSeconds}}s / 60s</text>
+    </view>
+  </view>
+
+  <view class="drawer-mask {{historyOpen ? 'is-open' : ''}}" bindtap="closeHistory" catchtouchmove="noop"></view>
+  <view class="drawer {{historyOpen ? 'is-open' : ''}}">
+    <view class="drawer-head">
+      <view class="drawer-head-copy">
+        <text class="drawer-title">历史对话</text>
+        <text class="drawer-sub">按时间倒序，只显示你自己发起的对话</text>
+      </view>
+      <view class="drawer-close" bindtap="closeHistory">×</view>
+    </view>
+
+    <view class="new-chat" bindtap="newChat" hover-class="new-chat--hover">
+      <view class="new-chat-plus">+</view>
+      <text>新建对话</text>
+    </view>
+
+    <view class="drawer-toolbar">
+      <text class="drawer-toolbar-title">历史对话</text>
+      <text class="drawer-manage" wx:if="{{groups.length}}" bindtap="toggleManage">{{managing ? '完成' : '管理'}}</text>
+    </view>
+
+    <scroll-view class="drawer-list" scroll-y>
+      <view wx:if="{{historyLoading}}" class="drawer-state">正在加载…</view>
+      <view wx:elif="{{!groups.length}}" class="drawer-state">
+        <text class="drawer-empty-title">还没有历史对话</text>
+        <text class="drawer-empty-sub">问一句试试，记录会留在这里</text>
+      </view>
+      <block wx:else>
+        <view wx:for="{{groups}}" wx:key="name" class="drawer-group">
+          <text class="group-name">{{item.name}}</text>
+          <view
+            wx:for="{{item.items}}"
+            wx:for-item="conv"
+            wx:key="id"
+            class="conv {{conv.checked ? 'conv--checked' : ''}}"
+            data-id="{{conv.id}}"
+            bindtap="onConversationTap"
+            bindlongpress="onConversationLongPress"
+            hover-class="conv--hover"
+          >
+            <view class="conv-check" wx:if="{{managing}}">
+              <view class="conv-check-dot {{conv.checked ? 'on' : ''}}"></view>
+            </view>
+            <view class="conv-body">
+              <view class="conv-title-row">
+                <text class="conv-pin" wx:if="{{conv.pinned}}">置顶</text>
+                <text class="conv-title">{{conv.title}}</text>
+              </view>
+              <text class="conv-meta">{{conv.dateText}} · {{conv.countText}}</text>
+            </view>
+          </view>
+        </view>
+      </block>
+    </scroll-view>
+
+    <view class="drawer-foot">
+      <view class="drawer-delete {{selectedCount ? 'on' : ''}}" wx:if="{{managing}}" bindtap="deleteSelected">
+        删除选中（{{selectedCount}}）
+      </view>
+      <text class="drawer-note" wx:else>长按对话可重命名、置顶或删除</text>
+    </view>
+  </view>
+  </block>
+
+  <plan-assistant
+    wx:else
+    id="assistant"
+    bind:gochat="switchToChat"
+    bind:openplans="openPlanList"
+  />
+</view>

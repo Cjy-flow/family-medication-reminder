@@ -1,0 +1,116 @@
+<view class="page">
+  <view class="intro">
+    <text class="intro-title">新建用药提醒</text>
+    <text class="intro-sub">从药品目录选择药品，设置服药时间与周期。系统只按你填写的内容提醒，不提供剂量建议。</text>
+  </view>
+
+  <view class="card form">
+    <text class="label">用药档案</text>
+    <view class="value">{{profileName}}</view>
+
+    <text class="label">药品</text>
+    <view class="value {{picked ? '' : 'value--empty'}}" bindtap="openPicker">
+      {{picked ? picked.displayName : '点击选择药品'}}
+    </view>
+    <view class="scan-row">
+      <view class="scan-btn" bindtap="scanBarcode">{{scanBusy ? '识别中…' : '扫包装条码选药'}}</view>
+      <text class="scan-hint">扫码只用于匹配药名，仍需你核对后保存</text>
+    </view>
+
+    <view wx:if="{{interactionHits.length || allergyHits.length}}" class="risk-card">
+      <text class="risk-title">用药风险提示（本地知识库摘录）</text>
+      <view wx:for="{{interactionHits}}" wx:key="medicineId" class="risk-item">
+        <text class="risk-tag">{{item.riskLabel}}风险</text>
+        <text class="risk-text">{{item.medicineName}} 与 {{item.interactingName}}：{{item.summary}}</text>
+        <text class="risk-source">来源：{{item.sourceTitle}} · {{item.sourceVersion}}</text>
+      </view>
+      <view wx:for="{{allergyHits}}" wx:key="medicineId" class="risk-item">
+        <text class="risk-tag risk-tag--high">过敏冲突</text>
+        <text class="risk-text">档案过敏史包含「{{item.allergyTerm}}」，与在服药品「{{item.medicineName}}」相关，请与医生或药师核对。</text>
+      </view>
+      <text class="risk-note">以上仅为资料提示，不阻断保存；未检索到不等于可以同服。</text>
+    </view>
+
+    <text class="label">每次用量（选填）</text>
+    <input class="input" value="{{dosageText}}" bindinput="onDosage" placeholder="例如：1 片 / 5 毫升" placeholder-class="ph" maxlength="60" />
+
+    <text class="label">服药时间</text>
+    <view class="chips">
+      <view
+        wx:for="{{presets}}"
+        wx:key="time"
+        class="chip {{item.on ? 'chip--on' : ''}}"
+        data-index="{{index}}"
+        bindtap="togglePreset"
+      >{{item.label}} {{item.time}}</view>
+      <view
+        wx:for="{{extraTimes}}"
+        wx:key="*this"
+        class="chip chip--on chip--extra"
+        data-time="{{item}}"
+        bindtap="removeTime"
+      >{{item}} ×</view>
+    </view>
+    <picker mode="time" bindchange="addTime">
+      <view class="add-time">+ 添加其他时间</view>
+    </picker>
+
+    <text class="label">开始日期</text>
+    <picker mode="date" value="{{startDate}}" end="" bindchange="onStartDate">
+      <view class="value">{{startDate}}</view>
+    </picker>
+
+    <text class="label">持续天数</text>
+    <view class="chips">
+      <view class="chip {{durationDays === 7 ? 'chip--on' : ''}}" data-value="7" bindtap="pickDuration">7 天</view>
+      <view class="chip {{durationDays === 14 ? 'chip--on' : ''}}" data-value="14" bindtap="pickDuration">14 天</view>
+      <view class="chip {{durationDays === 30 ? 'chip--on' : ''}}" data-value="30" bindtap="pickDuration">30 天</view>
+    </view>
+
+    <text class="label">间隔</text>
+    <view class="chips">
+      <view class="chip {{intervalDays === 1 ? 'chip--on' : ''}}" data-value="1" bindtap="pickInterval">每天</view>
+      <view class="chip {{intervalDays === 2 ? 'chip--on' : ''}}" data-value="2" bindtap="pickInterval">隔天</view>
+    </view>
+
+    <text class="label">库存与有效期（选填）</text>
+    <view class="stock-note">登记后可在统计里查看剩余数量、预计可用天数，并在到期前收到预警。</view>
+    <view class="stock-row">
+      <input class="input stock-input" type="digit" value="{{doseAmount}}" bindinput="onDoseAmount" placeholder="每次剂量" placeholder-class="ph" />
+      <input class="input stock-input" value="{{doseUnit}}" bindinput="onDoseUnit" placeholder="剂量单位" placeholder-class="ph" maxlength="16" />
+    </view>
+    <view class="stock-row">
+      <input class="input stock-input" type="digit" value="{{totalQuantity}}" bindinput="onTotalQuantity" placeholder="整盒数量" placeholder-class="ph" />
+      <input class="input stock-input" value="{{quantityUnit}}" bindinput="onQuantityUnit" placeholder="数量单位" placeholder-class="ph" maxlength="16" />
+    </view>
+    <picker mode="date" value="{{expiryDate}}" start="{{today}}" bindchange="onExpiryDate">
+      <view class="value {{expiryDate ? '' : 'value--empty'}}">{{expiryDate || '点击选择有效期（药盒上的到期日）'}}</view>
+    </picker>
+  </view>
+
+  <button class="submit" bindtap="submit" loading="{{busy}}" disabled="{{busy}}">创建提醒</button>
+
+  <view class="tip">
+    <text>创建后可在「提醒」里确认服药、延后或标记漏服；需要调整时请在提醒详情中操作。</text>
+  </view>
+
+  <view wx:if="{{showPicker}}" class="mask" bindtap="closePicker"></view>
+  <view wx:if="{{showPicker}}" class="sheet">
+    <view class="sheet-head">
+      <text class="sheet-title">选择药品</text>
+      <text class="sheet-close" bindtap="closePicker">关闭</text>
+    </view>
+    <view class="search-row">
+      <input class="search-input" value="{{keyword}}" bindinput="onKeyword" bindconfirm="search" confirm-type="search" placeholder="输入药名搜索" placeholder-class="ph" />
+      <view class="search-btn" bindtap="search">搜索</view>
+    </view>
+    <view wx:if="{{searching}}" class="empty">正在搜索…</view>
+    <scroll-view wx:elif="{{medicines.length}}" scroll-y class="med-list">
+      <view wx:for="{{medicines}}" wx:key="id" class="med-item" data-item="{{item}}" bindtap="pick">
+        <text class="med-name">{{item.displayName}}</text>
+        <text class="med-meta">{{item.categoryName || item.categoryType}}</text>
+      </view>
+    </scroll-view>
+    <view wx:else class="empty">没有匹配的药品，换个关键词试试</view>
+  </view>
+</view>

@@ -1,0 +1,320 @@
+.home {
+  min-height: 100vh;
+  background: #f4f5f8;
+}
+
+.home-head {
+  background: linear-gradient(168deg, #4a94fd 0%, #2f7bf6 56%, #256edc 100%);
+  padding: calc(110rpx + env(safe-area-inset-top)) 40rpx 120rpx;
+  border-radius: 0 0 36rpx 36rpx;
+  color: #ffffff;
+}
+
+.head-row {
+  display: flex;
+  align-items: center;
+}
+
+.head-greet {
+  display: block;
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.7);
+  letter-spacing: 2rpx;
+}
+
+.head-name {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 44rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+
+.head-avatar {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 28rpx;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1rpx solid rgba(255, 255, 255, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.head-profile {
+  display: flex;
+  align-items: center;
+  margin-top: 30rpx;
+  padding: 14rpx 22rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.12);
+  align-self: flex-start;
+  width: fit-content;
+}
+
+.head-profile-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: #bcd8ff;
+  margin-right: 12rpx;
+}
+
+.head-profile-name {
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.head-profile-switch {
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.92);
+  margin-left: 18rpx;
+}
+
+.home-body {
+  margin-top: -84rpx;
+  padding: 0 28rpx calc(190rpx + env(safe-area-inset-bottom));
+}
+
+.hero {
+  background: #ffffff;
+  border-radius: 30rpx;
+  padding: 34rpx 32rpx 30rpx;
+  box-shadow: 0 18rpx 50rpx rgba(17, 40, 90, 0.14);
+}
+
+.hero-label {
+  font-size: 26rpx;
+  color: #6b7280;
+  letter-spacing: 1rpx;
+}
+
+.hero-date {
+  font-size: 22rpx;
+  color: #a1a8b4;
+}
+
+.hero-count {
+  display: flex;
+  align-items: baseline;
+  margin-top: 12rpx;
+}
+
+.hero-num {
+  font-size: 76rpx;
+  font-weight: 700;
+  color: #2f7bf6;
+  line-height: 1.1;
+}
+
+.hero-unit {
+  margin-left: 12rpx;
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.hero-next {
+  display: flex;
+  align-items: center;
+  margin-top: 14rpx;
+  padding: 16rpx 20rpx;
+  background: #f6f8fc;
+  border-radius: 16rpx;
+}
+
+.hero-next-time {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #2f7bf6;
+  margin-right: 16rpx;
+}
+
+.hero-next-name {
+  font-size: 25rpx;
+  color: #5b6474;
+  flex: 1;
+}
+
+.hero-action {
+  margin-top: 22rpx;
+  height: 84rpx;
+  line-height: 84rpx;
+  border-radius: 999rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  text-align: center;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.quick {
+  display: flex;
+  margin-top: 26rpx;
+  background: #ffffff;
+  border-radius: 26rpx;
+  padding: 30rpx 10rpx;
+  box-shadow: 0 6rpx 24rpx rgba(20, 28, 45, 0.05);
+}
+
+.quick-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.quick-icon {
+  width: 78rpx;
+  height: 78rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.quick-icon--mint {
+  background: #e8f1fe;
+  color: #2f7bf6;
+}
+
+.quick-icon--sand {
+  background: #fbf1e4;
+  color: #b26a24;
+}
+
+.quick-icon--blue {
+  background: #e8eff7;
+  color: #3a5f86;
+}
+
+.quick-icon--rose {
+  background: #f9ebeb;
+  color: #a94a44;
+}
+
+.quick-icon--violet {
+  background: #eeeafd;
+  color: #6b52c4;
+}
+
+.quick-text {
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  color: #5b6474;
+}
+
+.section-head {
+  margin: 34rpx 6rpx 16rpx;
+}
+
+.section-more {
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.list-card {
+  padding: 6rpx 28rpx;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 0;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.item-time {
+  width: 118rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.item-time-text {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #2f7bf6;
+}
+
+.item-time-dot {
+  width: 22rpx;
+  height: 6rpx;
+  border-radius: 999rpx;
+  background: #dbe7fb;
+  margin-top: 8rpx;
+}
+
+.item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.item-name {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: #16191f;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-dosage {
+  margin-top: 4rpx;
+  font-size: 23rpx;
+  color: #8a919e;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot-note {
+  margin-top: 40rpx;
+  padding: 0 16rpx;
+  display: flex;
+  flex-direction: column;
+  font-size: 21rpx;
+  line-height: 1.9;
+  color: #a1a8b4;
+}
+
+/* 无档案引导 */
+.create-hint {
+  margin-bottom: 24rpx;
+  padding: 30rpx 28rpx;
+  border: 1rpx dashed #c9dcff;
+  background: #fbfdff;
+}
+
+.create-hint-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.create-hint-sub {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #8a919e;
+}
+
+.create-hint-btn {
+  margin-top: 20rpx;
+  display: inline-block;
+  padding: 12rpx 30rpx;
+  border-radius: 12rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 24rpx;
+}

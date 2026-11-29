@@ -17,8 +17,16 @@ public class AiProviderConfiguration {
     @Bean
     AiProvider aiProvider(AiProperties properties) {
         AiProperties.Ollama ollama = properties.getOllama();
-        log.info("受控问答 provider={}（ollama model={} / external model={}）",
-            properties.getProvider(), ollama.getModel(), properties.getExternal().getModel());
+        AiProperties.External external = properties.getExternal();
+        /*
+         * 把"密钥是否读到"写进启动日志。
+         * 之前排查"模型没接上"时，只看得到 provider 和模型名，配置齐全却一直返回
+         * "未配置问答模型"——真正的原因是进程里没有 AI_API_KEY（IDEA 启动的进程
+         * 不会继承后来才写入的用户环境变量）。这里明确标出密钥有无，不打印密钥本身。
+         */
+        log.info("受控问答 provider={}（ollama model={} / external model={}，密钥{}）",
+            properties.getProvider(), ollama.getModel(), external.getModel(),
+            external.getApiKey() == null || external.getApiKey().isBlank() ? "未配置" : "已配置");
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(5000);

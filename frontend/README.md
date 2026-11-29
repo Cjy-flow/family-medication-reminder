@@ -1,6 +1,13 @@
-# 前端说明（Vue 3 + Vite + Vant，响应式 Web）
+# Web 端（Vue 3 + Vite + Vant）
 
-客户端为**响应式 Web 应用**，不使用微信小程序：同一套代码在手机浏览器上呈现 H5 单列布局，在桌面浏览器上使用左侧导航与更宽的内容区。接口默认走同源相对路径 `/api/v1`，由 Vite 开发服务器转发到本机后端 `http://127.0.0.1:8080`。
+本项目有两套前端，账号与业务接口共用：
+
+| 前端 | 目录 | 使用者 | 功能 |
+|---|---|---|---|
+| 微信小程序 | `miniprogram/` | 普通用户、家属 | 注册、建档、提醒、记录、计划码、问答、家庭照护授权、改密 |
+| Web 管理后台 | `frontend/` | 管理员 | 毕设交付仅 `/admin/**`；用户端业务页面保留作开发参考，不列入交付 |
+
+管理员登录后进入 `/admin`。用户端页面（`/`、`/profiles`、`/reminders` 等）仅用于开发对照，不作为毕设客户端演示。
 
 ## 运行方式
 
@@ -8,64 +15,37 @@
 cd frontend
 npm install
 npm run dev      # http://localhost:5173
-npm run dev:lan  # 手机与电脑同一 Wi-Fi 时使用
 npm run build    # 产物输出到 dist/
 ```
 
-指向别的后端时用环境变量覆盖：
+接口默认走同源相对路径 `/api/v1`，由 Vite 开发服务器转发到本机后端 `http://127.0.0.1:8080`。指向别的后端时：
 
 ```powershell
 $env:VITE_API_BASE_URL='http://localhost:8080/api/v1'
 ```
 
-## 手机预览
+## 页面
 
-1. 手机与电脑连同一个 Wi-Fi（或同一个热点）；
-2. 用 `npm run dev:lan` 启动，Vite 会打印一行 `Network: http://192.168.x.x:5173/`；
-3. 手机浏览器打开该 **Network** 地址。后端不需改动，接口经开发服务器同源转发。
+用户端（登录后可见）：
 
-打不开时：确认用的是 `dev:lan`；放行 Windows 防火墙的 Node.js 入站；确认后端已在 8080 启动。
-
-## 响应式布局
-
-| 断点 | 布局 |
-|---|---|
-| `< 768px` | 手机：底部 Tabbar 导航、单列、内容 560px |
-| `768 – 1023px` | 平板：内容放宽到 700px，仍用底部 Tabbar |
-| `≥ 1024px` | 桌面：左侧导航栏取代底部 Tabbar，内容 1120px，首页变为两列栅格 |
-
-实现要点：
-
-- `components/AppSidebar.vue`：桌面端左侧导航，默认 `display: none`，仅 `≥1024px` 显示；
-- `App.vue`：登录后在非登录/注册页挂载侧栏；`.page` 用 `padding-left: var(--app-sidebar-width)` 为侧栏让位；
-- `components/AppTabbar.vue`：桌面端整体隐藏；
-- `styles/global.css`：断点规则集中在文件末尾「PC 端适配」段。
-
-## 角色与页面
-
-客户端只有**普通用户**、**家属（照护授权）**和**管理员**。系统不提供医生、审核医生账号或工作台。
-
-| 页面 | 路径 | 可用角色 |
+| 页面 | 路径 | 说明 |
 |---|---|---|
-| 登录 / 注册 | `/login`、`/register` | 全部 |
-| 首页 | `/` | 登录用户 |
-| 用药档案 | `/profiles`、`/profiles/new`、`/profiles/:id` | 登录用户 |
-| 家庭与照护 | `/family` | 登录用户 |
-| 用药提醒 | `/reminders`、`/reminders/new`、`/reminders/:id` | 登录用户（他人档案需照护授权） |
-| 服药记录 / 日历 | `/records`、`/calendar` | 登录用户 |
-| 药品知识 | `/medicines`、`/medicines/:id` | 登录用户（只读） |
-| 智能问答 | `/ai` | 登录用户 |
-| 计划录入助手 | `/plan-assistant` | 登录用户 |
-| 家庭计划码 | `/plans/invitation`、`/plan-codes` | 登录用户 |
-| 个人资料 / 设置 | `/profile`、`/settings`、`/account/*` | 登录用户 |
-| 安全边界 / 关于 | `/safety`、`/about` | 公开 |
-| 管理后台 | `/admin`、`/admin/alarms`、`/admin/users`、`/admin/audit-logs` | 管理员 |
+| 登录 / 注册 | `/login`、`/register` | 用户、家属、管理员共用入口 |
+| 首页 | `/` | 今日提醒、当前档案与常用入口 |
+| 用药提醒 | `/reminders`、`/reminders/new`、`/reminders/:id` | 提醒列表、新建（支持扫码选药、剂量/库存/有效期录入、相互作用风险提示）、详情与确认/延后 |
+| 用药计划 | `/reminders/plans`、`/reminders/plan-history` | 计划列表与历史版本 |
+| 计划录入助手 | `/plan-assistant` | 文字/语音/拍照提取计划草稿，人工核对后保存 |
+| **用药统计** | `/statistics` | 按时服药率、漏服次数、药品消耗与剩余量、预计耗尽时间、有效期 30 天预警；可导出 CSV 报告 |
+| 家庭计划码 | `/plans/invitation`、`/plan-codes` | 接收或生成家庭计划码 |
+| 服药记录 | `/records`、`/calendar` | 记录列表与日历视图 |
+| 用药档案 | `/profiles`、`/profiles/new`、`/profiles/:id` | 建档、切换与维护；详情展示并可编辑**病史、过敏史**（用于问答风险提示） |
+| 药品知识 | `/medicines`、`/medicines/:id` | 说明书、条码与**带来源/版本的相互作用条目**；资料不足时提示与医生/药师核对 |
+| 智能问答 | `/ai` | 带来源引用的受控问答，支持图片与语音转文字 |
+| 家庭与照护 | `/family` | 邀请码、授权项与撤销 |
+| 消息 | `/notifications` | 提醒与系统消息 |
+| 我的 | `/profile`、`/account`、`/settings`、`/safety`、`/about` | 账号资料、改密、注销与偏好设置 |
 
-旧地址 `/doctor/*` 已重定向到首页或个人资料；`/prescriptions/*` 重定向到计划录入助手。
-
-## 管理后台（独立桌面布局）
-
-管理后台不复用业务系统的移动端导航，使用深色左侧固定导航 + 顶栏；窄屏自动收敛为顶部横向导航。
+管理后台（仅 `ADMIN`）：
 
 | 页面 | 路径 | 说明 |
 |---|---|---|
@@ -74,34 +54,57 @@ $env:VITE_API_BASE_URL='http://localhost:8080/api/v1'
 | 用户管理 | `/admin/users` | 查看账号、封禁/解封、注销、重置密码、新增测试用户 |
 | 审计日志 | `/admin/audit-logs` | 按动作 / 结果 / 关键字筛选，分页查询留痕 |
 
-三层权限控制：前端路由守卫（体验）+ 后端 `SecurityConfig` 的 `/api/v1/admin/**` 需要 ADMIN（真正边界）+ 写操作审计。
+未登录访问受保护页面会先跳 `/login`；普通用户访问 `/admin/**` 会提示无权并回到首页。
 
-## 演示数据与账号
+## 权限边界
 
-请求层 `src/api/request.js` 优先请求后端；当后端未启动（网络错误）或接口返回 404/405/501 时，自动切换到 `src/mock/` 中的虚构演示数据，并在页面顶部提示“演示数据模式”。演示数据只存在于内存，刷新即恢复。
+三层控制，前端只负责体验：
+
+1. 路由守卫：用户页面要求登录；`/admin/**` 额外要求 `ADMIN`，非管理员会被挡回首页；
+2. 后端 `SecurityConfig`：`/api/v1/admin/**` 需要 `ROLE_ADMIN`，这是真正的边界；
+3. 写操作全部写入 `audit_logs`，包含操作人、对象与结果。
+
+## 演示数据
+
+请求层 `src/api/request.js` 优先请求后端；当后端未启动（网络错误）或接口返回 404/405/501 时，会降级到 `src/mock/` 里的虚构数据，并在页面提示「演示数据模式」。演示数据只存在于内存，刷新即恢复。
 
 | 用户名 | 密码 | 角色 |
 |---|---|---|
-| `demo` | `demo1234` | 普通用户（含被照护档案） |
-| `guardian` | `guardian1234` | 普通用户（持有照护授权） |
-| `admin` | `admin1234` | 管理员（演示数据模式） |
+| `admin` | `admin1234` | 管理员 |
+| `demo` | `demo1234` | 普通用户（已建档） |
+| `guardian` | `guardian1234` | 家属（已获得 demo 的照护授权） |
 
-连接真实后端后，请使用后端注册的账号登录；管理员角色需在数据库 `user_roles` 中授权。
+真实后端的管理员账号由 `BootstrapDataConfiguration` 初始化，角色为 `ADMIN`；普通用户与家属也可直接在 Web 端登录，或使用小程序。
 
-可通过环境变量控制：
+## 目录
 
-| 变量 | 作用 |
-|---|---|
-| `VITE_DEMO_MODE=true` | 不请求后端，直接使用演示数据 |
-| `VITE_DEMO_FALLBACK=false` | 关闭自动降级，接口错误直接提示 |
+```
+src/
+├── App.vue                 用户端侧栏 + 管理后台布局 + 提醒/AI 浮层
+├── router/index.js         用户端业务路由、/login、/register、/change-password、/admin/**
+├── layouts/AdminLayout.vue 深色左侧导航 + 顶栏，窄屏收敛为顶部横向导航
+├── views/
+│   ├── auth/               登录、注册、强制改密
+│   ├── admin/              概览、告警、用户、审计
+│   ├── account/            账号资料、改密、注销
+│   ├── plans/              计划录入、计划码、提醒渠道
+│   ├── profile/            用药档案
+│   ├── reminder/           提醒、记录、日历、计划历史
+│   ├── medicine/           药品知识
+│   ├── statistics/         用药统计与 CSV 报告导出
+│   ├── family/             家庭与照护
+│   ├── ai/                 智能问答
+│   └── *.vue               首页、消息、我的、设置、安全边界、关于
+├── api/                    业务接口与 admin/auth/http/request
+├── mock/                   离线演示数据
+└── components/             侧栏、底栏、提醒条、语音输入、AI 悬浮球等
+```
 
-## 关键业务约束
+## 本地校验
 
-- **权限边界**：`/me` 未返回的档案不可切换；切换档案会重新调用 `POST /me/current-profile` 并由后端重新鉴权。
-- **OTC 提醒**：只能为本人档案或持有 `ADD_OTC_REMINDER` 授权的照护档案创建；处方药与特殊管理药品不提供创建入口。
-- **家庭计划码**：家属代录只支持非处方药；绑定接收账号，接收人确认后才生成计划与提醒；代录人不获得对方档案、记录或聊天权限。
-- **服药记录**：已确认的提醒不能重复记录；延后会生成新任务，历史记录只追加。
-- **智能问答**：涉及剂量、停药换药、诊断、开药的问题统一拒答；建议只作为“待确认提醒”，点击后跳转到普通提醒表单。
-- **告警处置**：处置动作必须填写说明，高危告警默认保持限制，解除限制是单独动作。
-- **档案编辑权限**：本人、主要联系人/监护人（须持有 `EDIT_PROFILE_INFO`）可修改档案名称、出生日期、紧急联系人；管理员只读。年龄只作提示，不参与任何用量判断。
-- **档案变更留痕**：逐字段比对，只更新真正变化的字段，并记录“谁、什么时候、哪一项从什么改成什么”。
+```powershell
+node --test tests/*.test.mjs                        # 会话、隔离、语音、浮层等 38 项
+npx vite build --outDir .tmp/build-check --emptyOutDir false
+```
+
+统计页的 CSV 导出用 `fetch` 直接读取 `Content-Disposition`，不经过全局 `http` 拦截器；导出内容带 UTF-8 BOM，Excel 双击打开不会把中文显示成乱码。

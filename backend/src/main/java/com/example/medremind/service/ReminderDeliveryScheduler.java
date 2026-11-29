@@ -2,7 +2,6 @@ package com.example.medremind.service;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -12,18 +11,24 @@ import java.time.LocalDateTime;
 import java.sql.Timestamp;
 import java.util.*;
 
+/**
+ * 到点提醒投递。
+ *
+ * 调度本身交给 Quartz（见 config/QuartzConfig），这里只保留"投递一次"的业务逻辑：
+ * 拆开之后，单元测试可以直接调用 deliverDue()，不必启动调度器。
+ */
 @Component
 public class ReminderDeliveryScheduler {
     private static final Logger log=LoggerFactory.getLogger(ReminderDeliveryScheduler.class);
     private final JdbcTemplate jdbc;
     private final NotificationService notifications;
     private final SmsGateway sms;
+    private final CryptoService crypto;
     private final TransactionTemplate tx;
     private final boolean enabled;
-    public ReminderDeliveryScheduler(JdbcTemplate jdbc,NotificationService notifications,SmsGateway sms,PlatformTransactionManager manager,@Value("${app.reminder.delivery-enabled:false}") boolean enabled) {
-        this.jdbc=jdbc;this.notifications=notifications;this.sms=sms;this.tx=new TransactionTemplate(manager);this.enabled=enabled;
+    public ReminderDeliveryScheduler(JdbcTemplate jdbc,NotificationService notifications,SmsGateway sms,CryptoService crypto,PlatformTransactionManager manager,@Value("${app.reminder.delivery-enabled:false}") boolean enabled) {
+        this.jdbc=jdbc;this.notifications=notifications;this.sms=sms;this.crypto=crypto;this.tx=new TransactionTemplate(manager);this.enabled=enabled;
     }
-    @Scheduled(initialDelay=30000,fixedDelay=30000)
     public void deliverDue() {
         if(!enabled)return;
         try {
@@ -48,6 +53,10 @@ public class ReminderDeliveryScheduler {
         } catch(Exception e) {log.warn("提醒投递暂未完成，错误类型={}，下轮重试",e.getClass().getSimpleName());}
     }
     private void sendSms(Map<String,Object> row) {
+        // 手机号在库里是 AES-256-GCM 密文（见 CryptoService），发送前必须解密；
+        // 解不开或格式不合法时直接放弃这一条，不要把密文当号码发给网关。
+        String phone=crypto.decrypt(row.get("phone")==null?"":row.get("phone").toString());
+        if(phone==null || phone.isBlank() || !phone.matches("\\+?[0-9]{8,15}"))return;
         String taskId=row.get("task_id").toString(),userId=row.get("user_id").toString();
         jdbc.update("INSERT IGNORE INTO reminder_deliveries(id,user_id,task_id,channel,status,attempts) VALUES(?,?,?,'SMS','PENDING',0)",UUID.randomUUID().toString(),userId,taskId);
         int claimed=jdbc.update("""
@@ -58,7 +67,7 @@ public class ReminderDeliveryScheduler {
         if(claimed==0)return;
         String requestId=jdbc.queryForObject("SELECT id FROM reminder_deliveries WHERE user_id=? AND task_id=? AND channel='SMS'",String.class,userId,taskId);
         try {
-            sms.send(row.get("phone").toString(),"MEDICATION_REMINDER",Map.of("scheduledAt",row.get("scheduled_at").toString(),"message","你有待处理的用药提醒，请登录系统核对。"),requestId);
+            sms.send(phone,"MEDICATION_REMINDER",Map.of("scheduledAt",row.get("scheduled_at").toString(),"message","你有待处理的用药提醒，请登录系统核对。"),requestId);
             jdbc.update("UPDATE reminder_deliveries SET status='ACCEPTED',note='短信网关已受理，未确认手机送达',updated_at=CURRENT_TIMESTAMP WHERE id=?",requestId);
         } catch(Exception e) {
             jdbc.update("UPDATE reminder_deliveries SET status='FAILED',note='短信网关请求失败，将按限制重试',updated_at=CURRENT_TIMESTAMP WHERE id=?",requestId);

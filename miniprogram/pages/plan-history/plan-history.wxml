@@ -1,0 +1,84 @@
+<view class="page ph-page">
+  <view class="card">
+    <text class="h2">过往计划</text>
+    <text class="tiny muted ph-intro">已结束、已停止与已删除的计划都会保留历史，便于核对服药记录与来源；删除不会抹掉已发生的事实。</text>
+
+    <view class="search-row">
+      <input
+        class="input"
+        value="{{keyword}}"
+        placeholder="按药品名称搜索"
+        maxlength="60"
+        bindinput="onKeyword"
+        bindconfirm="doSearch"
+      />
+      <view class="search-btn" bindtap="doSearch">搜索</view>
+    </view>
+
+    <view class="status-tabs">
+      <view
+        wx:for="{{tabs}}"
+        wx:key="key"
+        class="status-tab {{status === item.key ? 'status-tab--active' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="switchStatus"
+      >{{item.label}}</view>
+    </view>
+  </view>
+
+  <view class="card detail-card" wx:if="{{detail}}">
+    <view class="between">
+      <text class="h2">{{detail.medicineName}} · 溯源</text>
+      <text class="link" bindtap="closeDetail">收起</text>
+    </view>
+    <view class="kv"><text class="kv-label">状态</text><text class="kv-value">{{detail.statusLabel || '—'}}</text></view>
+    <view class="kv"><text class="kv-label">用法</text><text class="kv-value">{{detail.dosageText || '—'}} · {{detail.frequencyText || '—'}}</text></view>
+    <view class="kv"><text class="kv-label">服药时间</text><text class="kv-value">{{detail.timesText}}</text></view>
+    <view class="kv"><text class="kv-label">起止</text><text class="kv-value">{{detail.startDate || '—'}} 至 {{detail.endDate || '—'}}</text></view>
+    <view class="kv"><text class="kv-label">来源</text><text class="kv-value">{{detail.sourceLabel || '历史录入计划'}}</text></view>
+    <view class="kv"><text class="kv-label">确认时间</text><text class="kv-value">{{detail.confirmedAt || '—'}}</text></view>
+
+    <block wx:if="{{detail.canViewRecords}}">
+      <text class="edit-label">服药记录</text>
+      <view wx:for="{{detail.records}}" wx:key="key" class="rec-row">
+        <view class="grow">
+          <text class="rec-name">{{item.actionText}} · {{item.medicineName}}</text>
+          <text class="rec-sub">原定 {{item.scheduledText}} · 实际 {{item.timeText}}{{item.actorName ? ' · ' + item.actorName : ''}}</text>
+        </view>
+      </view>
+      <view wx:if="{{!detail.records.length}}" class="empty">该计划没有服药记录</view>
+    </block>
+    <view wx:else class="notice">当前账号没有查看该档案服药记录的授权。</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+  <view wx:elif="{{!items.length}}" class="empty">没有符合条件的历史计划</view>
+
+  <view
+    wx:for="{{items}}"
+    wx:key="key"
+    class="card ph-item"
+    data-id="{{item.id}}"
+    bindtap="openDetail"
+  >
+    <view class="between">
+      <text class="h2">{{item.medicineName}}</text>
+      <text class="tag {{item.statusCls}}">{{item.statusLabel}}</text>
+    </view>
+    <text class="ph-line">{{item.dosageText}} · {{item.frequencyText}}</text>
+    <text class="ph-line">服药时间 {{item.timesText}}</text>
+    <text class="ph-line">{{item.startDate || '—'}} 至 {{item.endText}}</text>
+    <text class="ph-line ph-source">{{item.sourceText}}</text>
+    <text class="ph-more">{{detailId === item.id ? '收起溯源' : '查看溯源 ›'}}</text>
+  </view>
+
+  <view class="pager" wx:if="{{total > pageSize}}">
+    <view class="pager-btn {{page <= 1 ? 'pager-btn--off' : ''}}" data-delta="-1" bindtap="changePage">上一页</view>
+    <text class="pager-info">{{page}} / {{totalPages}}</text>
+    <view class="pager-btn {{page >= totalPages ? 'pager-btn--off' : ''}}" data-delta="1" bindtap="changePage">下一页</view>
+  </view>
+
+  <view class="foot-note">
+    <text>历史资料只用于核对，不构成诊断或用药建议；演示数据均为虚构数据。</text>
+  </view>
+</view>

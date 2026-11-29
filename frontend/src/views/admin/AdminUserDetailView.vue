@@ -11,7 +11,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const user = ref(null)
-/** 客户端只保留普通用户与管理员；历史医生角色统一按普通用户展示。 */
+/** 客户端只保留普通用户、家属与管理员；历史遗留角色统一按普通用户展示。 */
 const roleLabel = (account) => (account?.roles || []).includes('ADMIN') ? '管理员' : '普通用户'
 const loading = ref(true)
 const failed = ref(false)

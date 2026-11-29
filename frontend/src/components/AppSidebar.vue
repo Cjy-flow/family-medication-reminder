@@ -26,6 +26,7 @@ const mainMenus = [
   { key: 'plan-assistant', label: '计划录入助手', icon: 'edit', to: '/plan-assistant' },
   { key: 'profiles', label: '用药档案', icon: 'notes-o', to: '/profiles' },
   { key: 'records', label: '服药记录', icon: 'records', to: '/records' },
+  { key: 'statistics', label: '用药统计', icon: 'chart-trending-o', to: '/statistics' },
   { key: 'medicines', label: '药品知识', icon: 'bookmark-o', to: '/medicines' },
   { key: 'family', label: '家庭与照护', icon: 'friends-o', to: '/family' },
   { key: 'prescriptions', label: '家庭计划码', icon: 'orders-o', to: '/plans/invitation' }

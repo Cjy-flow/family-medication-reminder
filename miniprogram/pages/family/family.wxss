@@ -1,0 +1,200 @@
+.intro {
+  padding: 12rpx 8rpx 26rpx;
+}
+
+.intro-title {
+  display: block;
+  font-size: 40rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.intro-sub {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  line-height: 1.8;
+  color: #8a919e;
+}
+
+.name-row {
+  display: flex;
+  align-items: center;
+}
+
+.name {
+  font-size: 31rpx;
+  font-weight: 600;
+  color: #16191f;
+  margin-right: 14rpx;
+}
+
+.relation {
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+  background: #f3f5f9;
+  font-size: 20rpx;
+  color: #6b7280;
+}
+
+.profile {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 23rpx;
+  color: #98a0ad;
+}
+
+.auth-list {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 20rpx;
+}
+
+.auth-chip {
+  margin: 0 12rpx 12rpx 0;
+  padding: 8rpx 16rpx;
+  border-radius: 10rpx;
+  background: #eff5fe;
+  font-size: 21rpx;
+  color: #4a80c8;
+}
+
+.foot {
+  margin-top: 10rpx;
+  padding-top: 18rpx;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.foot-text {
+  font-size: 21rpx;
+  color: #a1a8b4;
+}
+
+.revoke {
+  font-size: 23rpx;
+  color: #b23c33;
+}
+
+.notice {
+  margin-top: 30rpx;
+  padding: 24rpx 26rpx;
+  border-radius: 18rpx;
+  background: #f4f6fa;
+  display: flex;
+  flex-direction: column;
+  font-size: 21rpx;
+  line-height: 1.9;
+  color: #7c8492;
+}
+
+/* 邀请入口 */
+.invite-btn {
+  margin-top: 34rpx;
+  height: 92rpx;
+  line-height: 92rpx;
+  border-radius: 18rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+}
+
+.invite-btn::after {
+  border: none;
+}
+
+.claim-link {
+  margin-top: 22rpx;
+  text-align: center;
+  font-size: 23rpx;
+  color: #4a80c8;
+}
+
+/* 邀请弹层 */
+.mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  z-index: 1000;
+}
+
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  padding: 34rpx 40rpx calc(64rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10rpx;
+}
+
+.sheet-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #16191f;
+}
+
+.sheet-close {
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.field-label {
+  display: block;
+  margin: 24rpx 0 12rpx;
+  font-size: 23rpx;
+  color: #5b6474;
+}
+
+.field {
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0 24rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.field--empty {
+  color: #a1a8b4;
+}
+
+.field-ph {
+  color: #a1a8b4;
+}
+
+.sheet-btn {
+  margin-top: 34rpx;
+  height: 90rpx;
+  line-height: 90rpx;
+  border-radius: 18rpx;
+  background: #2f7bf6;
+  color: #ffffff;
+  font-size: 29rpx;
+  font-weight: 600;
+}
+
+.sheet-btn::after {
+  border: none;
+}
+
+.sheet-tip {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 21rpx;
+  line-height: 1.7;
+  color: #98a0ad;
+}

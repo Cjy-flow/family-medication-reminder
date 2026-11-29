@@ -1,0 +1,85 @@
+<view class="page reminder-page">
+  <!-- 当前档案概览 + 功能宫格：按参考图放在提醒页顶部，不遮挡底部标签栏 -->
+  <view class="board">
+    <view class="board-head">
+      <text class="board-label">当前用药档案</text>
+      <view class="board-name-row">
+        <text class="board-name">{{profileName}}</text>
+        <view class="board-profile-btn" bindtap="goProfiles">切换 ›</view>
+      </view>
+      <view class="board-stats">
+        <text>今日待服药 <text class="board-num">{{pendingToday}}</text> 条</text>
+        <text class="board-stats-gap">今日共 <text class="board-num">{{totalToday}}</text> 条</text>
+      </view>
+    </view>
+
+    <view class="grid">
+      <view
+        wx:for="{{shortcuts}}"
+        wx:key="key"
+        class="grid-item {{item.wide ? 'grid-item--wide' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onShortcut"
+      >
+        <text class="grid-title">{{item.title}}</text>
+        <text class="grid-sub">{{item.sub}}</text>
+      </view>
+    </view>
+  </view>
+
+  <view class="section-head">
+    <text class="section-caption">服药清单</text>
+    <text class="section-hint">按日期查看与确认</text>
+  </view>
+
+  <view class="tabs">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="tab {{active === item.key ? 'tab--active' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="switchTab"
+    >
+      <text>{{item.label}}</text>
+      <view class="tab-line" wx:if="{{active === item.key}}"></view>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <block wx:elif="{{list.length}}">
+    <block wx:for="{{list}}" wx:key="id">
+      <view class="date-head" wx:if="{{item.showDate}}">
+        <text>{{item.date}}</text>
+        <text class="date-week">{{item.weekday}}</text>
+      </view>
+
+      <view class="reminder" data-item="{{item}}" bindtap="goDetail">
+        <view class="reminder-left">
+          <text class="reminder-time">{{item.time}}</text>
+          <view class="reminder-line"></view>
+        </view>
+        <view class="reminder-body">
+          <view class="between">
+            <text class="reminder-name">{{item.medicineName}}</text>
+            <text class="tag {{item.statusCls}}">{{item.statusText}}</text>
+          </view>
+          <text class="reminder-dosage">{{item.dosageText}}</text>
+          <view class="reminder-meta">
+            <text>{{item.profileName || '本人'}}</text>
+            <text class="reminder-dot">·</text>
+            <text>{{item.sourceLabel || '用药计划'}}</text>
+          </view>
+          <button
+            wx:if="{{item.status === 'PENDING' || item.status === 'POSTPONED'}}"
+            class="mini-btn"
+            data-item="{{item}}"
+            catchtap="quickTake"
+          >确认服药</button>
+        </view>
+      </view>
+    </block>
+  </block>
+
+  <view wx:else class="empty">这个分类下还没有记录</view>
+</view>

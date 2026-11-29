@@ -1,0 +1,371 @@
+/* ---------------- 顶部档案区 ---------------- */
+.hero {
+  padding: 30rpx 40rpx 136rpx;
+  background: linear-gradient(135deg, #4a9bf8 0%, #2f7bf6 100%);
+}
+
+.hero-type {
+  display: block;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.hero-name {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 54rpx;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 2rpx;
+  color: #ffffff;
+}
+
+.hero-sub {
+  display: block;
+  margin-top: 14rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* 白卡上移，压住蓝色区域的底边，形成截图里那种"卡片叠在色块上"的层次 */
+.body {
+  position: relative;
+  margin-top: -92rpx;
+  padding: 0 28rpx 60rpx;
+}
+
+/* ---------------- 档案信息卡 ---------------- */
+.detail-card {
+  padding: 4rpx 30rpx 26rpx;
+  border-radius: 20rpx;
+  box-shadow: 0 8rpx 28rpx rgba(20, 28, 45, 0.08);
+}
+
+.kv {
+  display: flex;
+  align-items: flex-start;
+  padding: 22rpx 0;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.kv--first {
+  border-top: none;
+}
+
+.kv-label {
+  flex-shrink: 0;
+  width: 170rpx;
+  font-size: 26rpx;
+  color: #8a919e;
+}
+
+.kv-value {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: #16191f;
+}
+
+/* 病史与过敏史是自由文本，右对齐会折成锯齿；未填写时仍按截图右对齐 */
+.kv-value--wrap {
+  text-align: left;
+  word-break: break-all;
+}
+
+.kv-age {
+  margin-left: 6rpx;
+  font-size: 24rpx;
+  color: #8a919e;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18rpx;
+  margin-top: 26rpx;
+}
+
+.abtn {
+  height: 64rpx;
+  line-height: 62rpx;
+  padding: 0 24rpx;
+  border-radius: 8rpx;
+  border: 1rpx solid transparent;
+  font-size: 25rpx;
+  text-align: center;
+}
+
+.abtn--primary {
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+/* 当前档案：仍显示为蓝色，但明显是"已完成"的浅色，点它不会有任何反应 */
+.abtn--primary.is-disabled {
+  background: #74aaf8;
+}
+
+.abtn--outline {
+  border-color: #9fc3fb;
+  background: #ffffff;
+  color: #2f7bf6;
+}
+
+.abtn--plain {
+  border-color: #d8dde6;
+  background: #ffffff;
+  color: #3a4048;
+}
+
+.abtn--hover {
+  opacity: 0.82;
+}
+
+.hint {
+  display: block;
+  margin-top: 22rpx;
+  font-size: 22rpx;
+  line-height: 1.9;
+  color: #98a0ad;
+}
+
+/* ---------------- 用药入口 ---------------- */
+.section-title {
+  margin: 36rpx 6rpx 16rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16191f;
+  letter-spacing: 0;
+}
+
+.entry-card {
+  padding: 0 28rpx;
+  border-radius: 20rpx;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  padding: 26rpx 0;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.entry--first {
+  border-top: none;
+}
+
+.entry--hover {
+  opacity: 0.7;
+}
+
+.entry-body {
+  flex: 1;
+  min-width: 0;
+  margin-left: 20rpx;
+}
+
+.entry-title {
+  display: block;
+  font-size: 28rpx;
+  color: #16191f;
+}
+
+.entry-sub {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: #98a0ad;
+}
+
+.entry-icon {
+  flex-shrink: 0;
+  width: 38rpx;
+  height: 38rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+/* 三个线性图标用内联 SVG，避免依赖图标字体；颜色与截图的深灰一致 */
+.entry-icon--clock {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6474' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7.5V12l3 2'/%3E%3C/svg%3E");
+}
+
+.entry-icon--records {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6474' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 3.5h7L18 8v12.5H6.5z'/%3E%3Cpath d='M13.5 3.5V8H18'/%3E%3Cpath d='M9.5 12.5h5M9.5 16h5'/%3E%3C/svg%3E");
+}
+
+.entry-icon--plan {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6474' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l4.6-1L19 8.6 15.4 5 5 15.4z'/%3E%3Cpath d='M14 6.4l3.6 3.6'/%3E%3C/svg%3E");
+}
+
+.chev {
+  flex-shrink: 0;
+  width: 14rpx;
+  height: 14rpx;
+  margin-left: 16rpx;
+  border-top: 3rpx solid #c4cad4;
+  border-right: 3rpx solid #c4cad4;
+  transform: rotate(45deg);
+}
+
+/* ---------------- 编辑弹层 ---------------- */
+.mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(16, 24, 40, 0.45);
+  z-index: 1000;
+}
+
+/* 三段式：标题固定、字段区滚动、按钮固定。小屏上按钮不会被顶出屏幕 */
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+  padding: 26rpx 36rpx calc(24rpx + env(safe-area-inset-bottom));
+  border-radius: 28rpx 28rpx 0 0;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.sheet-head {
+  flex-shrink: 0;
+  padding: 4rpx 0 8rpx;
+}
+
+.sheet-title {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.sheet-scroll {
+  flex: 1;
+  min-height: 0;
+  max-height: 62vh;
+}
+
+.frow {
+  display: flex;
+  align-items: center;
+  min-height: 104rpx;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.frow--area {
+  align-items: flex-start;
+  padding: 24rpx 0 18rpx;
+}
+
+.flabel {
+  flex-shrink: 0;
+  /* 与参考图一致：标签列较宽，病史/过敏史的占位文案自然折成两行 */
+  width: 240rpx;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.finput {
+  flex: 1;
+  min-width: 0;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.fph {
+  color: #b6bcc6;
+}
+
+.fvalue {
+  flex: 1;
+  min-width: 0;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.fvalue--empty {
+  color: #b6bcc6;
+}
+
+.fchev {
+  flex-shrink: 0;
+  width: 16rpx;
+  height: 16rpx;
+  margin-right: 6rpx;
+  border-top: 3rpx solid #c4cad4;
+  border-right: 3rpx solid #c4cad4;
+  transform: rotate(45deg);
+}
+
+.area-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.farea {
+  width: 100%;
+  min-height: 96rpx;
+  font-size: 27rpx;
+  line-height: 1.7;
+  color: #16191f;
+  box-sizing: border-box;
+}
+
+.counter {
+  display: block;
+  margin-top: 4rpx;
+  text-align: right;
+  font-size: 21rpx;
+  color: #b6bcc6;
+}
+
+.sheet-note {
+  display: block;
+  margin-top: 18rpx;
+  font-size: 22rpx;
+  line-height: 1.85;
+  color: #98a0ad;
+}
+
+.sheet-actions {
+  flex-shrink: 0;
+  display: flex;
+  gap: 20rpx;
+  padding-top: 20rpx;
+}
+
+.sbtn {
+  flex: 1;
+  height: 88rpx;
+  line-height: 86rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid transparent;
+  text-align: center;
+  font-size: 29rpx;
+}
+
+.sbtn--plain {
+  border-color: #d8dde6;
+  background: #ffffff;
+  color: #3a4048;
+}
+
+.sbtn--primary {
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+.sbtn.is-busy {
+  opacity: 0.7;
+}

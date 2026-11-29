@@ -4,23 +4,30 @@
 
 ## 客户端与角色
 
-- 客户端为响应式 **Web 应用**（Vue 3 + Vite + Vant）：手机浏览器为 H5 单列布局，桌面浏览器为左侧导航布局。**不使用微信小程序**，不依赖微信开发者工具；开题报告中“微信小程序 + Vue 管理后台”的表述在实现中统一为“同一套 Web 前端 + 独立管理后台布局”。
-- 角色仅有**普通用户**、**家属（照护授权）**和**管理员**。家属不是独立账号类型，而是普通用户通过家庭邀请取得照护授权后的身份；授权可细化到查看档案、查看提醒、添加 OTC 提醒、编辑档案、确认服药等，并可撤销。
-- 系统**不设医生、审核医生账号**。线下医嘱由用户本人在“计划录入助手”中核对后录入；系统不诊断、不开方、不调整剂量，也不判断补服。
+- **毕设客户端为微信小程序**：小程序（`miniprogram/`，原生 WXML / WXSS / JS）是普通用户与家属的唯一客户端，注册、建档、提醒、服药记录、家庭计划码、智能问答、家庭照护授权与改密均在此完成。
+- **Web 端仅保留管理员后台**：`/admin/**`（概览、安全告警、用户管理、审计日志）只对 `ADMIN` 开放；后端 `/api/v1/admin/**` 校验 `ROLE_ADMIN`。`frontend/` 中现有的用户业务页面保留作开发参考与功能对照，**不列入毕设交付范围**。
+- 角色仅有**普通用户**、**家属（照护授权）**和**管理员**。家属不是独立账号类型，而是普通账号通过邀请码取得照护授权后的身份；授权可细化到查看档案、查看提醒、确认服药等，并可随时撤销。
+- 系统**不设医生、审核医生账号**，也不存在医生工作台或医嘱审核入口；`DOCTOR` 角色已由数据库迁移 `V27__retire_doctor_role.sql` 撤销，医生相关接口全部下线（访问返回 404）。
 
 ## 家庭与照护
 
-- 家庭邀请：发起人选择档案、填写邀请对象称呼，生成邀请码；对方认领并接受后建立家庭关系。
-- 照护授权：按能力逐项勾选，撤销后立即失去对应权限；后端每次请求重新校验。
-- 家属代录：家属可在“计划录入助手”中为家人代录**非处方药**，生成 16 位家庭计划码（有效期 72 小时）；接收人确认后才创建对方档案的计划与提醒，代录人不获得对方档案、记录或聊天权限。
+- 家庭邀请：档案本人在小程序「家庭与照护」中选择档案、填写称呼与关系，生成 `FAM-XXXXXXXX` 邀请码；对方在小程序输入邀请码认领并接受后建立照护关系。
+- 照护授权：按能力逐项下发，撤销后立即失去对应权限；后端每次请求重新校验。
+- 家属代录：家属可在小程序「接收用药计划」中输入家庭计划码，确认后把非处方药计划写入被授权档案；代录人不获得其他档案、记录或问答内容的访问权。
 
-## 多方式录入与人工核对
+## 用药计划录入
 
-- “智能问答”（/ai）只查询已授权业务资料与来源；“计划录入助手”（/plan-assistant）负责语音、图片、拍照扫描、长文本及表单录入。
-- 资料 → 草稿 → 人工核对 → 保存计划。药名、剂量说明、服药时间、开始日期、天数、间隔均须核对；缺失字段保持空白，不能自动推断。
-- 支持手机拍照与选择图片，格式为 JPG、PNG、WEBP，单张不超过 6MB。上传前明确提示资料将发送至外部模型。
-- 后端沿用 OpenAI 兼容的 Chat Completions 接口；图片模型独立配置，默认留空。未配置时返回明确错误，不能显示虚假识别成功。
-- 处方药与特殊管理药品不在客户端开放创建入口，仅提供说明书查阅。
+- 本人在小程序「新建用药提醒」中从药品目录选择药品，填写用量、服药时间、开始日期、持续天数与间隔，系统据此生成计划与提醒任务；处方药与特殊管理药品不开放创建入口，仅保留说明书查阅。
+- 家属可通过家庭计划码把非处方药计划转交给被授权人，接收人确认后才落库。
+- 计划与提醒的每一次变更都写入审计日志，记录操作人、对象与结果。
+
+## 智能问答
+
+- 小程序「AI 助手」只查询已授权的业务资料与说明书条目，回答附来源引用。
+- 超出资料范围的问题明确拒答，不诊断、不开方、不调整剂量、不判断补服。
+- **可核对来源的本地药品知识库**：`medicine_interactions`（相互作用对象、风险等级、摘要、建议、来源标题与版本）与 `medicine_allergens`（药品→常见过敏原说法），由 `InteractionService` 对当前档案在服药品两两比对，并把过敏史自由文本与过敏原映射匹配；结果既用于药品详情、计划录入前的风险提示，也通过 `AiAuthorizedContextRepository` 注入问答上下文。**未检索到相互作用不等于可以同服**，资料不足时提示词强制说明并建议与医生/药师核对（`AiSafetyRules`）。
+- **外部模型**：沿用 OpenAI 兼容的 Chat Completions 接口；`AI_VISION_MODEL=deepseek-flash` 支持图片理解，**语音不是对话模型的输入**，走独立 `POST /api/v1/ai/transcriptions`（ASR）先转文字、由用户核对后再发。密钥通过环境变量或本机 DPAPI 密文注入，不写入仓库。
+- **保存历史**：`ai_conversations` / `ai_messages` 支持列表、详情、重命名、置顶、批量删除；历史入口在小程序 AI 页。
 
 配置方式：复制根目录 `launcher.env.example` 为 `.env.launcher`，填写后重启系统。不要提交密钥文件。
 
@@ -45,7 +52,9 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 
 纯 Web 页面无法直接写入手机系统闹钟，也不保证关闭浏览器后的系统推送或语音。当前 Service Worker 用于显示通知，不包含 Web Push 服务器订阅链路。
 
-短信配置：`SMS_GATEWAY_URL`、可选 `SMS_GATEWAY_TOKEN`、`REMINDER_DELIVERY_ENABLED`。网关须支持 HTTPS（本机测试允许 localhost HTTP），以 POST 接收 JSON，并按请求号去重。未配置网关时禁止验证码发送和短信启用。
+**Quartz 调度与三类预警**：用 `RAMJobStore` 内存 JobStore（不建 `QRTZ_*` 系统表），`QuartzConfig` 注册三个 Job + Trigger——到点投递每 30 秒、漏服扫描每 5 分钟、有效期扫描每 6 小时；`AutowiringSpringBeanJobFactory` 让 Job 能注入 Spring Bean。`ReminderAlertService` 扫描 24 小时内超过宽限期仍未确认的 PENDING 任务，向本人、主要联系人与**授权家属**写 `SYSTEM` 站内消息，并用 `reminder_alerts(user_id, alert_type, dedupe_key)` 唯一键去重保证「同一件事只提醒一次」；`expiry_date` 在 30 天内且仍有存量的计划生成有效期预警。短信仍属「研究接入」范围：需真实网关与已验证手机号，发送前用 `CryptoService` 解密手机号。
+
+短信配置：`SMS_GATEWAY_URL`、可选 `SMS_GATEWAY_TOKEN`、`REMINDER_DELIVERY_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`QUARTZ_ENABLED`。网关须支持 HTTPS（本机测试允许 localhost HTTP），以 POST 接收 JSON，并按请求号去重。未配置网关时禁止验证码发送和短信启用。
 
 ## 溯源与隔离
 
@@ -53,8 +62,67 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 
 草稿归属提交者；原图通过鉴权接口读取并禁用缓存；计划来源与图片按档案访问权限开放。聊天、档案授权和账号会话相互隔离。注销账号时清理私人草稿与渠道数据；存在需保留的跨账号来源关联时按既有保留规则处理。
 
+## 开题要求逐项查缺补漏（2026-11-27 收尾）
+
+按开题报告「研究内容」五类要求逐条核对。状态说明：**已落地**＝代码、迁移与自动化验证齐备；**部分落地／需真机验收**＝功能已实现，但依赖外部配置或真实设备才能完成验收；**边界**＝明确不做或受技术形态限制。
+
+### 1. 用药档案
+
+| 要求 | 落地位置 | 状态 |
+| --- | --- | --- |
+| 家庭成员档案 | `medication_profiles`、`MedicationProfileService`；Web `/profiles`、小程序建档与切换 | 已落地 |
+| 药品资料 | `medicines` + 说明书条目；`MedicineService.list()` 加 `@Cacheable("medicineCatalog")` | 已落地 |
+| **病史、过敏史** | `V28` 增 `medical_history` / `allergy_history`；`ProfileDtos`、`MedicationProfileRepository`、Web 档案详情编辑与展示 | 已落地 |
+| **手动 / 扫码录入** | 表单录入一直可用；`V28` 增 `medicines.barcode` 唯一键，`GET /medicines/barcode/{code}`，小程序 `wx.scanCode` → 自动匹配药品，未收录提示手动选 | 已落地（扫码需真机相机） |
+| **距有效期不足 30 天预警** | `medication_plans.expiry_date`；`ExpiryAlertJob`（6h）+ `ReminderAlertService.scanExpiring()`；`GET /statistics/expiring` 与 Web/小程序「用药统计」页 | 已落地 |
+
+### 2. 用药提醒
+
+| 要求 | 落地位置 | 状态 |
+| --- | --- | --- |
+| 药品、剂量、时间 | 计划表 `dosage_text` + `V28` 新增 `dose_amount` / `dose_unit`；排期生成 `reminder_tasks` | 已落地 |
+| **Quartz 调度站内提醒并记录状态** | `spring-boot-starter-quartz` + `QuartzConfig` 三个 Job/Trigger；`ReminderDeliveryJob` 每 30 秒调用 `deliverDue()`；状态落 `reminder_tasks.status` 与不可变 `medication_records` | 已落地 |
+| **短信和推送接入研究** | `SmsGateway`、`ReminderChannelService`、ICS 日历（VALARM）、Service Worker 系统通知；短信网关以环境变量配置，未配置时禁用 | 部分落地／需真实网关验收 |
+| **漏服补提醒及授权家属预警** | `MissedDoseAlertJob`（5min）+ `ReminderAlertService.scanMissedDoses()`；按 `family_relations` / `care_authorizations` 找主要联系人与授权家属，`reminder_alerts` 去重 | 已落地 |
+
+### 3. 智能问答
+
+| 要求 | 落地位置 | 状态 |
+| --- | --- | --- |
+| 可核对来源的本地药品知识库 | `medicine_interactions` / `medicine_allergens`，每条带 `source_title` + `source_version`；药品详情与问答附来源 | 已落地（教学摘录，不替代说明书） |
+| 外部开源模型 API | `ExternalApiAiProvider`（OpenAI 兼容）、`AI_PROVIDER=external`；`AI_VISION_MODEL=deepseek-flash` 图片；`/ai/transcriptions` 独立 ASR | 已落地（需自备 Key） |
+| 保存历史 | `ai_conversations` / `ai_messages`；列表、详情、重命名、置顶、批量删除 | 已落地 |
+| **提示药物相互作用风险及资料不足** | `InteractionService.check()` / `digestForProfile()` + `AiSafetyRules`：「资料不足不等于安全」、必须与医生/药师核对；计划录入与药品详情显示风险卡 | 已落地 |
+
+### 4. 统计与管理
+
+| 要求 | 落地位置 | 状态 |
+| --- | --- | --- |
+| 按时服药率、漏服次数 | `StatisticsService.statistics()`；口径＝已服 ÷（已服 + 漏服），跳过/待确认不进分母，延后谱系按一个剂次归并 | 已落地 |
+| 药品消耗、剩余数量、耗尽时间 | `V28` 库存字段；确认 TAKEN/PARTIAL 后 `consumePlanDose()`；按「剂量 × 每日次数 ÷ 间隔天数」估算日均消耗与可用天数；**未登记库存不显示为 0** | 已落地 |
+| **报告导出** | `GET /statistics/export`，UTF-8 BOM CSV + `Content-Disposition: filename*=UTF-8''...`，附口径与免责声明；Web 端按钮下载 | 已落地（小程序端提示到 Web 下载） |
+| 普通用户 / 家属 / 管理员权限 | `SecurityConfig` 路径级 `ROLE_ADMIN` + 服务层 `requirePermission(..., "VIEW_REMINDERS")`、`family_relations` + 细粒度 `care_authorizations`；统计接口按档案重新鉴权 | 已落地 |
+
+### 5. 安全与测试
+
+| 要求 | 落地位置 | 状态 |
+| --- | --- | --- |
+| Spring Security | 无状态 JWT、`@EnableMethodSecurity`、统一错误响应与 `accessDeniedHandler` | 已落地 |
+| **敏感字段 AES-256 加密** | `CryptoService`（AES-256-GCM、`v1:` 前缀、随机 IV、历史明文兼容、软失败解密）；手机号写入前加密、读取/发送前解密 | 已落地（生产须设 `APP_CRYPTO_KEY`） |
+| 操作日志 | `audit_logs` 记录操作人、动作、对象、结果；问答每次请求写审计 | 已落地 |
+| **Redis 缓存** | `spring-boot-starter-data-redis` + `@EnableCaching`；默认 `CACHE_TYPE=simple`，部署设 `CACHE_TYPE=redis` 才切换，避免本机未启动 Redis 导致查询失败 | 已落地（切换需部署验证） |
+| 功能 / 权限 / 提醒 / 问答 / 异常测试 | 后端 `mvn -q -o test` **93 项全通过**（含 `CryptoServiceTest` 6 项、`StatisticsServiceTest` 6 项、`ProfileUpdateTests` 空值语义、`ReminderCalendarStatusTests` 延后链）；前端 `node --test tests/*.test.mjs` **38 项通过** + `vite build` 通过；小程序 `node --check` + `check-miniprogram.js` 静态校验通过 | 已落地（真机与端到端仍需人工验收） |
+
+**本轮修复的口径回归**：日历与统计原先按「最需要注意」优先级折叠延后谱系（PENDING > POSTPONED > MISSED > COMPLETED），会把一剂「延后后已服用」的药算成延后甚至漏服。现改为**终态优先**（COMPLETED > SKIPPED > MISSED > PENDING > POSTPONED），日历格子的「待办优先」配色仍保留原 `highest()` 语义，两者用途不同。
+
+**仍需人工验收的边界**：真机录音/扫码、真实短信网关与手机系统推送、Redis 切换后的缓存行为、外部模型回答质量、小程序后台隐私协议与合法域名。演示数据均为虚构教学数据，不能代替真实接口验收。
+
 ## 数据库与验证
 
-Flyway V22 统一账号角色并增加识别、邀请码和来源表；V23 增加提醒渠道与投递记录；V24 增加计划改版关联及机构类型约束；V25 增加问答图片；V26 增加家庭计划码。启动时自动迁移，不要手动重复导入旧结构覆盖当前数据库。
+Flyway V22 统一账号角色并增加识别、邀请码和来源表；V23 增加提醒渠道与投递记录；V24 增加计划改版关联及机构类型约束；V25 增加问答图片；V26 增加家庭计划码；**V27 撤销 `DOCTOR` / `REVIEW_DOCTOR` 角色并下线医生接口（访问返回 404）**；**V28 增加病史/过敏史、药品条码、计划剂量/库存/有效期、`medicine_interactions`、`medicine_allergens`、`reminder_alerts`，并把手机号列扩宽到 `VARCHAR(255)` 以容纳 AES 密文**。启动时自动迁移，不要手动重复导入旧结构覆盖当前数据库。
 
-后端自动化覆盖跨账号读取限制、邀请码目标及幂等、处方药限制、图片接口构造、未配置图片模型、短信验证码尝试限制、日历授权和提醒去重。前端生产构建及会话/数据隔离检查另行执行。外部模型识别质量、真实短信与不同手机的系统提醒仍需配置真实环境后验收。
+后端自动化覆盖跨账号读取限制、邀请码目标及幂等、处方药限制、图片接口构造、未配置图片模型、短信验证码尝试限制、日历授权与提醒去重、医生角色下线回归、AES 加解密、统计口径、CSV 导出、有效期窗口与延后谱系归并；H2 测试 schema（`isolation-schema.sql`）与生产 Flyway 迁移保持同步。前端生产构建与会话/数据隔离检查另行执行。外部模型识别质量、真实短信与不同手机的系统提醒仍需配置真实环境后验收。
+
+## 2026-11-29 复核
+
+按题目审核表与开题报告重新逐条核对，技术栈与五条业务主线一致；管理员后台职责、小程序报告导出、药品规格/批号/适用人群字段、漏服「连续两次」口径仍有缺口。完整清单、证据与整改优先级见 [开题对照检查报告](开题对照检查报告-2026-11-29.md)。

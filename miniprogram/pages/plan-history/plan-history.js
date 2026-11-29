@@ -1,0 +1,146 @@
+const api = require('../../utils/api')
+const fmt = require('../../utils/format')
+
+const STATUS_TABS = [
+  { key: 'ALL', label: '全部' },
+  { key: 'ENDED', label: '已结束' },
+  { key: 'STOPPED', label: '已停止' },
+  { key: 'DELETED', label: '已删除' }
+]
+
+function statusCls(state) {
+  if (state === 'STOPPED') return 'tag--orange'
+  if (state === 'ACTIVE') return 'tag--green'
+  return 'tag--gray'
+}
+
+function decorate(items) {
+  return (items || []).map((item) => Object.assign({}, item, {
+    key: item.id,
+    statusCls: statusCls(item.historyStatus),
+    timesText: (item.times || []).join(' / ') || '未记录时间点',
+    endText: item.deletedAt ? (fmt.dateTimeText(item.deletedAt) || item.deletedAt)
+      : (item.endDate || '—'),
+    sourceText: item.sourceLabel || '历史录入计划'
+  }))
+}
+
+Page({
+  data: {
+    tabs: STATUS_TABS,
+    status: 'ALL',
+    keyword: '',
+    page: 1,
+    total: 0,
+    pageSize: 20,
+    totalPages: 1,
+    items: [],
+    profileId: '',
+    detailId: '',
+    detail: null,
+    loading: true
+  },
+
+  onShow() {
+    this.load()
+  },
+
+  onPullDownRefresh() {
+    this.load().then(() => wx.stopPullDownRefresh())
+  },
+
+  ensureProfile() {
+    if (this.data.profileId) return Promise.resolve(this.data.profileId)
+    return Promise.all([api.getMe(), api.listProfiles()])
+      .then(([me, profiles]) => {
+        const list = profiles || []
+        const id = me.currentProfileId || (list[0] && list[0].id) || ''
+        this.setData({ profileId: id })
+        return id
+      })
+  },
+
+  load() {
+    return this.ensureProfile()
+      .then((profileId) => {
+        if (!profileId) {
+          this.setData({ items: [], total: 0, loading: false })
+          return
+        }
+        return api.listPlanHistory({
+          profileId,
+          status: this.data.status,
+          keyword: this.data.keyword,
+          page: this.data.page
+        }).then((data) => {
+          const pageSize = data.pageSize || 20
+          const total = data.total || 0
+          this.setData({
+            items: decorate(data.items),
+            total,
+            pageSize,
+            totalPages: Math.max(1, Math.ceil(total / pageSize)),
+            loading: false
+          })
+        })
+      })
+      .catch(() => this.setData({ loading: false }))
+  },
+
+  onKeyword(e) {
+    this.setData({ keyword: e.detail.value })
+  },
+
+  doSearch() {
+    this.setData({ page: 1, detailId: '', detail: null, loading: true })
+    this.load()
+  },
+
+  switchStatus(e) {
+    const status = e.currentTarget.dataset.key
+    if (status === this.data.status) return
+    this.setData({ status, page: 1, detailId: '', detail: null, loading: true })
+    this.load()
+  },
+
+  changePage(e) {
+    const delta = Number(e.currentTarget.dataset.delta)
+    const page = this.data.page + delta
+    if (page < 1 || page > this.data.totalPages) return
+    this.setData({ page, detailId: '', detail: null, loading: true })
+    this.load()
+  },
+
+  openDetail(e) {
+    const id = e.currentTarget.dataset.id
+    if (this.data.detailId === id) {
+      this.setData({ detailId: '', detail: null })
+      return
+    }
+    wx.showLoading({ title: '加载中' })
+    api.getPlanHistory(id)
+      .then((data) => {
+        wx.hideLoading()
+        const source = data || {}
+        const records = (source.records && source.records.items) || []
+        this.setData({
+          detailId: id,
+          detail: Object.assign({}, source, {
+            canViewRecords: !!source.canViewRecords,
+            timesText: (source.times || []).join(' / ') || '未记录时间点',
+            records: records.map((row) => Object.assign({}, row, {
+              key: row.id,
+              actionText: fmt.recordActionText(row.action),
+              timeText: fmt.dateTimeText(row.actualAt) || '—',
+              scheduledText: fmt.dateTimeText(row.scheduledAt) || '—'
+            }))
+          })
+        })
+      })
+      .catch(() => wx.hideLoading())
+  },
+
+  closeDetail() {
+    this.setData({ detailId: '', detail: null })
+  }
+})

@@ -212,7 +212,7 @@ CREATE TABLE IF NOT EXISTS plan_origins (
 
 CREATE TABLE IF NOT EXISTS user_reminder_channels (
  user_id CHAR(36) PRIMARY KEY,
- phone VARCHAR(24) NULL,
+ phone VARCHAR(255) NULL,
  phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
  sms_enabled BOOLEAN NOT NULL DEFAULT FALSE,
  verification_hash CHAR(64) NULL,
@@ -249,3 +249,49 @@ ALTER TABLE doctor_plan_invitations ADD COLUMN IF NOT EXISTS code_type VARCHAR(2
 ALTER TABLE doctor_plan_invitations ADD COLUMN IF NOT EXISTS recipient_user_id VARCHAR(36);
 ALTER TABLE doctor_plan_invitations ALTER COLUMN institution_id DROP NOT NULL;
 ALTER TABLE doctor_plan_invitations ALTER COLUMN institution_name DROP NOT NULL;
+
+-- ---------- V28：开题缺口补齐（与 database/migrations/V28 保持一致） ----------
+-- 病史/过敏史：档案列表与问答授权的 SELECT 会读，缺列会让所有档案接口 500
+ALTER TABLE medication_profiles ADD COLUMN IF NOT EXISTS medical_history VARCHAR(4000);
+ALTER TABLE medication_profiles ADD COLUMN IF NOT EXISTS allergy_history VARCHAR(4000);
+-- 条码：药品目录 SELECT 会读
+ALTER TABLE medicines ADD COLUMN IF NOT EXISTS barcode VARCHAR(64);
+-- 剂量数值与库存：insertPlan / planInventories 会读写
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS dose_amount DECIMAL(10,2);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS dose_unit VARCHAR(16);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS total_quantity DECIMAL(10,2);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS remaining_quantity DECIMAL(10,2);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS quantity_unit VARCHAR(16);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS expiry_date DATE;
+-- 手机号列已在上面的建表语句里改为 VARCHAR(255)：AES-256-GCM 的 Base64 远长于 24 字符。
+-- H2 的 "ALTER COLUMN ... VARCHAR(n)" 语法与 MySQL 不同，直接建宽列更稳妥。
+
+CREATE TABLE IF NOT EXISTS medicine_interactions (
+ id VARCHAR(36) PRIMARY KEY,
+ medicine_id VARCHAR(36),
+ interacting_generic VARCHAR(160),
+ risk_level VARCHAR(16),
+ summary VARCHAR(500),
+ advice VARCHAR(500),
+ source_title VARCHAR(200),
+ source_version VARCHAR(64),
+ status VARCHAR(16) DEFAULT 'ACTIVE',
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS medicine_allergens (
+ id VARCHAR(36) PRIMARY KEY,
+ medicine_id VARCHAR(36),
+ allergen_term VARCHAR(64),
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS reminder_alerts (
+ id VARCHAR(36) PRIMARY KEY,
+ user_id VARCHAR(36),
+ alert_type VARCHAR(32),
+ dedupe_key VARCHAR(160),
+ title VARCHAR(120),
+ body VARCHAR(400),
+ channel VARCHAR(24),
+ created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ CONSTRAINT uk_alert_dedupe UNIQUE (user_id, alert_type, dedupe_key)
+);

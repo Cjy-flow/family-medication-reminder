@@ -195,12 +195,30 @@ public class ReminderRepository {
     public void insertPlan(String id, String profileId, String medicineId, String sourceType, String createdBy,
                            String dosageText, String frequencyText, String scheduleRule,
                            LocalDate startDate, LocalDate endDate) {
+        insertPlan(id, profileId, medicineId, sourceType, createdBy, dosageText, null, null,
+            frequencyText, null, null, null, scheduleRule, startDate, endDate, null);
+    }
+
+    /**
+     * 带剂量与库存信息的计划。
+     *
+     * 库存直接记在计划上：一个正在服用的计划对应一盒/一瓶药，
+     * 再单独建库存台账会引入"计划和库存谁先建"的先后依赖，演示系统不需要这层复杂度。
+     */
+    public void insertPlan(String id, String profileId, String medicineId, String sourceType, String createdBy,
+                           String dosageText, java.math.BigDecimal doseAmount, String doseUnit,
+                           String frequencyText, java.math.BigDecimal totalQuantity,
+                           java.math.BigDecimal remainingQuantity, String quantityUnit,
+                           String scheduleRule, LocalDate startDate, LocalDate endDate, LocalDate expiryDate) {
         jdbc.update("""
             INSERT INTO medication_plans (id, profile_id, medicine_id, source_type, created_by,
-                   dosage_text, frequency_text, schedule_rule, start_date, end_date, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
-            """, id, profileId, medicineId, sourceType, createdBy, dosageText, frequencyText, scheduleRule,
-            Date.valueOf(startDate), Date.valueOf(endDate));
+                   dosage_text, dose_amount, dose_unit, frequency_text, total_quantity, remaining_quantity,
+                   quantity_unit, schedule_rule, start_date, end_date, expiry_date, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
+            """, id, profileId, medicineId, sourceType, createdBy, dosageText, doseAmount, doseUnit,
+            frequencyText, totalQuantity, remainingQuantity, quantityUnit, scheduleRule,
+            Date.valueOf(startDate), endDate == null ? null : Date.valueOf(endDate),
+            expiryDate == null ? null : Date.valueOf(expiryDate));
     }
 
     /**
@@ -384,6 +402,56 @@ public class ReminderRepository {
 
     /** 计划 + 该计划最早服药日，用于给计划配色时定一个跨月稳定的顺序 */
     public record PlanFirstDate(String planId, String firstDate) { }
+
+    /**
+     * 计划的剂量与库存快照。
+     *
+     * remainingQuantity 取 COALESCE：历史计划没有 remaining_quantity（这一列是后加的），
+     * 但只要有 total_quantity，就按"还没扣减过"处理，显示总数而不是空。
+     */
+    public record PlanInventory(String planId, String medicineId, String medicineName, String dosageText,
+                                java.math.BigDecimal doseAmount, String doseUnit,
+                                java.math.BigDecimal totalQuantity, java.math.BigDecimal remainingQuantity,
+                                String quantityUnit, String expiryDate,
+                                int timesPerDay, int intervalDays) { }
+
+    public List<PlanInventory> planInventories(String profileId) {
+        return jdbc.query("""
+            SELECT p.id, p.medicine_id, m.display_name, p.dosage_text, p.dose_amount, p.dose_unit,
+                   p.total_quantity, COALESCE(p.remaining_quantity, p.total_quantity) AS remaining_quantity,
+                   p.quantity_unit, p.expiry_date,
+                   COALESCE(JSON_LENGTH(p.schedule_rule, '$.times'), 1) AS times_count,
+                   COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.schedule_rule, '$.intervalDays')) AS UNSIGNED), 1) AS interval_days
+              FROM medication_plans p
+              JOIN medicines m ON m.id = p.medicine_id
+             WHERE p.profile_id = ? AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
+             ORDER BY p.created_at
+            """, (rs, index) -> {
+            java.sql.Date expiry = rs.getDate("expiry_date");
+            return new PlanInventory(
+                rs.getString("id"), rs.getString("medicine_id"), rs.getString("display_name"),
+                rs.getString("dosage_text"),
+                rs.getBigDecimal("dose_amount"), rs.getString("dose_unit"),
+                rs.getBigDecimal("total_quantity"), rs.getBigDecimal("remaining_quantity"),
+                rs.getString("quantity_unit"),
+                expiry == null ? null : expiry.toLocalDate().toString(),
+                Math.max(1, rs.getInt("times_count")), Math.max(1, rs.getInt("interval_days")));
+        }, profileId);
+    }
+
+    /**
+     * 确认服药后扣减库存。
+     *
+     * 只改 remaining_quantity，不动 total_quantity：总数是"这盒本来有多少"，
+     * 用户之后想核对"吃了多少"时还要用；扣到 0 就停在 0，不出现负数。
+     */
+    public void consumePlanDose(String planId) {
+        jdbc.update("""
+            UPDATE medication_plans
+               SET remaining_quantity = GREATEST(0, remaining_quantity - COALESCE(dose_amount, 1))
+             WHERE id = ? AND remaining_quantity IS NOT NULL
+            """, planId);
+    }
 
     public List<PlanFirstDate> findPlanFirstDates(String profileId) {
         return jdbc.query("""

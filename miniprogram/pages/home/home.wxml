@@ -1,0 +1,99 @@
+<view class="home">
+  <view class="home-head">
+    <view class="head-row">
+      <view class="grow">
+        <text class="head-greet">{{greeting}}</text>
+        <text class="head-name">{{user.displayName}}</text>
+      </view>
+      <view class="head-avatar">{{initial}}</view>
+    </view>
+
+    <view class="head-profile" bindtap="goProfiles">
+      <text class="head-profile-dot"></text>
+      <text class="head-profile-name">当前档案 · {{profileName}}</text>
+      <text class="head-profile-switch">切换</text>
+    </view>
+  </view>
+
+  <view class="home-body">
+    <view class="card create-hint" wx:if="{{!hasProfile}}">
+      <text class="create-hint-title">还没有用药档案</text>
+      <text class="create-hint-sub">新建档案后即可接收提醒、记录服药</text>
+      <view class="create-hint-btn" bindtap="goProfiles">去新建</view>
+    </view>
+
+    <view class="hero">
+      <view class="between">
+        <text class="hero-label">今日待服药</text>
+        <text class="hero-date">{{today}} {{weekday}}</text>
+      </view>
+      <view class="hero-count">
+        <text class="hero-num">{{pendingCount}}</text>
+        <text class="hero-unit">次待确认</text>
+      </view>
+      <view class="hero-next" wx:if="{{next}}">
+        <text class="hero-next-time">{{next.time}}</text>
+        <text class="hero-next-name">{{next.medicineName}} · {{next.dosageText}}</text>
+      </view>
+      <view class="hero-next" wx:else>
+        <text class="hero-next-name">今天没有待服药提醒，注意按计划复查。</text>
+      </view>
+      <view class="hero-action" bindtap="goReminders">去确认服药</view>
+    </view>
+
+    <view class="quick">
+      <view class="quick-item" bindtap="goPlanCode">
+        <view class="quick-icon quick-icon--mint">码</view>
+        <text class="quick-text">接收计划</text>
+      </view>
+      <view class="quick-item" bindtap="goRecords">
+        <view class="quick-icon quick-icon--sand">记</view>
+        <text class="quick-text">服药记录</text>
+      </view>
+      <view class="quick-item" bindtap="goCreate">
+        <view class="quick-icon quick-icon--blue">加</view>
+        <text class="quick-text">新建提醒</text>
+      </view>
+      <view class="quick-item" bindtap="goFamily">
+        <view class="quick-icon quick-icon--rose">家</view>
+        <text class="quick-text">家庭照护</text>
+      </view>
+      <view class="quick-item" bindtap="goStatistics">
+        <view class="quick-icon quick-icon--violet">统</view>
+        <text class="quick-text">用药统计</text>
+      </view>
+    </view>
+
+    <view class="between section-head">
+      <text class="section-title" style="margin: 0">今日提醒</text>
+      <text class="section-more" bindtap="goReminders">全部</text>
+    </view>
+
+    <view class="card list-card" wx:if="{{todayList.length}}">
+      <view
+        wx:for="{{todayList}}"
+        wx:key="id"
+        class="item"
+        data-item="{{item}}"
+        bindtap="goDetail"
+      >
+        <view class="item-time">
+          <text class="item-time-text">{{item.time}}</text>
+          <text class="item-time-dot"></text>
+        </view>
+        <view class="item-main">
+          <text class="item-name">{{item.medicineName}}</text>
+          <text class="item-dosage">{{item.dosageText}}</text>
+        </view>
+        <text class="tag {{item.statusCls}}">{{item.statusText}}</text>
+      </view>
+    </view>
+
+    <view class="card empty" wx:else>今天还没有待服药提醒</view>
+
+    <view class="foot-note">
+      <text>本系统只传达用药计划与提醒，不提供诊断、处方或剂量建议。</text>
+      <text>模型仅生成带来源的解释，没有修改提醒的权限。</text>
+    </view>
+  </view>
+</view>
