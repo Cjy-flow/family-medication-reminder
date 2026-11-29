@@ -268,10 +268,10 @@
           <view class="field-block">
             <text class="field-label">间隔</text>
             <view class="input-with-unit">
-              <input class="field-input" type="number" placeholder-class="ph" value="{{item.intervalDays}}" data-index="{{ci}}" data-field="intervalDays" bindinput="onField" placeholder="按医嘱填写" maxlength="2" />
-              <text class="input-unit">天一次</text>
+              <input class="field-input" type="number" placeholder-class="ph" value="{{item.intervalDays}}" data-index="{{ci}}" data-field="intervalDays" bindinput="onField" placeholder="不间隔可不填" maxlength="2" />
+              <text class="input-unit">天</text>
             </view>
-            <text class="field-hint">填 1 至 30 天；1 表示每天，2 表示隔天。</text>
+            <text class="field-hint">多数药每天服，留空即可；需要隔天或更久时再填，1 为每天、2 为隔天。</text>
           </view>
 
           <view class="stock-toggle" data-index="{{ci}}" bindtap="toggleStock">

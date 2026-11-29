@@ -218,9 +218,11 @@ Page({
       wx.showToast({ title: '持续天数请填 1 至 365 的整数', icon: 'none' })
       return
     }
-    const intervalDays = Number(this.data.intervalDays)
+    // 间隔只在隔天或更久时才需要：留空代表每天，按 1 提交（后端 intervalDays 必填）
+    const intervalRaw = String(this.data.intervalDays == null ? '' : this.data.intervalDays).trim()
+    const intervalDays = intervalRaw === '' ? 1 : Number(intervalRaw)
     if (!Number.isInteger(intervalDays) || intervalDays < 1 || intervalDays > 30) {
-      wx.showToast({ title: '间隔天数请填 1 至 30 的整数，1 为每天', icon: 'none' })
+      wx.showToast({ title: '间隔请填 1 至 30 的整数，不填按每天', icon: 'none' })
       return
     }
     // 库存字段都选填，但填了就必须合法：非法小数直接交给后端会变成 400，

@@ -135,6 +135,15 @@ function textOrNull(value) {
   return raw || null
 }
 
+/**
+ * 间隔只在「隔天或更久」时才需要：留空代表每天，直接按 1 落库。
+ * 后端 intervalDays 是 @NotNull，前端不兜底的话空值会在提交时被拦成 400。
+ */
+function intervalOrOne(value) {
+  const raw = String(value == null ? '' : value).trim()
+  return raw === '' ? 1 : Number(raw)
+}
+
 function todayText() {
   const d = new Date()
   const pad = (n) => (n < 10 ? '0' + n : String(n))
@@ -911,7 +920,7 @@ Component({
       times: (p.times || []).slice(),
       startDate: p.startDate,
       durationDays: Number(p.durationDays),
-      intervalDays: Number(p.intervalDays),
+      intervalDays: intervalOrOne(p.intervalDays),
       customOtcConfirmed: !!p.customOtcConfirmed,
       doseAmount: numberOrNull(p.doseAmount),
       doseUnit: textOrNull(p.doseUnit),
@@ -937,7 +946,7 @@ Component({
       return
     }
     if (plans.some((p) => !Number.isInteger(p.intervalDays) || p.intervalDays < 1 || p.intervalDays > 30)) {
-      wx.showToast({ title: '间隔天数请填 1 至 30 的整数，1 为每天', icon: 'none', duration: 2400 })
+      wx.showToast({ title: '间隔请填 1 至 30 的整数，不填按每天', icon: 'none', duration: 2400 })
       return
     }
     if (plans.some((p) => !p.medicineId && !p.customOtcConfirmed)) {
@@ -975,7 +984,8 @@ Component({
     this.setData({ busy: true })
     const manualText = plans
       .map((p) => p.medicineName + '\n用法用量：' + p.dosageText + '\n时刻：' + p.times.join('、') +
-        '\n' + p.startDate + '起，共' + p.durationDays + '天，每' + p.intervalDays + '天服用。')
+        '\n' + p.startDate + '起，共' + p.durationDays + '天，' +
+        (p.intervalDays > 1 ? '每' + p.intervalDays + '天服用。' : '每天服用。'))
       .join('\n\n')
 
     const prepare = this.data.draftId
