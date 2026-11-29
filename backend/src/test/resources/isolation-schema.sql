@@ -56,7 +56,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 -- 以下表只保留 AccountDeletionService 删除/置空时引用到的列。
 -- H2 测试库只由 JPA 建 users / roles，其余业务表要在这里补齐，否则注销账号会撞"表不存在"。
 CREATE TABLE IF NOT EXISTS medication_plans (
- id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36)
+ id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36),
+ paused_at DATETIME NULL
 );
 CREATE TABLE IF NOT EXISTS prescriptions (
  id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36),
@@ -138,6 +139,8 @@ ALTER TABLE user_roles ADD COLUMN IF NOT EXISTS granted_by VARCHAR(36);
 ALTER TABLE medical_institutions ADD COLUMN IF NOT EXISTS institution_type VARCHAR(16) DEFAULT 'HOSPITAL';
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS medicine_id VARCHAR(36);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS source_type VARCHAR(24);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS prescription_version_id VARCHAR(36);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS special_request_id VARCHAR(36);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS dosage_text VARCHAR(200);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS frequency_text VARCHAR(200);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS schedule_rule VARCHAR(2000);
@@ -146,6 +149,12 @@ ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS end_date DATE;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS status VARCHAR(24);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP;
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS dose_amount DECIMAL(10,2);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS dose_unit VARCHAR(16);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS total_quantity DECIMAL(10,2);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS remaining_quantity DECIMAL(10,2);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS quantity_unit VARCHAR(16);
+ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS expiry_date DATE;
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS generic_name VARCHAR(160);
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS display_name VARCHAR(160);
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS category_id VARCHAR(36);
@@ -171,6 +180,8 @@ CREATE TABLE IF NOT EXISTS plan_imports (
  owner_id CHAR(36) NOT NULL,
  profile_id CHAR(36) NULL,
  purpose VARCHAR(24) NOT NULL,
+ status VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+ discarded_at DATETIME NULL,
  source_type VARCHAR(24) NOT NULL,
  original_text VARCHAR(40000) NOT NULL,
  image_data VARBINARY(6291456) NULL,

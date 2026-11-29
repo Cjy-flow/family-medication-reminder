@@ -2,6 +2,7 @@ package com.example.medremind.service;
 
 import com.example.medremind.ai.PlanExtractionClient;
 import com.example.medremind.domain.User;
+import com.example.medremind.dto.PlanImportDtos;
 import com.example.medremind.dto.PlanImportDtos.*;
 import com.example.medremind.exception.BusinessException;
 import com.example.medremind.repository.ReminderRepository;
@@ -116,6 +117,9 @@ public class PlanImportService {
     public ConfirmResult confirm(User user,String id,ConfirmRequest req) {
         if(!req.confirmed()) throw invalid("请先核对计划内容");
         var source=ownedSource(user,id,true);
+        // 已丢弃的草稿不能再确认成计划：丢弃意味着用户放弃了这份资料，
+        // 里面的原始文字与图片都已被清空，拿空资料建计划只会产出一条来路不明的提醒
+        if("DISCARDED".equals(statusOf(source))) throw missing();
         if(source.get("confirmed_result")!=null) return decode(source.get("confirmed_result").toString(),ConfirmResult.class);
         boolean doctorMode="DOCTOR".equals(source.get("purpose"));
         boolean familyMode="FAMILY_OTC".equals(source.get("purpose"));
@@ -153,8 +157,104 @@ public class PlanImportService {
             requireSelfPlanProfile(user,profileId);
             result=new ConfirmResult(createPlans(user,profileId,req.plans(),id,null,null),null,null);
         }
-        jdbc.update("UPDATE plan_imports SET confirmed_result=? WHERE id=?",encode(result),id);
+        jdbc.update("UPDATE plan_imports SET confirmed_result=?, status='CONFIRMED' WHERE id=?",encode(result),id);
         return result;
+    }
+
+    /* ----------------------- 草稿生命周期：列表 / 恢复 / 丢弃 ----------------------- */
+
+    /**
+     * 待核对草稿列表。只列计划类用途（USER / FAMILY_OTC）的 PENDING 草稿：
+     * CREDENTIAL 是医生认证材料，归属审核流程，不属于"可继续编辑的计划草稿"。
+     */
+    @Transactional(readOnly = true)
+    public List<PlanImportDtos.DraftSummary> listDrafts(User user) {
+        var rows = jdbc.queryForList("""
+            SELECT id, source_type, purpose, profile_id, created_at, original_text, image_data IS NOT NULL AS has_image, extracted_json
+              FROM plan_imports
+             WHERE owner_id = ? AND status = 'PENDING' AND purpose IN ('USER', 'FAMILY_OTC')
+             ORDER BY created_at DESC
+             LIMIT 20
+            """, user.getId());
+        List<PlanImportDtos.DraftSummary> result = new ArrayList<>();
+        for (var row : rows) {
+            String text = row.get("original_text") == null ? "" : row.get("original_text").toString();
+            result.add(new PlanImportDtos.DraftSummary(
+                row.get("id").toString(),
+                row.get("source_type").toString(),
+                row.get("purpose").toString(),
+                row.get("profile_id") == null ? null : row.get("profile_id").toString(),
+                row.get("created_at").toString(),
+                text.length() > 80 ? text.substring(0, 80) : text,
+                candidateCount(row.get("extracted_json").toString()),
+                Boolean.TRUE.equals(row.get("has_image"))));
+        }
+        return result;
+    }
+
+    /** 取回完整草稿用于继续编辑。只允许本人的 PENDING 草稿：已确认的走计划详情，丢弃的不可复活。 */
+    @Transactional(readOnly = true)
+    public Draft draft(User user, String id) {
+        var source = ownedSource(user, id, false);
+        requireEditableDraft(source);
+        return new Draft(id, source.get("original_text") == null ? "" : source.get("original_text").toString(),
+            source.get("source_type").toString(),
+            source.get("model_name") == null ? "" : source.get("model_name").toString(),
+            decode(source.get("extracted_json").toString(), List.class),
+            source.get("image_data") != null);
+    }
+
+    /**
+     * 丢弃草稿。丢弃不是删行：审计还需要这行存在（谁在何时放弃了哪份资料），
+     * 但内容必须脱敏——原始图片与原文属于个人健康信息，留着没有业务价值。
+     */
+    @Transactional
+    public PlanImportDtos.DiscardResult discard(User user, String id) {
+        var source = ownedSource(user, id, true);
+        requireEditableDraft(source);
+        boolean hadImage = source.get("image_data") != null;
+        jdbc.update("""
+            UPDATE plan_imports
+               SET status = 'DISCARDED', discarded_at = NOW(),
+                   image_data = NULL, image_mime = NULL, original_text = '', extracted_json = '[]'
+             WHERE id = ?
+            """, id);
+        audit.record(user, "PLAN_IMPORT_DRAFT_DISCARD", "录入资料", id, "SUCCESS",
+            Map.of("sourceType", source.get("source_type").toString(), "imageCleared", hadImage));
+        return new PlanImportDtos.DiscardResult(id, "DISCARDED", hadImage);
+    }
+
+    private void requireEditableDraft(Map<String, Object> source) {
+        if ("CREDENTIAL".equals(source.get("purpose"))) throw invalid("认证材料草稿不支持该操作");
+        String status = statusOf(source);
+        if ("CONFIRMED".equals(status)) throw new BusinessException("DRAFT_ALREADY_CONFIRMED",
+            "该草稿已确认生成计划，请到用药计划里查看", HttpStatus.CONFLICT);
+        if ("DISCARDED".equals(status)) throw missing();
+    }
+
+    /** 兼容迁移前的旧库：status 列由 V29 加入，缺省按 PENDING 处理 */
+    private static String statusOf(Map<String, Object> source) {
+        return source.get("status") == null ? "PENDING" : source.get("status").toString();
+    }
+
+    private static int candidateCount(String extractedJson) {
+        try { List<?> list = new com.fasterxml.jackson.databind.ObjectMapper().readValue(extractedJson, List.class);
+            return list == null ? 0 : list.size(); }
+        catch (Exception e) { return 0; }
+    }
+
+    /**
+     * 清理超过 7 天仍未确认的 PENDING 草稿（Quartz 定时调用）。
+     * 超时草稿与用户主动丢弃同样处理：脱敏留行。CREDENTIAL 除外——
+     * 它可能仍是待审核的认证材料，清理会破坏审核流程的取证链。
+     */
+    public int discardStaleDrafts() {
+        return jdbc.update("""
+            UPDATE plan_imports
+               SET status = 'DISCARDED', discarded_at = NOW(),
+                   image_data = NULL, image_mime = NULL, original_text = '', extracted_json = '[]'
+             WHERE status = 'PENDING' AND purpose <> 'CREDENTIAL' AND created_at < ?
+            """, Timestamp.valueOf(LocalDateTime.now().minusDays(7)));
     }
     private String code() {
         String alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; StringBuilder b=new StringBuilder();

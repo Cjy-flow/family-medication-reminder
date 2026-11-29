@@ -45,6 +45,24 @@ public final class PlanImportDtos {
     public record AcceptRequest(@NotBlank String profileId, @AssertTrue boolean confirmed) { }
     public record Draft(String id, String originalText, String sourceType, String model,
                         Object candidates, boolean imageAvailable) { }
+
+    /**
+     * 待核对草稿的摘要行。只给恢复编辑需要的定位信息，不回传候选内容——
+     * 完整内容由「继续编辑」时的 GET /plan-imports/{id} 按需取。
+     */
+    public record DraftSummary(
+        String id,
+        String sourceType,
+        String purpose,
+        String profileId,
+        String createdAt,
+        @Size(max=80) String summary,
+        int candidateCount,
+        boolean imageAvailable) { }
+
+    /** 丢弃草稿的结果：回显被清理的内容规模，前端用来提示"图片与原文已一并清除" */
+    public record DiscardResult(String id, String status, boolean imageCleared) { }
+
     public record ConfirmResult(List<String> planIds, String inviteCode, String expiresAt, String recipientUsername, String codeType) {
         public ConfirmResult(List<String> planIds,String inviteCode,String expiresAt) {this(planIds,inviteCode,expiresAt,null,null);}
     }

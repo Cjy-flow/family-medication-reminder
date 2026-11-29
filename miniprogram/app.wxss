@@ -109,6 +109,11 @@ page {
   color: #6b7280;
 }
 
+.tag--blue {
+  background: #e5f2ef;
+  color: #0f6e56;
+}
+
 .btn {
   height: 92rpx;
   line-height: 92rpx;

@@ -111,7 +111,9 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 | **敏感字段 AES-256 加密** | `CryptoService`（AES-256-GCM、`v1:` 前缀、随机 IV、历史明文兼容、软失败解密）；手机号写入前加密、读取/发送前解密 | 已落地（生产须设 `APP_CRYPTO_KEY`） |
 | 操作日志 | `audit_logs` 记录操作人、动作、对象、结果；问答每次请求写审计 | 已落地 |
 | **Redis 缓存** | `spring-boot-starter-data-redis` + `@EnableCaching`；默认 `CACHE_TYPE=simple`，部署设 `CACHE_TYPE=redis` 才切换，避免本机未启动 Redis 导致查询失败 | 已落地（切换需部署验证） |
-| 功能 / 权限 / 提醒 / 问答 / 异常测试 | 后端 `mvn -q -o test` **93 项全通过**（含 `CryptoServiceTest` 6 项、`StatisticsServiceTest` 6 项、`ProfileUpdateTests` 空值语义、`ReminderCalendarStatusTests` 延后链）；前端 `node --test tests/*.test.mjs` **38 项通过** + `vite build` 通过；小程序 `node --check` + `check-miniprogram.js` 静态校验通过 | 已落地（真机与端到端仍需人工验收） |
+| 功能 / 权限 / 提醒 / 问答 / 异常测试 | 后端 `mvn -q -o test` **99 项全通过**（含 `CryptoServiceTest` 6 项、`StatisticsServiceTest` 6 项、`ProfileUpdateTests` 空值语义、`PlanDraftAndPauseTests` 草稿闭环与暂停恢复 6 项、`ReminderCalendarStatusTests` 延后链）；前端 `node --test tests/*.test.mjs` **38 项通过** + `vite build` 通过；小程序 `node --check` + `check-miniprogram.js` 静态校验通过；真实 MySQL 上 V29 迁移落地并跑通 19 项端到端冒烟（注册→建档→草稿→确认→暂停/恢复） | 已落地（真机与端到端仍需人工验收） |
+
+**草稿生命周期与计划暂停（`V29`）**：针对「录入计划能否暂存不立即应用、草稿能否删除、提醒能否中途开关」，补上完整的草稿闭环——`plan_imports` 增 `status(PENDING/CONFIRMED/DISCARDED)` 与 `discarded_at`，新增草稿列表/详情/丢弃接口与 7 天超时清理 Job；计划增 `paused_at` 与 `pause`/`resume`，暂停作废未来待服剂次、恢复时按 `schedule_rule` 重算并把暂停期间错过的剂次记为「跳过」。录入助手新增「我的草稿」恢复/删除入口，日历与计划列表的动作菜单改为「暂停/恢复/停止」。这使「档案是容器、计划是规则、提醒是实例化、记录是不可变事实」四层关系在交互上闭环，且提醒始终从计划派生、不产生孤儿任务。
 
 **本轮修复的口径回归**：日历与统计原先按「最需要注意」优先级折叠延后谱系（PENDING > POSTPONED > MISSED > COMPLETED），会把一剂「延后后已服用」的药算成延后甚至漏服。现改为**终态优先**（COMPLETED > SKIPPED > MISSED > PENDING > POSTPONED），日历格子的「待办优先」配色仍保留原 `highest()` 语义，两者用途不同。
 
@@ -119,9 +121,9 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 
 ## 数据库与验证
 
-Flyway V22 统一账号角色并增加识别、邀请码和来源表；V23 增加提醒渠道与投递记录；V24 增加计划改版关联及机构类型约束；V25 增加问答图片；V26 增加家庭计划码；**V27 撤销 `DOCTOR` / `REVIEW_DOCTOR` 角色并下线医生接口（访问返回 404）**；**V28 增加病史/过敏史、药品条码、计划剂量/库存/有效期、`medicine_interactions`、`medicine_allergens`、`reminder_alerts`，并把手机号列扩宽到 `VARCHAR(255)` 以容纳 AES 密文**。启动时自动迁移，不要手动重复导入旧结构覆盖当前数据库。
+Flyway V22 统一账号角色并增加识别、邀请码和来源表；V23 增加提醒渠道与投递记录；V24 增加计划改版关联及机构类型约束；V25 增加问答图片；V26 增加家庭计划码；**V27 撤销 `DOCTOR` / `REVIEW_DOCTOR` 角色并下线医生接口（访问返回 404）**；**V28 增加病史/过敏史、药品条码、计划剂量/库存/有效期、`medicine_interactions`、`medicine_allergens`、`reminder_alerts`，并把手机号列扩宽到 `VARCHAR(255)` 以容纳 AES 密文**；**V29 给 `plan_imports` 增加 `status` / `discarded_at` / `updated_at`，给 `medication_plans` 增加 `paused_at`，支撑草稿闭环与计划暂停恢复**。启动时自动迁移，不要手动重复导入旧结构覆盖当前数据库。
 
-后端自动化覆盖跨账号读取限制、邀请码目标及幂等、处方药限制、图片接口构造、未配置图片模型、短信验证码尝试限制、日历授权与提醒去重、医生角色下线回归、AES 加解密、统计口径、CSV 导出、有效期窗口与延后谱系归并；H2 测试 schema（`isolation-schema.sql`）与生产 Flyway 迁移保持同步。前端生产构建与会话/数据隔离检查另行执行。外部模型识别质量、真实短信与不同手机的系统提醒仍需配置真实环境后验收。
+后端自动化覆盖跨账号读取限制、邀请码目标及幂等、处方药限制、图片接口构造、未配置图片模型、短信验证码尝试限制、日历授权与提醒去重、医生角色下线回归、AES 加解密、统计口径、CSV 导出、有效期窗口与延后谱系归并、草稿丢弃脱敏与不可复活、已确认草稿幂等、暂停/恢复的剂次与权限；H2 测试 schema（`isolation-schema.sql`）与生产 Flyway 迁移保持同步。前端生产构建与会话/数据隔离检查另行执行。外部模型识别质量、真实短信与不同手机的系统提醒仍需配置真实环境后验收。
 
 ## 2026-11-29 复核
 

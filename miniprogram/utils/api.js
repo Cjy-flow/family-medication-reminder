@@ -70,6 +70,12 @@ const updatePlanMedicine = (planId, data) =>
 /** 停止计划（软删除）：待服剂次作废，已发生记录不抹掉 */
 const deletePlan = (planId) =>
   request({ url: '/reminders/plans/' + encodeURIComponent(planId), method: 'DELETE' })
+/** 暂停计划：未来待服剂次作废、计划与历史保留；已过点未确认的剂次仍走漏服逻辑 */
+const pausePlan = (planId) =>
+  request({ url: '/reminders/plans/' + encodeURIComponent(planId) + '/pause', method: 'POST' })
+/** 恢复暂停的计划：按原时间规则重排；暂停期间错过的剂次记为跳过（不算漏服） */
+const resumePlan = (planId) =>
+  request({ url: '/reminders/plans/' + encodeURIComponent(planId) + '/resume', method: 'POST' })
 
 /* ---------- 过往计划 ---------- */
 /** profileId 必填；status 取 ALL / ENDED / STOPPED / DELETED */
@@ -112,6 +118,14 @@ const createManualPlanDraft = (data) =>
   request({ url: '/plan-imports/manual', method: 'POST', data })
 const confirmPlanDraft = (id, data) =>
   request({ url: '/plan-imports/' + encodeURIComponent(id) + '/confirm', method: 'POST', data, timeout: 60000 })
+/** 我的待核对草稿：中断录入后回来继续的入口 */
+const listPlanDrafts = () => request({ url: '/plan-imports' })
+/** 取回完整草稿（候选内容）用于继续编辑 */
+const getPlanDraft = (id) =>
+  request({ url: '/plan-imports/' + encodeURIComponent(id) })
+/** 丢弃草稿：服务端会把原始图片与原文一并清空，只留审计行 */
+const discardPlanDraft = (id) =>
+  request({ url: '/plan-imports/' + encodeURIComponent(id), method: 'DELETE' })
 
 /* ---------- 家庭授权 ---------- */
 const listFamilyRelations = () => request({ url: '/family/relations' })
@@ -152,6 +166,8 @@ module.exports = {
   updatePlanCycle,
   updatePlanMedicine,
   deletePlan,
+  pausePlan,
+  resumePlan,
   listPlanHistory,
   getPlanHistory,
   previewPlanCode,
@@ -168,6 +184,11 @@ module.exports = {
   extractPlanImage,
   createManualPlanDraft,
   confirmPlanDraft,
+  listPlanDrafts,
+  getPlanDraft,
+  discardPlanDraft,
+  pausePlan,
+  resumePlan,
   listFamilyRelations,
   createFamilyInvitation,
   claimFamilyInvitation,

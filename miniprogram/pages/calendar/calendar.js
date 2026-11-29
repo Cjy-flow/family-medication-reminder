@@ -1,13 +1,23 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
 
-/** 与 Web 端 ReminderCalendarView.vue 的 PLAN_ACTIONS 同源（逐字一致） */
-const PLAN_ACTIONS = [
+/**
+ * 管理弹窗的动作菜单。基础三项与 Web 端 ReminderCalendarView.vue 的 PLAN_ACTIONS 同源；
+ * 「暂停 / 恢复」按计划当前状态二选一，「停止」是软删除（保留历史）。
+ */
+const BASE_ACTIONS = [
   { key: 'times', name: '修改服药时间', subname: '改每天几点吃，应用到计划内每一天' },
   { key: 'cycle', name: '调整用药周期', subname: '改一共吃多久、隔几天吃一次' },
-  { key: 'medicine', name: '修改药品', subname: '药名选错了在这里更正' },
-  { key: 'delete', name: '删除计划', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
+  { key: 'medicine', name: '修改药品', subname: '药名选错了在这里更正' }
 ]
+const PLAN_ACTIONS = BASE_ACTIONS.concat([
+  { key: 'pause', name: '暂停提醒', subname: '保留计划与记录，稍后可恢复' },
+  { key: 'delete', name: '停止计划', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
+])
+const PLAN_ACTIONS_PAUSED = BASE_ACTIONS.concat([
+  { key: 'resume', name: '恢复提醒', subname: '按原时间规则继续提醒，暂停期间记为跳过' },
+  { key: 'delete', name: '停止计划', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
+])
 
 /**
  * 与新建提醒、Web 端 ReminderPlanSheet 一致：次数由服药时间数量决定，最多 4 次。
@@ -96,10 +106,11 @@ function periodTextOf(plan) {
     + intervalLabel(plan.intervalDays) + '服药'
 }
 
-/** 与 Web 端 ReminderCalendarView.vue 的 hintText 同源 */
+/** 与 Web 端 ReminderCalendarView.vue 的 hintText 同源（暂停行为为小程序先行） */
 function hintTextOf(plan) {
   const source = plan.sourceLabel || '未知来源'
-  if (plan.deleted) return '计划已删除，以下只是它留下的记录 · ' + source
+  if (plan.deleted) return '计划已停止，以下只是它留下的记录 · ' + source
+  if (plan.paused) return '提醒已暂停，可在「管理」里恢复 · ' + source
   if (!plan.canEdit) return plan.blockReason || '当前账号不能修改该计划'
   if (plan.pendingCount) return '计划内待服 ' + plan.pendingCount + ' 次 · ' + source
   return '计划内已无待服药提醒（历史记录仍保留）· ' + source
@@ -436,7 +447,11 @@ Page({
       })
       return
     }
-    this.setData({ manageOpen: true, managePlan: plan })
+    this.setData({
+      manageOpen: true,
+      managePlan: plan,
+      actions: plan.paused ? PLAN_ACTIONS_PAUSED : PLAN_ACTIONS
+    })
   },
 
   closeManage() {
@@ -451,6 +466,35 @@ Page({
     this.setData({ manageOpen: false })
     if (key === 'delete') {
       this.confirmDelete(plan)
+      return
+    }
+    if (key === 'pause') {
+      wx.showModal({
+        title: '暂停提醒',
+        content: '「' + plan.medicineName + '」未来的待服提醒会被作废（共 '
+          + (plan.pendingCount || 0) + ' 次），计划与已记录的服药事实全部保留，之后可随时恢复。',
+        cancelText: '取消',
+        cancelColor: '#16191f',
+        confirmText: '暂停',
+        confirmColor: '#16191f',
+        success: (res) => {
+          if (res.confirm) this.runSubmit(api.pausePlan(plan.planId), '提醒已暂停')
+        }
+      })
+      return
+    }
+    if (key === 'resume') {
+      wx.showModal({
+        title: '恢复提醒',
+        content: '「' + plan.medicineName + '」将按原时间规则继续提醒。暂停期间错过的剂次会记为「跳过」，不算漏服。',
+        cancelText: '取消',
+        cancelColor: '#16191f',
+        confirmText: '恢复',
+        confirmColor: '#16191f',
+        success: (res) => {
+          if (res.confirm) this.runSubmit(api.resumePlan(plan.planId), '提醒已恢复')
+        }
+      })
       return
     }
     if (key === 'times') {
@@ -604,16 +648,16 @@ Page({
 
   confirmDelete(plan) {
     wx.showModal({
-      title: '删除用药计划',
+      title: '停止用药计划',
       content: '「' + plan.medicineName + '」计划内尚未确认的提醒会被作废（共 '
-        + (plan.pendingCount || 0) + ' 次）。已经记录的服药事实会保留，并标注为「计划已删除」，不会被删除。',
+        + (plan.pendingCount || 0) + ' 次）。已经记录的服药事实会保留，并标注为「计划已停止」，不会被删除。若只是暂时不想被提醒，请选「暂停提醒」。',
       cancelText: '取消',
       cancelColor: '#16191f',
-      confirmText: '确认',
+      confirmText: '停止',
       confirmColor: '#16191f',
       success: (res) => {
         if (!res.confirm) return
-        this.runSubmit(api.deletePlan(plan.planId), '计划已删除')
+        this.runSubmit(api.deletePlan(plan.planId), '计划已停止')
       }
     })
   },

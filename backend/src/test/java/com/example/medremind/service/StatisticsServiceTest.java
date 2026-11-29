@@ -45,7 +45,7 @@ class StatisticsServiceTest {
     private static TaskRow task(String id, String planId, String date, String status, String sourceTaskId) {
         return new TaskRow(id, planId, "p1", "m1", "测试药", "1 片", "每日 1 次", "SELF_OTC",
             null, null, "本人", "2026-11-01", null, 7, 1,
-            "ACTIVE", null, date + "T08:00:00", status, null, sourceTaskId, "本人档案");
+            "ACTIVE", null, date + "T08:00:00", status, null, sourceTaskId, "本人档案", null);
     }
 
     @Test

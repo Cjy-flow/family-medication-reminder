@@ -4,6 +4,7 @@ const fmt = require('../../utils/format')
 const STATUS_TABS = [
   { key: 'ALL', label: '全部' },
   { key: 'ENDED', label: '已结束' },
+  { key: 'PAUSED', label: '已暂停' },
   { key: 'STOPPED', label: '已停止' },
   { key: 'DELETED', label: '已删除' }
 ]
@@ -11,6 +12,7 @@ const STATUS_TABS = [
 function statusCls(state) {
   if (state === 'STOPPED') return 'tag--orange'
   if (state === 'ACTIVE') return 'tag--green'
+  if (state === 'PAUSED') return 'tag--blue'
   return 'tag--gray'
 }
 
@@ -47,6 +49,30 @@ Page({
 
   onPullDownRefresh() {
     this.load().then(() => wx.stopPullDownRefresh())
+  },
+
+  /** 暂停计划在本页的恢复入口：暂停后计划不再有待服剂次，这是它的稳定落脚点 */
+  resumePausedPlan(e) {
+    const id = e.currentTarget.dataset.id
+    const name = e.currentTarget.dataset.name
+    if (!id) return
+    wx.showModal({
+      title: '恢复提醒',
+      content: '恢复「' + (name || '该计划') + '」后，将按原时间规则继续提醒；暂停期间错过的剂次记为「跳过」，不算漏服。',
+      confirmText: '恢复',
+      confirmColor: '#2f6fed',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.showLoading({ title: '提交中' })
+        api.resumePlan(id)
+          .then(() => {
+            wx.hideLoading()
+            wx.showToast({ title: '提醒已恢复', icon: 'success' })
+            return this.load()
+          })
+          .catch(() => wx.hideLoading())
+      }
+    })
   },
 
   ensureProfile() {

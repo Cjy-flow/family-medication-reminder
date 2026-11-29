@@ -142,7 +142,7 @@ class UserDataIsolationTests {
             .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"TAKEN\"}"))
             .andExpect(status().isNotFound());
         when(reminders.findPlan("private-plan")).thenReturn(new ReminderRepository.PlanRef(
-            "private-plan", pa, "medicine", "药品", "SELF_OTC", null, a.getId()));
+            "private-plan", pa, "medicine", "药品", "SELF_OTC", null, a.getId(), null));
         mvc.perform(delete("/api/v1/reminders/plans/private-plan").header("Authorization", bearer(b)))
             .andExpect(status().isNotFound());
         verify(reminders, never()).softDeletePlan(anyString());

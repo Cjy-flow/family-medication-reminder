@@ -55,6 +55,20 @@
         <button class="btn btn--primary btn--sm" data-index="{{index}}" catchtap="saveTimes">保存时间点</button>
         <button class="btn btn--ghost btn--sm" data-index="{{index}}" catchtap="saveCycle">保存周期</button>
       </view>
+      <button
+        wx:if="{{!item.paused}}"
+        class="btn btn--ghost btn--sm btn--full"
+        data-index="{{index}}"
+        data-mode="pause"
+        catchtap="pauseResume"
+      >暂停提醒（可恢复）</button>
+      <button
+        wx:else
+        class="btn btn--primary btn--sm btn--full"
+        data-index="{{index}}"
+        data-mode="resume"
+        catchtap="pauseResume"
+      >恢复提醒</button>
       <button class="btn btn--danger btn--sm btn--full" data-index="{{index}}" catchtap="stopPlan">停止计划</button>
     </view>
   </view>

@@ -31,6 +31,15 @@ public class PlanImportController {
     }
     @PostMapping("/plan-imports/{id}/confirm")
     public ConfirmResult confirm(@AuthenticationPrincipal User user,@PathVariable String id,@Valid @RequestBody ConfirmRequest req) { return service.confirm(user,id,req); }
+    /** 我的待核对草稿：离开录入助手后回来继续编辑的入口 */
+    @GetMapping("/plan-imports")
+    public List<DraftSummary> listDrafts(@AuthenticationPrincipal User user) { return service.listDrafts(user); }
+    /** 取回完整草稿（候选内容）用于继续编辑 */
+    @GetMapping("/plan-imports/{id}")
+    public Draft draft(@AuthenticationPrincipal User user,@PathVariable String id) { return service.draft(user,id); }
+    /** 丢弃草稿：内容脱敏留行，审计保留 */
+    @DeleteMapping("/plan-imports/{id}")
+    public DiscardResult discard(@AuthenticationPrincipal User user,@PathVariable String id) { return service.discard(user,id); }
     @GetMapping("/plan-sources/{id}/image")
     public ResponseEntity<byte[]> image(@AuthenticationPrincipal User user,@PathVariable String id) {
         var value=service.image(user,id);

@@ -80,6 +80,10 @@
             <text class="method-desc">{{item.desc}}</text>
           </view>
         </view>
+        <view wx:if="{{drafts.length}}" class="drafts-entry" bindtap="openDrafts" hover-class="drafts-entry--hover">
+          <text class="drafts-entry-text">有 {{drafts.length}} 份未核对完的草稿</text>
+          <text class="drafts-entry-arrow">继续编辑 ›</text>
+        </view>
       </view>
 
       <view class="card" wx:if="{{purpose === 'own'}}">
@@ -326,6 +330,27 @@
     </scroll-view>
     <view wx:else class="pick-state">没有匹配的药品，换个关键词，或直接填写药名</view>
     <view class="pick-foot">选中后只回填药名；用量、时间仍以你的核对结果为准。</view>
+  </view>
+
+  <!-- 我的草稿：中断录入后回来继续，或把不要的草稿删掉 -->
+  <view wx:if="{{draftsOpen}}" class="pick-mask" bindtap="closeDrafts"></view>
+  <view wx:if="{{draftsOpen}}" class="pick-sheet">
+    <view class="pick-head">
+      <text class="pick-title">我的草稿</text>
+      <text class="pick-close" bindtap="closeDrafts">关闭</text>
+    </view>
+    <view wx:if="{{draftsLoading}}" class="pick-state">正在加载…</view>
+    <scroll-view wx:elif="{{drafts.length}}" class="pick-list" scroll-y>
+      <view wx:for="{{drafts}}" wx:key="id" class="pick-item draft-item">
+        <view class="draft-info" data-index="{{index}}" bindtap="resumeDraft" hover-class="pick-item--hover">
+          <text class="pick-name">{{item.sourceName}} · {{item.createdText}}</text>
+          <text class="pick-meta">{{item.summary || '（无文字内容）'}}</text>
+        </view>
+        <view class="draft-del" data-index="{{index}}" bindtap="discardDraft">删除</view>
+      </view>
+    </scroll-view>
+    <view wx:else class="pick-state">没有待核对的草稿。生成草稿后离开页面，下次可从这里继续</view>
+    <view class="pick-foot">草稿保存 7 天；超时或删除后，原始图片与文字会一并清除</view>
   </view>
 
   <view class="record-mask" wx:if="{{recording}}" catchtouchmove="noop">

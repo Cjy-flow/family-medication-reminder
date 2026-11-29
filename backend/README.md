@@ -142,13 +142,14 @@ $env:AI_API_KEY='你的Key'
 
 ## 调度与预警（Quartz）
 
-`pom.xml` 引入 `spring-boot-starter-quartz`，`application.yml` 用 `job-store-type: memory`（RAMJobStore，不建 `QRTZ_*` 系统表）。`QuartzConfig` 注册三个 JobDetail + Trigger，`AutowiringSpringBeanJobFactory` 让 Quartz 创建的 Job 能注入 Spring Bean：
+`pom.xml` 引入 `spring-boot-starter-quartz`，`application.yml` 用 `job-store-type: memory`（RAMJobStore，不建 `QRTZ_*` 系统表）。`QuartzConfig` 注册四个 JobDetail + Trigger，`AutowiringSpringBeanJobFactory` 让 Quartz 创建的 Job 能注入 Spring Bean：
 
 | Job | 周期 | 调用 |
 | --- | --- | --- |
 | `ReminderDeliveryJob` | 30 秒 | `ReminderDeliveryScheduler.deliverDue()`：到点站内消息 + 可选短信 |
 | `MissedDoseAlertJob` | 5 分钟 | `ReminderAlertService.scanMissedDoses()`：漏服补提醒与授权家属预警 |
 | `ExpiryAlertJob` | 6 小时 | `ReminderAlertService.scanExpiring()`：有效期不足 30 天预警 |
+| `PlanImportCleanupJob` | 每天 | `PlanImportService.discardStaleDrafts()`：把超过 7 天未确认的 `PENDING` 草稿置为 `DISCARDED` 并清空原文/图片，`CREDENTIAL` 认证材料除外；避免含 `MEDIUMBLOB` 原图的孤儿草稿永久留库 |
 
 `ReminderAlertService` 用 `reminder_alerts(user_id, alert_type, dedupe_key)` 唯一键去重，保证同一件事只提醒一次；家属名单来自 `family_relations` + 细粒度 `care_authorizations`。测试环境通过 `spring.quartz.auto-startup=false` 关闭周期任务。
 
@@ -174,13 +175,13 @@ $env:AI_API_KEY='你的Key'
 | `REMINDER_EXPIRY_ALERT_DAYS` | `30` | 有效期预警提前天数 |
 | `AI_VISION_MODEL` / `AI_SPEECH_PATH` | 空 / `/v1/tools/asr` | 图片理解模型与独立 ASR 路径 |
 
-迁移补充：`V27__retire_doctor_role.sql` 撤销医生角色；`V28__close_proposal_gaps.sql` 增加病史/过敏史、药品条码、计划剂量/库存/有效期、相互作用与过敏原表、告警去重表，并把 `user_reminder_channels.phone` 扩宽到 `VARCHAR(255)` 以容纳密文。H2 测试 schema `src/test/resources/isolation-schema.sql` 与之保持同步。
+迁移补充：`V27__retire_doctor_role.sql` 撤销医生角色；`V28__close_proposal_gaps.sql` 增加病史/过敏史、药品条码、计划剂量/库存/有效期、相互作用与过敏原表、告警去重表，并把 `user_reminder_channels.phone` 扩宽到 `VARCHAR(255)` 以容纳密文；`V29__plan_draft_lifecycle_and_pause.sql` 给 `plan_imports` 增加 `status` / `discarded_at` / `updated_at`、给 `medication_plans` 增加 `paused_at`，支撑草稿列表/恢复/丢弃与计划暂停/恢复。H2 测试 schema `src/test/resources/isolation-schema.sql` 与之保持同步。
 
 ## 本地校验
 
 ```powershell
-mvn -q -o test                 # 89 项，0 失败 / 0 错误
+mvn -q -o test                 # 99 项，0 失败 / 0 错误
 mvn -q -o compile -DskipTests # 离线编译
 ```
 
-新增单元测试：`CryptoServiceTest`（加解密往返、历史明文兼容、幂等、换密钥软失败、随机 IV、Base64 密钥）、`StatisticsServiceTest`（依从率分母、延后谱系归并、未登记库存、预计可用天数、有效期窗口、CSV BOM/表头/免责声明）、`ReminderCalendarStatusTests`（延后链终态优先）。`src/test/resources/application.properties` 关闭周期调度与投递，测试用 H2 内存库。
+新增单元测试：`CryptoServiceTest`（加解密往返、历史明文兼容、幂等、换密钥软失败、随机 IV、Base64 密钥）、`StatisticsServiceTest`（依从率分母、延后谱系归并、未登记库存、预计可用天数、有效期窗口、CSV BOM/表头/免责声明）、`ProfileUpdateTests`（病史/过敏史空串清空 vs `null` 不修改）、`PlanDraftAndPauseTests`（草稿列表/恢复/丢弃脱敏、已丢弃不可复活、已确认幂等、暂停作废与恢复排期、越权与重复状态 409）、`ReminderCalendarStatusTests`（延后链终态优先）。`src/test/resources/application.properties` 关闭周期调度与投递，测试用 H2 内存库；仓库里的 `BASE_SQL` 与库存聚合查询已改为在 Java 侧解析 `schedule_rule` JSON，兼容 H2，避免 MySQL 专用 `JSON_EXTRACT` 在测试库报错。

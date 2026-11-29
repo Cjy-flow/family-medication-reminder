@@ -12,18 +12,19 @@ public class PlanHistoryRepository {
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     public PlanHistoryRepository(JdbcTemplate jdbc,ObjectMapper json){this.jdbc=jdbc;this.json=json;}
-    private static final String PAST="(p.deleted_at IS NOT NULL OR p.status<>'ACTIVE' OR p.end_date<CURRENT_DATE)";
+    private static final String PAST="(p.deleted_at IS NOT NULL OR p.status<>'ACTIVE' OR p.paused_at IS NOT NULL OR p.end_date<CURRENT_DATE)";
     private static final String SELECT="""
         SELECT p.id AS `id`,p.profile_id AS `profileId`,m.display_name AS `medicineName`,p.dosage_text AS `dosageText`,
                p.frequency_text AS `frequencyText`,p.start_date AS `startDate`,p.end_date AS `endDate`,
-               p.status AS `status`,p.deleted_at AS `deletedAt`,p.source_type AS `sourceType`,p.schedule_rule AS `scheduleRule`,
+               p.status AS `status`,p.deleted_at AS `deletedAt`,p.paused_at AS `pausedAt`,p.source_type AS `sourceType`,p.schedule_rule AS `scheduleRule`,
                COALESCE(o.provided_name,u.display_name) AS `providerName`,o.institution_name AS `institutionName`,
                o.source_id AS `sourceId`,o.confirmed_at AS `confirmedAt`
         FROM medication_plans p JOIN medicines m ON m.id=p.medicine_id
         LEFT JOIN users u ON u.id=p.created_by LEFT JOIN plan_origins o ON o.plan_id=p.id
         """;
     private String filter(String status){return switch(status){
-        case "ENDED" -> "p.deleted_at IS NULL AND p.status='ACTIVE' AND p.end_date<CURRENT_DATE";
+        case "ENDED" -> "p.deleted_at IS NULL AND p.status='ACTIVE' AND p.paused_at IS NULL AND p.end_date<CURRENT_DATE";
+        case "PAUSED" -> "p.deleted_at IS NULL AND p.status='ACTIVE' AND p.paused_at IS NOT NULL";
         case "STOPPED" -> "p.deleted_at IS NULL AND p.status<>'ACTIVE'";
         case "DELETED" -> "p.deleted_at IS NOT NULL";
         default -> PAST;
@@ -56,13 +57,15 @@ public class PlanHistoryRepository {
     public String original(String source){if(source==null)return "暂无关联原始资料";var rows=jdbc.queryForList("SELECT original_text FROM plan_imports WHERE id=?",String.class,source);return rows.isEmpty()?"暂无关联原始资料":rows.get(0);}
     private Map<String,Object> fields(Map<String,Object> row,String... names){Map<String,Object> value=new LinkedHashMap<>();for(String name:names)value.put(name,row.get(name));return value;}
     private Map<String,Object> normalize(Map<String,Object> row){
-        Map<String,Object> value=fields(row,"id","profileId","medicineName","dosageText","frequencyText","startDate","endDate","status","deletedAt","sourceType","providerName","institutionName","sourceId","confirmedAt");Object raw=row.get("scheduleRule");
+        Map<String,Object> value=fields(row,"id","profileId","medicineName","dosageText","frequencyText","startDate","endDate","status","deletedAt","pausedAt","sourceType","providerName","institutionName","sourceId","confirmedAt");Object raw=row.get("scheduleRule");
         try{String text=raw instanceof byte[] b?new String(b,java.nio.charset.StandardCharsets.UTF_8):Objects.toString(raw,"{}");var rule=json.readTree(text);
             value.put("times",rule.path("times").isArray()?json.convertValue(rule.path("times"),List.class):List.of());
             value.put("intervalDays",rule.path("intervalDays").asInt(1));value.put("durationDays",rule.path("durationDays").asInt(0));
         }catch(Exception ignored){value.put("times",List.of());value.put("intervalDays",1);value.put("durationDays",0);}
-        String state=value.get("deletedAt")!=null?"DELETED":!"ACTIVE".equals(value.get("status"))?"STOPPED":value.get("endDate")!=null&&LocalDate.parse(value.get("endDate").toString()).isBefore(LocalDate.now())?"ENDED":"ACTIVE";
-        value.put("historyStatus",state);value.put("statusLabel",switch(state){case "DELETED"->"已删除（保留历史）";case "STOPPED"->"已停止";case "ENDED"->"已结束";default->"进行中";});
+        String state=value.get("deletedAt")!=null?"DELETED":!"ACTIVE".equals(value.get("status"))?"STOPPED":
+            value.get("pausedAt")!=null?"PAUSED":
+            value.get("endDate")!=null&&LocalDate.parse(value.get("endDate").toString()).isBefore(LocalDate.now())?"ENDED":"ACTIVE";
+        value.put("historyStatus",state);value.put("statusLabel",switch(state){case "DELETED"->"已删除（保留历史）";case "STOPPED"->"已停止";case "ENDED"->"已结束";case "PAUSED"->"已暂停（可恢复）";default->"进行中";});
         value.put("sourceLabel",switch(Objects.toString(value.get("sourceType"),"")){case "SELF_OTC"->"本人录入的非处方药计划";case "GUARDIAN_OTC"->"亲友／照护人代录的非处方药计划";case "DOCTOR_PRESCRIPTION"->"医生医嘱计划";case "SPECIAL_PROOF"->"证明审核计划";default->"历史录入计划";});
         return value;
     }

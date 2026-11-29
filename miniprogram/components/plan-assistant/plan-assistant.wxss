@@ -995,3 +995,49 @@
 .ph {
   color: #a3aab6;
 }
+
+/* ---------- 我的草稿入口与弹层 ---------- */
+.drafts-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 14rpx;
+  background: #f2f7ff;
+}
+
+.drafts-entry--hover {
+  background: #e4eefc;
+}
+
+.drafts-entry-text {
+  font-size: 26rpx;
+  color: #2f6fed;
+}
+
+.drafts-entry-arrow {
+  font-size: 26rpx;
+  color: #2f6fed;
+}
+
+.draft-item {
+  display: flex;
+  align-items: center;
+}
+
+.draft-info {
+  flex: 1;
+  min-width: 0;
+  padding: 20rpx 24rpx;
+}
+
+.draft-del {
+  flex-shrink: 0;
+  padding: 16rpx 24rpx;
+  margin-left: 8rpx;
+  font-size: 26rpx;
+  color: #b23c33;
+  background: #fbe9e7;
+  border-radius: 12rpx;
+}

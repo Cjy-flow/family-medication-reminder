@@ -21,6 +21,12 @@ const METHODS = [
 const IMAGE_TYPES = ['DRUG_PACKAGE', 'PAPER', 'SCREENSHOT']
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
 
+/** 草稿来源的显示名：列表里不暴露 VOICE / LONG_TEXT 这类代号 */
+function methodLabelOf(sourceType) {
+  const method = METHODS.find((m) => m.id === sourceType)
+  return method ? method.name : '资料录入'
+}
+
 /**
  * 服药时间与疗程的快捷项与「新建用药提醒」页保持同一套：
  * 两个入口如果给出不同的预设，用户会以为它们创建的是两种计划。
@@ -136,7 +142,11 @@ Component({
     inviteCode: '',
     expiresAt: '',
     today: '',
-    scrollInto: ''
+    scrollInto: '',
+    // 未核对完的草稿（服务端 PENDING）：中断录入后回来继续，或删除不要的
+    draftsOpen: false,
+    draftsLoading: false,
+    drafts: []
   },
 
   lifetimes: {
@@ -151,6 +161,7 @@ Component({
       this.setupRecorder()
       this.applyMethod('LONG_TEXT')
       this.loadProfiles()
+      this.loadDrafts()
     },
 
     detached() {
@@ -242,7 +253,7 @@ Component({
     if (this.data.draftId) {
       wx.showModal({
         title: '切换录入方式',
-        content: '切换后当前草稿会被清空，需要重新提取。',
+        content: '切换后当前草稿会被清空，需要重新提取。已生成的草稿会保留在「我的草稿」里 7 天。',
         confirmText: '切换',
         success: (res) => {
           if (res.confirm) this.applyMethod(id)
@@ -251,6 +262,74 @@ Component({
       return
     }
     this.applyMethod(id)
+  },
+
+  /* ---------- 我的草稿：暂存 / 恢复 / 删除 ---------- */
+
+  loadDrafts() {
+    return api.listPlanDrafts()
+      .then((list) => {
+        const drafts = (list || []).map((d) => Object.assign({}, d, {
+          sourceName: methodLabelOf(d.sourceType),
+          createdText: String(d.createdAt || '').replace('T', ' ').slice(0, 16)
+        }))
+        this.setData({ drafts })
+        return drafts
+      })
+      .catch(() => {})
+  },
+
+  openDrafts() {
+    this.setData({ draftsOpen: true, draftsLoading: true })
+    this.loadDrafts().then(() => this.setData({ draftsLoading: false }))
+  },
+
+  closeDrafts() {
+    this.setData({ draftsOpen: false })
+  },
+
+  resumeDraft(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const draft = this.data.drafts[index]
+    if (!draft || this.data.busy) return
+    if (this.data.draftId) {
+      wx.showToast({ title: '请先处理当前草稿', icon: 'none' })
+      return
+    }
+    this.setData({ draftsOpen: false, busy: true })
+    api.getPlanDraft(draft.id)
+      .then((detail) => {
+        // 先把录入方式切回草稿的来源（语音/拍照/文本/表单），再回填候选内容；
+        // MANUAL 草稿没有候选时 applyDraft 会给出一张空白卡，用户接着填即可
+        this.applyMethod(
+          METHODS.some((m) => m.id === detail.sourceType) ? detail.sourceType : 'LONG_TEXT'
+        )
+        this.applyDraft(detail)
+        this.loadDrafts()
+      })
+      .catch(() => {})
+      .then(() => this.setData({ busy: false }))
+  },
+
+  discardDraft(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const draft = this.data.drafts[index]
+    if (!draft || this.data.busy) return
+    wx.showModal({
+      title: '删除草稿',
+      content: '删除后原始资料与图片会一并清除，不能恢复。确定不要这份草稿了吗？',
+      confirmText: '删除',
+      confirmColor: '#b23c33',
+      success: (res) => {
+        if (!res.confirm) return
+        api.discardPlanDraft(draft.id)
+          .then(() => {
+            wx.showToast({ title: '草稿已删除', icon: 'success' })
+            this.loadDrafts()
+          })
+          .catch(() => {})
+      }
+    })
   },
 
   /* ---------- 资料输入 ---------- */
@@ -840,6 +919,8 @@ Component({
       )
       .then((result) => {
         this.setData({ busy: false, stage: 3 })
+        // 确认后该草稿已不再是待核对状态，同步刷新列表入口
+        this.loadDrafts()
         if (this.data.purpose === 'family') {
           this.setData({
             inviteCode: (result && result.inviteCode) || '',

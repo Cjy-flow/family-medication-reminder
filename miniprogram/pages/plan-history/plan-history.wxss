@@ -191,3 +191,19 @@
   color: #98a0ad;
   line-height: 1.7;
 }
+
+.ph-resume-btn {
+  margin: 16rpx 0 0;
+  height: 64rpx;
+  line-height: 64rpx;
+  padding: 0 32rpx;
+  border-radius: 12rpx;
+  background: #2f7bf6;
+  color: #fff;
+  font-size: 26rpx;
+  text-align: center;
+}
+
+.ph-resume-btn::after {
+  border: none;
+}

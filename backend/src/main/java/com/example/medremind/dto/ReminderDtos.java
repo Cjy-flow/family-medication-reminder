@@ -56,7 +56,9 @@ public final class ReminderDtos {
         String planStartDate,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer planDurationDays,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer planIntervalDays,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String planDeletedAt) { }
+        @JsonInclude(JsonInclude.Include.NON_NULL) String planDeletedAt,
+        /** 计划暂停时刻：NULL=正常；非 NULL=已暂停（前端显示状态并给"恢复"入口） */
+        @JsonInclude(JsonInclude.Include.NON_NULL) String planPausedAt) { }
 
     /* ------------------------------- 写操作入参 ------------------------------- */
 
@@ -168,9 +170,17 @@ public final class ReminderDtos {
                                @JsonInclude(JsonInclude.Include.NON_NULL) Integer durationDays,
                                List<String> times, String dosageText, String medicineId,
                                int pendingCount, boolean deleted, boolean canEdit,
+                               boolean paused,
                                @JsonInclude(JsonInclude.Include.NON_NULL) String blockReason) { }
 
     public record CalendarRange(String firstMonth, String lastMonth) { }
+
+    /** 暂停计划：未来待服剂次被作废（保留历史事实），恢复时重新排期 */
+    public record PausePlanResult(String planId, String medicineName, int cancelledTasks) { }
+
+    /** 恢复计划：按排期规则重算，暂停期间错过的剂次记为跳过（不视为漏服） */
+    public record ResumePlanResult(String planId, String medicineName,
+                                   int added, int restored, int skippedDuringPause) { }
 
     /** rate 为百分比、保留一位小数；expected 为 0 时为 null，而不是 0——0% 和"没有应服"是两回事 */
     public record CalendarSummary(int expected, int taken, int missed, int skipped, int pending,

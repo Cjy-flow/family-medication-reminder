@@ -18,7 +18,7 @@ public class PlanHistoryController {
     @GetMapping
     public Map<String,Object> list(@AuthenticationPrincipal User user,@RequestParam String profileId,@RequestParam(defaultValue="ALL") String status,@RequestParam(defaultValue="") String keyword,@RequestParam(defaultValue="1") int page){
         profiles.requirePermission(user,profileId,"VIEW_REMINDERS");
-        if(!Set.of("ALL","ENDED","STOPPED","DELETED").contains(status)||page<1||page>10000||keyword.length()>160)throw new BusinessException("INVALID_HISTORY_QUERY","历史计划查询条件有误",HttpStatus.BAD_REQUEST);
+        if(!Set.of("ALL","ENDED","PAUSED","STOPPED","DELETED").contains(status)||page<1||page>10000||keyword.length()>160)throw new BusinessException("INVALID_HISTORY_QUERY","历史计划查询条件有误",HttpStatus.BAD_REQUEST);
         return history.list(profileId,status,keyword.trim(),page);
     }
     @GetMapping("/{id}")

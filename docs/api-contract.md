@@ -79,12 +79,22 @@
 |---|---|---|
 | POST | `/reminders/otc` | 创建本人/授权监护人 OTC 提醒 |
 | GET | `/reminders` | 查询当前档案提醒 |
-| GET | `/reminders/calendar` | 按月汇总服药日历；`missedMinutes` 为本机漏服判定时长（5~1440，缺省 60） |
+| GET | `/reminders/calendar` | 按月汇总服药日历；`missedMinutes` 为本机漏服判定时长（5~1440，缺省 60）；计划卡带 `paused` 标记 |
 | POST | `/reminders/{id}/actions` | 已服、漏服、跳过、延后、部分服用 |
+| PUT | `/reminders/plans/{planId}` | 修改服药时间点（可同时改剂量），未来排期随之重算 |
+| PUT | `/reminders/plans/{planId}/cycle` | 调整周期（持续天数 / 间隔天数），排期随之重算 |
+| PUT | `/reminders/plans/{planId}/medicine` | 更正药品 |
+| POST | `/reminders/plans/{planId}/pause` | **暂停提醒**（`V29`）：置 `paused_at`，作废未来的待服剂次，返回 `cancelledTasks`；已过时刻未确认的剂次保留，暂停不能当作逃避补记的开关 |
+| POST | `/reminders/plans/{planId}/resume` | **恢复提醒**（`V29`）：清暂停标记，按 `schedule_rule` 的时间点重算排期（读不到才退回任务反推），返回 `{added, restored, skippedDuringPause}`；暂停期间错过的剂次记为「跳过」而非漏服 |
+| DELETE | `/reminders/plans/{planId}` | **停止计划**（软删除，不可恢复）：作废待服剂次、保留已发生的服药记录 |
 | GET | `/medication-records` | 查询不可变服药记录 |
 | GET | `/admin/alarms` | 管理员查询告警 |
 | POST | `/admin/alarms/{id}/actions` | 处置、关闭、误报或升级告警 |
 | GET | `/admin/audit-logs` | 管理员查询审计留痕（操作人、动作、对象、结果） |
+
+**档案 / 计划 / 提醒 / 记录四层关系**：档案（`medication_profiles`）是「谁的容器」，计划（`medication_plans`）是「怎么吃的规则」（药名、用量、时刻、周期、库存），提醒任务（`reminder_tasks`）是规则按日期实例化的「哪天哪刻叫你」，服药记录是不可变的确认事实。提醒永远从计划派生，没有独立于计划的提醒开关——`uk_plan_schedule(plan_id, scheduled_at)` 唯一键保证同一计划同一时刻只有一条任务。改计划时通过 `reconcile` 重算未来排期，已发生的记录一律不动。
+
+**计划三态（ACTIVE / PAUSED / STOPPED）**：`paused_at` 为空且未软删除即 `ACTIVE`；`POST /pause` 置 `paused_at` 进入 `PAUSED`（可逆，随时 `/resume`）；`DELETE` 置 `deleted_at` 进入 `STOPPED`（不可逆，只留历史）。暂停与停止都只作废**未来待服**剂次，区别在于能否恢复、以及暂停期间错过的剂次记为「跳过」而非「漏服」。过往计划查询新增 `PAUSED` 状态标签，可在历史里直接恢复。已暂停计划重复 `/pause`、未暂停计划 `/resume` 均返回 409。
 
 日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`；今天的剂次保持待服，留给本日内补记，是否自动落成记录由「超时自动记录漏服」开关决定。**延后谱系按一个剂次归并，且终态优先**：一剂「延后后已服用」的药记为 `COMPLETED`，不会被算成延后或漏服。
 
@@ -95,10 +105,20 @@
 | POST | `/plan-imports/extract` | multipart：`file` + `profileId` / `familyMode` / `sourceType` / `text` / `consent`，用于药盒、纸质、截图等**带图**资料 |
 | POST | `/plan-imports/extract-text` | JSON：同上但无文件，用于语音转写后的文本或长文本粘贴 |
 | POST | `/plan-imports/manual` | 表单填写：不识别，直接按手填内容建草稿 |
+| GET | `/plan-imports` | **我的待核对草稿**：返回 `DraftSummary[]`（id / sourceType / purpose / profileId / createdAt / summary / candidateCount / imageAvailable），只列本人的 `PENDING` 计划类草稿，按时间倒序最多 20 条 |
+| GET | `/plan-imports/{id}` | 取回完整草稿（`originalText` / `candidates` / `model` / `imageAvailable`），用于「继续编辑」；只允许本人的 `PENDING` 草稿 |
 | POST | `/plan-imports/{id}/confirm` | 人工核对后确认：`confirmed` 必须为 true，逐项提交 `plans`；本人模式建提醒，家人模式返回家庭计划码 |
+| DELETE | `/plan-imports/{id}` | **丢弃草稿**：置 `DISCARDED` 并清空原文与图片，返回 `{id, status, imageCleared}` |
 | GET | `/plan-sources/{id}/image` | 读取草稿关联的原始图片（仅本人，不缓存） |
 
 `sourceType` 白名单：`VOICE`、`LONG_TEXT`、`DRUG_PACKAGE`、`PAPER`、`SCREENSHOT`（`MANUAL` 只走 `/manual`）。两种入口的规则差异只在传输层——纯文本没有文件，硬拼 multipart 容易在客户端出错，因此单独给一个 JSON 端点；服务端复用同一套 `extract` 逻辑，鉴权、频次限制（每人每小时 30 次）、审计完全一致。
+
+**草稿生命周期（`V29`）**：`plan_imports.status` 取 `PENDING`（默认）→ `CONFIRMED`（确认生成计划）/ `DISCARDED`（用户主动丢弃或 7 天超时清理）。设计要点：
+
+- **可以不立即应用**：草稿建好后不会自动排提醒，只有 `confirm` 才创建计划；中途离开小程序可随时通过 `GET /plan-imports` 回到「我的草稿」继续编辑或删除。
+- **丢弃不删行**：审计需要保留「谁在何时放弃了哪份资料」，但原文与原始图片属于个人健康信息，必须一并清空（脱敏留行）；`CREDENTIAL` 认证材料不走清理，避免破坏审核取证链。
+- **状态不可逆**：`DISCARDED` 草稿的详情与 `confirm` 都返回 404，不能复活；`CONFIRMED` 草稿的 `confirm` 幂等返回同一批 `planId`，不会重复建计划；对已确认草稿再 `DELETE`/`GET` 返回 409。
+- **自动清理**：Quartz `planImportCleanupJob` 每天把超过 7 天仍未确认的 `PENDING` 草稿批量置为 `DISCARDED` 并脱敏，避免含 `MEDIUMBLOB` 原图的孤儿草稿永久留库。
 
 草稿只作为识别结果：`candidates` 里缺失的时刻、间隔会留空并写进 `uncertainties`，必须由用户补齐后才能确认。本人计划只允许落在他自己的 `SELF` 档案；为他人建立必须走家人模式生成计划码，不直接写对方档案。
 

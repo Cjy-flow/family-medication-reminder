@@ -1,5 +1,7 @@
 package com.example.medremind.repository;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -31,23 +33,26 @@ public class ReminderRepository {
         String planStatus, String deletedAt,
         String scheduledAt, String status, String postponedUntil, String sourceTaskId,
         /** 档案显示名：列表要直接展示，避免前端再拉一次档案列表来对照 */
-        String profileName) { }
+        String profileName,
+        /** 计划暂停时刻（ISO）：NULL=正常运行；非 NULL=已暂停，前端据此显示状态与"恢复"入口 */
+        String planPausedAt) { }
 
     /**
-     * 计划周期字段在库里是 schedule_rule 这个 JSON 容器里的键，
-     * 用 JSON_EXTRACT 直接在 SQL 里取，避免把整份 JSON 拉到 Java 再解析——
-     * 那样一旦某个键缺失，就会在服务层炸成 NullPointerException 而不是取到 NULL。
+     * 计划周期字段在库里是 schedule_rule 这个 JSON 容器里的键。
+     *
+     * 曾经用 MySQL 的 JSON_EXTRACT 直接在 SQL 里取，直到测试第一次真实跑到这条查询
+     * 才发现 H2 没有这个函数（此前所有测试都 mock 掉了仓储层，SQL 从未在测试库执行过）。
+     * 现在改为把 JSON 原文取回、在 Java 里解析：跨库一致，缺键时也能在这里兜成 NULL，
+     * 而不是让一条旧数据把整列查询炸成 500。
      */
     private static final String BASE_SQL = """
         SELECT t.id, t.plan_id, t.scheduled_at, t.status, t.postponed_until, t.source_task_id,
                p.profile_id, p.medicine_id, p.dosage_text, p.frequency_text, p.source_type,
                p.prescription_version_id, p.special_request_id, p.start_date, p.end_date,
-               p.status AS plan_status, p.deleted_at,
+               p.status AS plan_status, p.deleted_at, p.paused_at, p.schedule_rule,
                m.display_name AS medicine_name,
                pr.display_name AS profile_name,
-               COALESCE((SELECT o.provided_name FROM plan_origins o WHERE o.plan_id=p.id),creator.display_name) AS creator_name,
-               CAST(JSON_UNQUOTE(JSON_EXTRACT(p.schedule_rule, '$.durationDays')) AS UNSIGNED) AS duration_days,
-               CAST(JSON_UNQUOTE(JSON_EXTRACT(p.schedule_rule, '$.intervalDays')) AS UNSIGNED) AS interval_days
+               COALESCE((SELECT o.provided_name FROM plan_origins o WHERE o.plan_id=p.id),creator.display_name) AS creator_name
           FROM reminder_tasks t
           JOIN medication_plans p ON p.id = t.plan_id
           JOIN medicines m ON m.id = p.medicine_id
@@ -56,9 +61,28 @@ public class ReminderRepository {
         """;
 
     private final JdbcTemplate jdbc;
+    private final ObjectMapper json;
 
-    public ReminderRepository(JdbcTemplate jdbc) {
+    public ReminderRepository(JdbcTemplate jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    /** 解析 schedule_rule 里的整数字段；缺键、空值或格式异常都返回 null，交给上层兜底 */
+    private Integer ruleInteger(String rule, String key) {
+        JsonNode node = readRule(rule);
+        return node != null && node.has(key) && node.get(key).canConvertToInt() ? node.get(key).asInt() : null;
+    }
+
+    /** schedule_rule 里的时间点个数；异常或缺失返回 0（调用方按"至少 1 次"兜底） */
+    private int ruleTimesCount(String rule) {
+        JsonNode node = readRule(rule);
+        return node == null || !node.path("times").isArray() ? 0 : node.get("times").size();
+    }
+
+    private JsonNode readRule(String rule) {
+        if (rule == null || rule.isBlank() || "null".equals(rule)) return null;
+        try { return json.readTree(rule); } catch (Exception e) { return null; }
     }
 
     private RowMapper<TaskRow> mapper() {
@@ -76,15 +100,16 @@ public class ReminderRepository {
             rs.getString("creator_name"),
             rs.getString("start_date"),
             rs.getString("end_date"),
-            toInteger(rs.getObject("duration_days")),
-            toInteger(rs.getObject("interval_days")),
+            ruleInteger(rs.getString("schedule_rule"), "durationDays"),
+            ruleInteger(rs.getString("schedule_rule"), "intervalDays"),
             rs.getString("plan_status"),
             iso(rs.getTimestamp("deleted_at")),
             iso(rs.getTimestamp("scheduled_at")),
             rs.getString("status"),
             iso(rs.getTimestamp("postponed_until")),
             rs.getString("source_task_id"),
-            rs.getString("profile_name"));
+            rs.getString("profile_name"),
+            iso(rs.getTimestamp("paused_at")));
     }
 
     /**
@@ -419,15 +444,14 @@ public class ReminderRepository {
         return jdbc.query("""
             SELECT p.id, p.medicine_id, m.display_name, p.dosage_text, p.dose_amount, p.dose_unit,
                    p.total_quantity, COALESCE(p.remaining_quantity, p.total_quantity) AS remaining_quantity,
-                   p.quantity_unit, p.expiry_date,
-                   COALESCE(JSON_LENGTH(p.schedule_rule, '$.times'), 1) AS times_count,
-                   COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(p.schedule_rule, '$.intervalDays')) AS UNSIGNED), 1) AS interval_days
+                   p.quantity_unit, p.expiry_date, p.schedule_rule
               FROM medication_plans p
               JOIN medicines m ON m.id = p.medicine_id
              WHERE p.profile_id = ? AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
              ORDER BY p.created_at
             """, (rs, index) -> {
             java.sql.Date expiry = rs.getDate("expiry_date");
+            String rule = rs.getString("schedule_rule");
             return new PlanInventory(
                 rs.getString("id"), rs.getString("medicine_id"), rs.getString("display_name"),
                 rs.getString("dosage_text"),
@@ -435,7 +459,8 @@ public class ReminderRepository {
                 rs.getBigDecimal("total_quantity"), rs.getBigDecimal("remaining_quantity"),
                 rs.getString("quantity_unit"),
                 expiry == null ? null : expiry.toLocalDate().toString(),
-                Math.max(1, rs.getInt("times_count")), Math.max(1, rs.getInt("interval_days")));
+                Math.max(1, ruleTimesCount(rule)),
+                Math.max(1, ruleInteger(rule, "intervalDays") == null ? 1 : ruleInteger(rule, "intervalDays")));
         }, profileId);
     }
 
@@ -482,18 +507,48 @@ public class ReminderRepository {
 
     /** 计划级编辑所需的最小信息 */
     public record PlanRef(String id, String profileId, String medicineId, String medicineName,
-                          String sourceType, String deletedAt, String createdBy) { }
+                          String sourceType, String deletedAt, String createdBy, String pausedAt) { }
 
     public PlanRef findPlan(String planId) {
         return jdbc.query("""
-            SELECT p.id, p.profile_id, p.medicine_id, m.display_name AS medicine_name, p.source_type, p.deleted_at, p.created_by
+            SELECT p.id, p.profile_id, p.medicine_id, m.display_name AS medicine_name, p.source_type, p.deleted_at, p.created_by, p.paused_at
               FROM medication_plans p
               JOIN medicines m ON m.id = p.medicine_id
              WHERE p.id = ?
             """,
             (rs, index) -> new PlanRef(rs.getString("id"), rs.getString("profile_id"), rs.getString("medicine_id"),
-                rs.getString("medicine_name"), rs.getString("source_type"), iso(rs.getTimestamp("deleted_at")), rs.getString("created_by")),
+                rs.getString("medicine_name"), rs.getString("source_type"), iso(rs.getTimestamp("deleted_at")),
+                rs.getString("created_by"), iso(rs.getTimestamp("paused_at"))),
             planId).stream().findFirst().orElse(null);
+    }
+
+    /* ------------------------------ 暂停与恢复 ------------------------------ */
+
+    /** 暂停计划：只标记时刻，不动 status——"已暂停"与"已停止"是两件事，后者不可恢复 */
+    public void pausePlan(String planId) {
+        jdbc.update("UPDATE medication_plans SET paused_at = NOW() WHERE id = ?", planId);
+    }
+
+    /** 恢复计划：清掉暂停标记，排期由服务层按 schedule_rule 重算 */
+    public void clearPausedAt(String planId) {
+        jdbc.update("UPDATE medication_plans SET paused_at = NULL WHERE id = ?", planId);
+    }
+
+    /**
+     * 作废该计划未来仍待服的剂次（暂停用）。与删除计划的 cancelPendingTasksOfPlan 相比：
+     * 只动未来、保留 POSTPONED 根任务——暂停前已经延后的谱系不做破坏，"取消延后"仍可用。
+     */
+    public int cancelFuturePendingTasks(String planId) {
+        return jdbc.update("UPDATE reminder_tasks SET status = 'CANCELLED', postponed_until = NULL "
+            + "WHERE plan_id = ? AND status = 'PENDING' AND scheduled_at > ?",
+            planId, Timestamp.valueOf(LocalDateTime.now()));
+    }
+
+    /** 计划的排期规则原文（JSON），恢复时从这里取 times / intervalDays / durationDays */
+    public String planRule(String planId) {
+        List<String> rows = jdbc.queryForList("SELECT schedule_rule FROM medication_plans WHERE id = ?",
+            String.class, planId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     /**

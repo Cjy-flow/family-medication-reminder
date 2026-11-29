@@ -20,11 +20,13 @@ function aggregate(rows) {
         durationDays: row.planDurationDays || row.durationDays || 0,
         intervalDays: row.planIntervalDays || row.intervalDays || 1,
         taskCount: 0,
-        timesSet: {}
+        timesSet: {},
+        paused: false
       }
     }
     const plan = map[row.planId]
     plan.taskCount++
+    plan.paused = plan.paused || !!row.planPausedAt
     const time = fmt.timeText(row.scheduledAt)
     if (time !== '--:--') plan.timesSet[time] = true
   })
@@ -175,7 +177,7 @@ Page({
     const plan = this.data.plans[index]
     wx.showModal({
       title: '停止计划',
-      content: '停止「' + plan.medicineName + '」后，待服剂次会作废，已发生的服药记录会原样保留，可在「过往计划」中溯源。',
+      content: '停止「' + plan.medicineName + '」后，待服剂次会作废，已发生的服药记录会原样保留，可在「过往计划」中溯源。若只是暂时不想被提醒，请选「暂停提醒」。',
       confirmText: '停止计划',
       confirmColor: '#b23c33',
       success: (res) => {
@@ -185,6 +187,35 @@ Page({
           .then(() => {
             wx.hideLoading()
             wx.showToast({ title: '计划已停止', icon: 'success' })
+            return this.load()
+          })
+          .catch(() => wx.hideLoading())
+      }
+    })
+  },
+
+  /** 暂停与恢复是同一组互斥状态的两个方向，共用一个处理入口 */
+  pauseResume(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const mode = e.currentTarget.dataset.mode
+    const plan = this.data.plans[index]
+    if (!plan) return
+    const pause = mode === 'pause'
+    wx.showModal({
+      title: pause ? '暂停提醒' : '恢复提醒',
+      content: pause
+        ? '暂停「' + plan.medicineName + '」后，未来的待服提醒会作废，计划与已记录的服药事实保留，之后可随时恢复。'
+        : '恢复「' + plan.medicineName + '」后，将按原时间规则继续提醒；暂停期间错过的剂次记为「跳过」，不算漏服。',
+      confirmText: pause ? '暂停' : '恢复',
+      confirmColor: '#2f6fed',
+      success: (res) => {
+        if (!res.confirm) return
+        wx.showLoading({ title: '提交中' })
+        ;(pause ? api.pausePlan(plan.planId) : api.resumePlan(plan.planId))
+          .then(() => {
+            wx.hideLoading()
+            wx.showToast({ title: pause ? '提醒已暂停' : '提醒已恢复', icon: 'success' })
+            // 暂停后该计划不再有待服剂次，会从本列表消失；恢复后重新出现
             return this.load()
           })
           .catch(() => wx.hideLoading())

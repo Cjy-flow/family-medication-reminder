@@ -29,6 +29,7 @@ public class QuartzConfig {
     public static final String DELIVERY_JOB = "reminderDeliveryJob";
     public static final String MISSED_JOB = "missedDoseAlertJob";
     public static final String EXPIRY_JOB = "expiryAlertJob";
+    public static final String DRAFT_CLEANUP_JOB = "planImportCleanupJob";
 
     /** Job 由 Quartz 实例化，需要这个 Factory 才能把 Service 注入进去 */
     @Bean
@@ -90,6 +91,26 @@ public class QuartzConfig {
         return TriggerBuilder.newTrigger()
             .forJob(expiryAlertJobDetail())
             .withIdentity("expiryAlertTrigger")
+            .withSchedule(SimpleScheduleBuilder.simpleSchedule()
+                .withIntervalInSeconds(21600)
+                .repeatForever())
+            .build();
+    }
+
+    /** 计划草稿清理：每 6 小时作废超过 7 天未确认的草稿（含原始图片脱敏） */
+    @Bean
+    public JobDetail planImportCleanupJobDetail() {
+        return JobBuilder.newJob(com.example.medremind.job.PlanImportCleanupJob.class)
+            .withIdentity(DRAFT_CLEANUP_JOB)
+            .storeDurably()
+            .build();
+    }
+
+    @Bean
+    public Trigger planImportCleanupTrigger() {
+        return TriggerBuilder.newTrigger()
+            .forJob(planImportCleanupJobDetail())
+            .withIdentity("planImportCleanupTrigger")
             .withSchedule(SimpleScheduleBuilder.simpleSchedule()
                 .withIntervalInSeconds(21600)
                 .repeatForever())

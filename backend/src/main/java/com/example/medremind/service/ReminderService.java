@@ -53,11 +53,14 @@ public class ReminderService {
     private final ReminderRepository reminders;
     private final MedicationProfileService profiles;
     private final AuditService audit;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
-    public ReminderService(ReminderRepository reminders, MedicationProfileService profiles, AuditService audit) {
+    public ReminderService(ReminderRepository reminders, MedicationProfileService profiles, AuditService audit,
+                           com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
         this.reminders = reminders;
         this.profiles = profiles;
         this.audit = audit;
+        this.objectMapper = objectMapper;
     }
 
     /**
@@ -600,6 +603,81 @@ public class ReminderService {
         return new ReminderDtos.DeletePlanResult(planId, true, plan.medicineName(), cancelled, keptFacts);
     }
 
+    /* ------------------------------ 暂停与恢复 ------------------------------ */
+
+    /**
+     * 暂停计划：提醒配置保留，只是不再到点提醒。
+     *
+     * 与"停止计划"（软删除，不可恢复）是两个层级：暂停面向"这几天不想被提醒、
+     * 过几天继续吃"的场景。暂停只作废**未来**的待服剂次——已经过了时间点还没确认
+     * 的剂次原样保留，漏服补提醒照常工作，暂停不能成为逃避补记的开关。
+     */
+    @Transactional
+    public ReminderDtos.PausePlanResult pausePlan(User user, String planId) {
+        ReminderRepository.PlanRef plan = editablePlan(user, planId, "EDIT_OWN_REMINDER");
+        if (plan.pausedAt() != null) {
+            throw new BusinessException("PLAN_ALREADY_PAUSED", "该计划已处于暂停状态", HttpStatus.CONFLICT);
+        }
+        reminders.pausePlan(planId);
+        int cancelled = reminders.cancelFuturePendingTasks(planId);
+
+        audit.record(user, "REMINDER_PLAN_PAUSE", "用药提醒", planId, "SUCCESS",
+            Map.of("medicineName", plan.medicineName(), "cancelled", cancelled));
+        return new ReminderDtos.PausePlanResult(planId, plan.medicineName(), cancelled);
+    }
+
+    /**
+     * 恢复计划：清掉暂停标记，再按排期规则重算。
+     *
+     * 时刻优先读 schedule_rule——暂停时未来的剂次全部作废，从任务反推会得到空列表，
+     * 把用户的三个服药时间变成兜底的 8:00 就成了事故。规则读不到时才退回任务反推。
+     * 暂停期间错过的剂次会由 reconcile 记为"跳过"而不是"漏服"：用户主动暂停不算依从性差。
+     */
+    @Transactional
+    public ReminderDtos.ResumePlanResult resumePlan(User user, String planId) {
+        ReminderRepository.PlanRef plan = editablePlan(user, planId, "EDIT_OWN_REMINDER");
+        if (plan.pausedAt() == null) {
+            throw new BusinessException("PLAN_NOT_PAUSED", "该计划未暂停，无需恢复", HttpStatus.CONFLICT);
+        }
+        reminders.clearPausedAt(planId);
+
+        List<TaskRow> all = reminders.findTasksOfPlans(List.of(planId));
+        if (all.isEmpty()) {
+            throw new BusinessException("REMINDER_PLAN_NOT_FOUND", "该用药计划没有任何提醒", HttpStatus.NOT_FOUND);
+        }
+        TaskRow sample = all.get(0);
+        List<String> times = timesFromRule(planId);
+        if (times.isEmpty()) times = timesOf(all);
+        if (times.isEmpty()) times = List.of("08:00");
+        int intervalDays = sample.intervalDays() == null ? 1 : sample.intervalDays();
+        int durationDays = durationOf(sample);
+        LocalDate start = orToday(sample.startDate());
+
+        Reconcile reconcile = reconcile(user, plan, times, intervalDays, durationDays, start, "恢复计划");
+
+        audit.record(user, "REMINDER_PLAN_RESUME", "用药提醒", planId, "SUCCESS",
+            Map.of("medicineName", plan.medicineName(), "added", reconcile.added(),
+                "restored", reconcile.restored(), "skipped", reconcile.keptFacts().size()));
+        return new ReminderDtos.ResumePlanResult(planId, plan.medicineName(),
+            reconcile.added(), reconcile.restored(), reconcile.keptFacts().size());
+    }
+
+    /** 从 schedule_rule 读回时间点；规则缺失、为空或格式异常时返回空列表，由调用方退回任务反推 */
+    private List<String> timesFromRule(String planId) {
+        String rule = reminders.planRule(planId);
+        if (rule == null || rule.isBlank() || "null".equals(rule)) return List.of();
+        try {
+            Map<?, ?> parsed = objectMapper.readValue(rule, Map.class);
+            if (parsed.get("times") instanceof List<?> list && !list.isEmpty()) {
+                return normalizeTimes(list.stream().map(String::valueOf).toList());
+            }
+        } catch (Exception ignored) {
+            // 规则缺失/脏时间（normalizeTimes 会抛参数异常）：一并走兜底路径，
+            // 恢复功能不该因为一条旧数据而失败；正常入口写规则前都经过校验
+        }
+        return List.of();
+    }
+
     /* ------------------------------- 服药记录 ------------------------------- */
 
     @Transactional(readOnly = true)
@@ -996,7 +1074,7 @@ public class ReminderService {
                 colorOf(colorOrder, planId), sample.frequencyText(),
                 sample.intervalDays() == null ? 1 : sample.intervalDays(),
                 sample.startDate(), planDurationDays(sample), times, sample.dosageText(), sample.medicineId(),
-                tally[0], sample.deletedAt() != null, block == null, block));
+                tally[0], sample.deletedAt() != null, block == null, sample.planPausedAt() != null, block));
         }
         plans.sort(Comparator.comparing(ReminderDtos.CalendarPlan::startDate,
             Comparator.nullsLast(Comparator.naturalOrder())));
@@ -1106,7 +1184,7 @@ public class ReminderService {
             postponeCount, Math.max(0, MAX_POSTPONE_TIMES - postponeCount),
             root.scheduledAt(), cancel.targetAt(), cancel.allowed(), cancel.reason(),
             row.startDate(), planDurationDays(row), row.intervalDays() == null ? 1 : row.intervalDays(),
-            row.deletedAt());
+            row.deletedAt(), row.planPausedAt());
     }
 
     /**

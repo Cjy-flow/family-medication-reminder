@@ -69,6 +69,13 @@
     <text class="ph-line">服药时间 {{item.timesText}}</text>
     <text class="ph-line">{{item.startDate || '—'}} 至 {{item.endText}}</text>
     <text class="ph-line ph-source">{{item.sourceText}}</text>
+    <button
+      wx:if="{{item.historyStatus === 'PAUSED'}}"
+      class="ph-resume-btn"
+      data-id="{{item.id}}"
+      data-name="{{item.medicineName}}"
+      catchtap="resumePausedPlan"
+    >恢复提醒</button>
     <text class="ph-more">{{detailId === item.id ? '收起溯源' : '查看溯源 ›'}}</text>
   </view>
 

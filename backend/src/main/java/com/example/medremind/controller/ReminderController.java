@@ -124,6 +124,22 @@ public class ReminderController {
     }
 
     /**
+     * 暂停计划：保留提醒配置，作废未来的待服剂次；已过期未确认的剂次照常走漏服逻辑。
+     */
+    @PostMapping("/plans/{planId}/pause")
+    public ReminderDtos.PausePlanResult pausePlan(@AuthenticationPrincipal User user, @PathVariable String planId) {
+        return reminders.pausePlan(user, planId);
+    }
+
+    /**
+     * 恢复已暂停的计划：按排期规则重算；暂停期间错过的剂次记为跳过（不算漏服）。
+     */
+    @PostMapping("/plans/{planId}/resume")
+    public ReminderDtos.ResumePlanResult resumePlan(@AuthenticationPrincipal User user, @PathVariable String planId) {
+        return reminders.resumePlan(user, planId);
+    }
+
+    /**
      * 删除计划（软删除）。
      * 待服剂次作废、已处理的剂次原样保留——删计划不该抹掉已经发生的事。
      */
