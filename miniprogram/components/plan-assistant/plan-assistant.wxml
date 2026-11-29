@@ -202,9 +202,27 @@
             <text class="med-tool-hint">扫码只匹配药名，仍需核对</text>
           </view>
 
-          <view class="field">
+          <view class="field-block">
             <text class="field-label">用法用量</text>
-            <input class="field-input" placeholder-class="ph" value="{{item.dosageText}}" data-index="{{ci}}" data-field="dosageText" bindinput="onField" placeholder="仅填已有医嘱或说明，不自行推断" maxlength="200" />
+            <view class="chips dose-timing">
+              <view class="chip {{item.timing === 'BEFORE' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="BEFORE" bindtap="pickTiming">饭前服</view>
+              <view class="chip {{item.timing === 'AFTER' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="AFTER" bindtap="pickTiming">饭后服</view>
+              <view class="chip {{item.timing === 'BEDTIME' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="BEDTIME" bindtap="pickTiming">睡前服</view>
+              <view class="chip {{item.timing === 'ANY' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="ANY" bindtap="pickTiming">不限</view>
+            </view>
+            <view class="dose-line">
+              <text class="dose-prefix">一次</text>
+              <input class="field-input dose-amount" type="digit" placeholder-class="ph" value="{{item.doseAmount}}" data-index="{{ci}}" data-field="doseAmount" bindinput="onDoseInput" placeholder="1" maxlength="6" />
+              <picker range="{{doseUnits}}" value="{{item.doseUnitIndex}}" data-index="{{ci}}" bindchange="onDoseUnitChange">
+                <view class="dose-unit">{{item.doseUnit || '片'}}<text class="dose-unit-arrow">▾</text></view>
+              </picker>
+              <view class="dose-summary">
+                <text>每日 {{item.timesPerDay || 0}} 次</text>
+                <text wx:if="{{item.durationDays}}"> · 共 {{item.durationDays}} 天</text>
+              </view>
+            </view>
+            <text class="field-hint">每日次数由下方「服药时间」决定，疗程由「持续天数」决定。</text>
+            <text class="dose-original" wx:if="{{item.dosageText && !item.structured}}">识别原文：{{item.dosageText}}</text>
           </view>
 
           <view class="field-block">
@@ -281,10 +299,8 @@
           </view>
           <view class="stock-body" wx:if="{{item.stockOpen}}">
             <view class="stock-note">登记后可在统计里查看剩余量与预计可用天数，并在到期前收到预警。</view>
-            <view class="stock-row">
-              <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.doseAmount}}" data-index="{{ci}}" data-field="doseAmount" bindinput="onField" placeholder="每次剂量" />
-              <input class="field-input stock-input" placeholder-class="ph" value="{{item.doseUnit}}" data-index="{{ci}}" data-field="doseUnit" bindinput="onField" placeholder="剂量单位" maxlength="16" />
-            </view>
+            <view class="stock-note" wx:if="{{item.doseAmount}}">每次剂量：{{item.doseAmount}} {{item.doseUnit || '片'}}（在上方「用法用量」修改）</view>
+            <view class="stock-note" wx:else>先在上方「用法用量」填写一次剂量，剩余量的估算会更准确。</view>
             <view class="stock-row">
               <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.totalQuantity}}" data-index="{{ci}}" data-field="totalQuantity" bindinput="onField" placeholder="整盒数量" />
               <input class="field-input stock-input" placeholder-class="ph" value="{{item.quantityUnit}}" data-index="{{ci}}" data-field="quantityUnit" bindinput="onField" placeholder="数量单位" maxlength="16" />

@@ -43,6 +43,36 @@ const INTERVAL_PRESETS = [
   { value: 2, label: '隔天' }
 ]
 
+/**
+ * 用法用量拆成「时机 + 单次剂量」两个可点选的字段：
+ * 次数来自服药时间 chips，疗程来自持续天数，避免同一件事三处输入。
+ */
+const TIMING_LABELS = {
+  BEFORE: '饭前服',
+  AFTER: '饭后服',
+  BEDTIME: '睡前服',
+  ANY: '服药时间不限'
+}
+const DOSE_UNITS = ['片', '粒', '袋', '支', '毫升', '滴', '喷']
+
+/** 从模型/草稿给的自由文本里回填结构化字段；解析不到就保留原文，不猜 */
+function parseDosage(text) {
+  const raw = String(text || '')
+  const timing = /饭前/.test(raw) ? 'BEFORE'
+    : /饭后/.test(raw) ? 'AFTER'
+      : /睡前/.test(raw) ? 'BEDTIME'
+        : ''
+  const match = raw.match(/(?:一次|每次)\s*([\d.]+)\s*(片|粒|袋|支|毫升|ml|滴|喷)/i)
+  let doseUnit = match ? match[2] : ''
+  // 统一成下拉里的写法，否则 picker 找不到当前项
+  if (/^ml$/i.test(doseUnit)) doseUnit = '毫升'
+  return {
+    timing,
+    doseAmount: match ? match[1] : '',
+    doseUnit
+  }
+}
+
 let candidateSeq = 0
 
 /**
@@ -58,7 +88,9 @@ function withTimes(candidate) {
       on: times.indexOf(p.time) >= 0
     })),
     extraTimes: times.filter((t) => !PRESET_TIMES.some((p) => p.time === t)),
-    timesText: times.join('、')
+    timesText: times.join('、'),
+    // 用法用量里的「每日 N 次」直接由时刻数量派生，用户不用再数一遍
+    timesPerDay: times.length
   })
 }
 
@@ -78,10 +110,14 @@ function blankCandidate() {
     // 库存与有效期：与「新建用药提醒」同口径，选填；不填就不做剩余量与到期预警
     doseAmount: '',
     doseUnit: '',
+    doseUnitIndex: 0,
     totalQuantity: '',
     quantityUnit: '',
     expiryDate: '',
-    stockOpen: false
+    stockOpen: false,
+    // 结构化用法用量：timing 为空表示用户还没选，此时保留模型给的 dosageText 原文
+    timing: '',
+    structured: false
   })
 }
 
@@ -127,6 +163,7 @@ Component({
     methods: METHODS,
     durationPresets: DURATION_PRESETS,
     intervalPresets: INTERVAL_PRESETS,
+    doseUnits: DOSE_UNITS,
     // 药品目录弹层：草稿卡片里点「从目录选择」打开，选中后只回填药名与 medicineId
     pickerOpen: false,
     pickerIndex: 0,
@@ -610,6 +647,14 @@ Component({
       base.medicineId = p.medicineId || ''
       base.medicineName = p.medicineName || ''
       base.dosageText = p.dosageText || ''
+      // 模型给的是自由文本，能解析出「饭前/饭后」和「一次 N 片」就回填成 chips，
+      // 解析不到就保持结构化字段为空，原文仍显示在卡片里，不替用户改写
+      const parsedDose = parseDosage(base.dosageText)
+      base.timing = parsedDose.timing
+      base.doseAmount = p.doseAmount == null ? parsedDose.doseAmount : String(p.doseAmount)
+      base.doseUnit = p.doseUnit || parsedDose.doseUnit
+      base.doseUnitIndex = Math.max(0, DOSE_UNITS.indexOf(base.doseUnit))
+      base.structured = false
       base.times = Array.from(new Set(
         (p.times || []).map((t) => String(t).trim()).filter(Boolean)
       ))
@@ -645,6 +690,54 @@ Component({
     const patch = {}
     patch['candidates[' + index + '].' + field] = e.detail.value
     this.setData(patch)
+    // 持续天数也是用法用量的一部分（共 N 天），改了要同步拼好的文案
+    if (field === 'durationDays') this.syncDosage(index)
+  },
+
+  /* ---------- 草稿：用法用量 ---------- */
+
+  /** 饭前 / 饭后 / 睡前 / 不限，再点一次取消 */
+  pickTiming(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const timing = e.currentTarget.dataset.timing
+    const current = this.data.candidates[index].timing
+    this.setData({ ['candidates[' + index + '].timing']: current === timing ? '' : timing })
+    this.syncDosage(index, true)
+  },
+
+  onDoseInput(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    this.setData({ ['candidates[' + index + '].doseAmount']: e.detail.value })
+    this.syncDosage(index, true)
+  },
+
+  onDoseUnitChange(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const unitIndex = Number(e.detail.value) || 0
+    const unit = this.data.doseUnits[unitIndex] || '片'
+    this.setData({
+      ['candidates[' + index + '].doseUnit']: unit,
+      ['candidates[' + index + '].doseUnitIndex']: unitIndex
+    })
+    this.syncDosage(index, true)
+  },
+
+  /**
+   * 把「时机 + 一次剂量 + 每日次数 + 共几天」拼回 dosageText，后端列仍是可读的一句话。
+   * force=false 时只在用户已经动过结构化控件后同步，避免把模型原文悄悄覆盖掉。
+   */
+  syncDosage(index, force) {
+    const candidate = this.data.candidates[index]
+    if (!candidate || (!candidate.structured && !force)) return
+    const parts = []
+    if (candidate.timing) parts.push(TIMING_LABELS[candidate.timing])
+    if (candidate.doseAmount) parts.push('一次 ' + candidate.doseAmount + ' ' + (candidate.doseUnit || '片'))
+    if ((candidate.times || []).length) parts.push('每日 ' + candidate.times.length + ' 次')
+    if (candidate.durationDays) parts.push('共 ' + candidate.durationDays + ' 天')
+    this.setData({
+      ['candidates[' + index + '].dosageText']: parts.join('，'),
+      ['candidates[' + index + '].structured']: true
+    })
   },
 
   /* ---------- 草稿：时间 / 疗程 ---------- */
@@ -667,6 +760,7 @@ Component({
       times.push(time)
     }
     this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
+    this.syncDosage(index)
   },
 
   addTime(e) {
@@ -683,6 +777,7 @@ Component({
     }
     times.push(time)
     this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
+    this.syncDosage(index)
   },
 
   replaceCandidate(index, next) {
@@ -692,6 +787,7 @@ Component({
   pickDuration(e) {
     const index = Number(e.currentTarget.dataset.index)
     this.setData({ ['candidates[' + index + '].durationDays']: String(e.currentTarget.dataset.value) })
+    this.syncDosage(index)
   },
 
   pickInterval(e) {
