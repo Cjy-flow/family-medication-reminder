@@ -871,8 +871,26 @@
   min-width: 0;
 }
 
-.stock-input + .stock-input {
+/* 数量单位与上方剂量单位同一种点选样式：蓝色胶囊 + ▾，不再手输 */
+.stock-unit-picker {
+  flex: 0 0 auto;
   margin-left: 12rpx;
+}
+
+.stock-unit {
+  height: 68rpx;
+  line-height: 68rpx;
+  padding: 0 20rpx;
+  font-size: 23rpx;
+  color: #2f7bf6;
+  background: #eef5ff;
+  border-radius: 14rpx;
+  white-space: nowrap;
+}
+
+.stock-unit-arrow {
+  margin-left: 6rpx;
+  font-size: 18rpx;
 }
 
 /* 有效期是选填项：选中后右侧给一个「清空」，不能只能改选别的日期 */

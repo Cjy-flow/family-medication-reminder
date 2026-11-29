@@ -284,7 +284,9 @@
             <view class="stock-note" wx:else>先在上方「用法用量」填写一次剂量，剩余量的估算会更准确。</view>
             <view class="stock-row">
               <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.totalQuantity}}" data-index="{{ci}}" data-field="totalQuantity" bindinput="onField" placeholder="整盒数量" />
-              <input class="field-input stock-input" placeholder-class="ph" value="{{item.quantityUnit}}" data-index="{{ci}}" data-field="quantityUnit" bindinput="onField" placeholder="数量单位" maxlength="16" />
+              <picker class="stock-unit-picker" range="{{doseUnits}}" value="{{item.quantityUnitIndex}}" data-index="{{ci}}" bindchange="onQuantityUnitChange">
+                <view class="stock-unit">{{item.quantityUnit || item.doseUnit || '片'}}<text class="stock-unit-arrow">▾</text></view>
+              </picker>
             </view>
             <view class="stock-date">
               <picker class="stock-date-picker" mode="date" value="{{item.expiryDate}}" start="{{today}}" data-index="{{ci}}" bindchange="onExpiry">

@@ -114,7 +114,9 @@ function blankCandidate() {
     doseUnit: '',
     doseUnitIndex: 0,
     totalQuantity: '',
+    // 数量单位与剂量单位共用同一套可选值；留空时展示剂量单位（后端也按此回退）
     quantityUnit: '',
+    quantityUnitIndex: 0,
     expiryDate: '',
     stockOpen: false,
     // 结构化用法用量：timing 为空表示用户还没选，此时保留模型给的 dosageText 原文
@@ -663,6 +665,8 @@ Component({
       base.doseAmount = p.doseAmount == null ? parsedDose.doseAmount : String(p.doseAmount)
       base.doseUnit = p.doseUnit || parsedDose.doseUnit
       base.doseUnitIndex = Math.max(0, DOSE_UNITS.indexOf(base.doseUnit))
+      // 起草时还没有单独的数量单位，先把高亮对齐到剂量单位
+      base.quantityUnitIndex = base.doseUnitIndex
       base.structured = false
       base.times = Array.from(new Set(
         (p.times || []).map((t) => String(t).trim()).filter(Boolean)
@@ -724,11 +728,31 @@ Component({
     const index = Number(e.currentTarget.dataset.index)
     const unitIndex = Number(e.detail.value) || 0
     const unit = this.data.doseUnits[unitIndex] || '片'
-    this.setData({
+    const candidate = this.data.candidates[index]
+    const patch = {
       ['candidates[' + index + '].doseUnit']: unit,
       ['candidates[' + index + '].doseUnitIndex']: unitIndex
-    })
+    }
+    // 数量单位还没单独选过时跟着剂量单位走，picker 打开时高亮项也要对得上
+    if (candidate && !candidate.quantityUnit) {
+      patch['candidates[' + index + '].quantityUnitIndex'] = unitIndex
+    }
+    this.setData(patch)
     this.syncDosage(index, true)
+  },
+
+  /**
+   * 数量单位也用 picker：手输「片/盒/袋」既容易写错，也会让统计口径对不上。
+   * 未主动选过时保持空值，展示上沿用剂量单位，后端同样按此回退。
+   */
+  onQuantityUnitChange(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const unitIndex = Number(e.detail.value) || 0
+    const unit = this.data.doseUnits[unitIndex] || '片'
+    this.setData({
+      ['candidates[' + index + '].quantityUnit']: unit,
+      ['candidates[' + index + '].quantityUnitIndex']: unitIndex
+    })
   },
 
   /**
