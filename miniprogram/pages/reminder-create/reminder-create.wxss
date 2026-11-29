@@ -28,6 +28,29 @@
   color: #5b6474;
 }
 
+/* 标题与「N 个 · 从早到晚」同一行，说明顺序由系统维护 */
+.field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.count {
+  font-size: 20rpx;
+  color: #9aa3b2;
+}
+
+.time-empty {
+  margin-bottom: 14rpx;
+  padding: 18rpx 20rpx;
+  font-size: 21rpx;
+  line-height: 1.7;
+  color: #8a919e;
+  background: #f7f9fc;
+  border: 1rpx dashed #dbe3ee;
+  border-radius: 12rpx;
+}
+
 .value {
   height: 88rpx;
   line-height: 88rpx;
@@ -81,9 +104,21 @@
 }
 
 .add-time {
-  padding: 6rpx 0 4rpx;
-  font-size: 24rpx;
-  color: #4a80c8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18rpx 0;
+  margin-top: 2rpx;
+  font-size: 23rpx;
+  font-weight: 500;
+  color: #2f7bf6;
+  background: #f1f7ff;
+  border: 1rpx dashed #b9d3fb;
+  border-radius: 12rpx;
+}
+
+.add-time:active {
+  background: #e4efff;
 }
 
 .submit {

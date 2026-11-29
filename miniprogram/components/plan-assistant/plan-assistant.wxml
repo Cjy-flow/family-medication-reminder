@@ -226,31 +226,26 @@
           </view>
 
           <view class="field-block">
-            <text class="field-label">服药时间</text>
-            <view class="chips">
+            <view class="field-head">
+              <text class="field-label">服药时间</text>
+              <text class="field-count" wx:if="{{item.times.length}}">{{item.times.length}} 个 · 从早到晚</text>
+            </view>
+            <view class="chips" wx:if="{{item.times.length}}">
               <view
-                wx:for="{{item.timeStates}}"
+                wx:for="{{item.times}}"
                 wx:for-item="t"
-                wx:for-index="ti"
-                wx:key="time"
-                class="chip {{t.on ? 'chip--on' : ''}}"
-                data-index="{{ci}}"
-                data-time="{{t.time}}"
-                bindtap="toggleTime"
-              >{{t.label}} {{t.time}}</view>
-              <view
-                wx:for="{{item.extraTimes}}"
-                wx:for-item="t"
-                wx:for-index="ei"
                 wx:key="*this"
-                class="chip chip--on chip--extra"
+                class="chip chip--on chip--time"
                 data-index="{{ci}}"
                 data-time="{{t}}"
-                bindtap="toggleTime"
-              >{{t}} ×</view>
+                bindtap="removeTime"
+              >{{t}}<text class="chip-x">×</text></view>
+            </view>
+            <view class="time-empty" wx:else>
+              <text>还没有添加时间。请按医嘱点下方按钮添加，添加后会自动从早到晚排序。</text>
             </view>
             <picker mode="time" data-index="{{ci}}" bindchange="addTime">
-              <view class="add-time">+ 添加其他时间</view>
+              <view class="add-time">+ 添加服药时间</view>
             </picker>
           </view>
 

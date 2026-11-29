@@ -1,6 +1,31 @@
 const api = require('../../utils/api')
 const app = getApp()
 
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
+
+/** 8:00 这类写法补成 08:00，定长后才能直接按字符串排时间序 */
+function normalizeTime(raw) {
+  const text = String(raw == null ? '' : raw).trim()
+  const match = text.match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return text
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (hour > 23 || minute > 59) return text
+  return (hour < 10 ? '0' + hour : String(hour)) + ':' + match[2]
+}
+
+function sortTimes(list) {
+  const seen = {}
+  const times = []
+  ;(list || []).forEach((item) => {
+    const time = normalizeTime(item)
+    if (!time || seen[time]) return
+    seen[time] = true
+    times.push(time)
+  })
+  return times.sort()
+}
+
 const today = () => {
   const d = new Date()
   const pad = (n) => (n < 10 ? '0' + n : '' + n)
@@ -17,13 +42,8 @@ Page({
     showPicker: false,
     searching: false,
     dosageText: '',
-    presets: [
-      { time: '08:00', label: '早', on: true },
-      { time: '12:00', label: '中', on: false },
-      { time: '18:00', label: '晚', on: false },
-      { time: '21:00', label: '睡前', on: false }
-    ],
-    extraTimes: [],
+    // 服药时间不做预设，全部按医嘱自定义；每次增删后自动按时间升序
+    times: [],
     startDate: today(),
     today: today(),
     durationDays: 7,
@@ -140,29 +160,28 @@ Page({
     this.setData({ dosageText: e.detail.value })
   },
 
-  togglePreset(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    const presets = this.data.presets.slice()
-    presets[index] = Object.assign({}, presets[index], { on: !presets[index].on })
-    this.setData({ presets })
-  },
-
+  /** 选择器只负责追加；排序、补零与去重交给 sortTimes */
   addTime(e) {
-    const time = e.detail.value
-    if (!time) return
-    const all = this.selectedTimes()
-    if (all.indexOf(time) >= 0) return
-    this.setData({ extraTimes: this.data.extraTimes.concat(time) })
+    const time = normalizeTime(e.detail.value)
+    if (!TIME_PATTERN.test(time)) return
+    if (this.data.times.indexOf(time) >= 0) {
+      wx.showToast({ title: time + ' 已在列表里', icon: 'none' })
+      return
+    }
+    if (this.data.times.length >= 8) {
+      wx.showToast({ title: '每位药品最多 8 个服药时间', icon: 'none' })
+      return
+    }
+    this.setData({ times: sortTimes(this.data.times.concat(time)) })
   },
 
   removeTime(e) {
     const time = e.currentTarget.dataset.time
-    this.setData({ extraTimes: this.data.extraTimes.filter((t) => t !== time) })
+    this.setData({ times: this.data.times.filter((t) => t !== time) })
   },
 
   selectedTimes() {
-    const picked = this.data.presets.filter((p) => p.on).map((p) => p.time)
-    return picked.concat(this.data.extraTimes).sort()
+    return sortTimes(this.data.times)
   },
 
   onStartDate(e) {

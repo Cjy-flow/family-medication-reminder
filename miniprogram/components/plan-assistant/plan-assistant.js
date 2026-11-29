@@ -28,15 +28,9 @@ function methodLabelOf(sourceType) {
 }
 
 /**
- * 服药时间与疗程的快捷项与「新建用药提醒」页保持同一套：
- * 两个入口如果给出不同的预设，用户会以为它们创建的是两种计划。
+ * 服药时间不做预设：每位患者的医嘱时刻都不同，预设 chip 反而会诱导用户
+ * 顺手点「早 08:00」而不是照医嘱填。这里只保留用户自己选的时间。
  */
-const PRESET_TIMES = [
-  { time: '08:00', label: '早' },
-  { time: '12:00', label: '中' },
-  { time: '18:00', label: '晚' },
-  { time: '21:00', label: '睡前' }
-]
 const DURATION_PRESETS = [7, 14, 30]
 const INTERVAL_PRESETS = [
   { value: 1, label: '每天' },
@@ -76,18 +70,36 @@ function parseDosage(text) {
 let candidateSeq = 0
 
 /**
- * 时间用数组存真值，预设选中态与额外时间是它的派生结果。
- * 直接把 timesText 当唯一真源的话，chips 与文本框会各改一份，迟早对不上。
+ * 时间用数组存真值，其他展示字段都由它派生。
+ * 直接把 timesText 当唯一真源的话，chips 与输入框会各改一份，迟早对不上。
  */
+function normalizeTime(raw) {
+  const text = String(raw == null ? '' : raw).trim()
+  const match = text.match(/^(\d{1,2}):(\d{2})$/)
+  if (!match) return text
+  const hour = Number(match[1])
+  const minute = Number(match[2])
+  if (hour > 23 || minute > 59) return text
+  return (hour < 10 ? '0' + hour : String(hour)) + ':' + match[2]
+}
+
+/** 去重 + 按 HH:mm 升序：补零后的定长字符串，字典序就是时间序 */
+function sortTimes(list) {
+  const seen = {}
+  const times = []
+  ;(list || []).forEach((item) => {
+    const time = normalizeTime(item)
+    if (!time || seen[time]) return
+    seen[time] = true
+    times.push(time)
+  })
+  return times.sort()
+}
+
 function withTimes(candidate) {
-  const times = candidate.times || []
+  const times = sortTimes(candidate.times)
   return Object.assign({}, candidate, {
-    timeStates: PRESET_TIMES.map((p) => ({
-      time: p.time,
-      label: p.label,
-      on: times.indexOf(p.time) >= 0
-    })),
-    extraTimes: times.filter((t) => !PRESET_TIMES.some((p) => p.time === t)),
+    times,
     timesText: times.join('、'),
     // 用法用量里的「每日 N 次」直接由时刻数量派生，用户不用再数一遍
     timesPerDay: times.length
@@ -742,35 +754,29 @@ Component({
 
   /* ---------- 草稿：时间 / 疗程 ---------- */
 
-  /** 时间 chips 点一下就切换：已选中的取消，未选中的加入；自定义时间也从这里删除 */
-  toggleTime(e) {
+  /** 点已添加的时间即删除；顺序由 withTimes 统一维持，删完自动重排 */
+  removeTime(e) {
     const index = Number(e.currentTarget.dataset.index)
     const time = e.currentTarget.dataset.time
     const candidate = this.data.candidates[index]
     if (!candidate) return
-    const times = (candidate.times || []).slice()
-    const at = times.indexOf(time)
-    if (at >= 0) {
-      times.splice(at, 1)
-    } else {
-      if (times.length >= 8) {
-        wx.showToast({ title: '每位药品最多 8 个服药时间', icon: 'none' })
-        return
-      }
-      times.push(time)
-    }
+    const times = (candidate.times || []).filter((t) => t !== time)
     this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
     this.syncDosage(index)
   },
 
+  /** 选择器只负责追加，排序与去重交给 withTimes，避免各入口排序规则不一致 */
   addTime(e) {
     const index = Number(e.currentTarget.dataset.index)
-    const time = e.detail.value
-    if (!time) return
+    const time = normalizeTime(e.detail.value)
+    if (!TIME_PATTERN.test(time)) return
     const candidate = this.data.candidates[index]
     if (!candidate) return
     const times = (candidate.times || []).slice()
-    if (times.indexOf(time) >= 0) return
+    if (times.indexOf(time) >= 0) {
+      wx.showToast({ title: time + ' 已在列表里', icon: 'none' })
+      return
+    }
     if (times.length >= 8) {
       wx.showToast({ title: '每位药品最多 8 个服药时间', icon: 'none' })
       return

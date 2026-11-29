@@ -34,25 +34,22 @@
     <text class="label">每次用量（选填）</text>
     <input class="input" value="{{dosageText}}" bindinput="onDosage" placeholder="例如：1 片 / 5 毫升" placeholder-class="ph" maxlength="60" />
 
-    <text class="label">服药时间</text>
-    <view class="chips">
+    <view class="field-head">
+      <text class="label">服药时间</text>
+      <text class="count" wx:if="{{times.length}}">{{times.length}} 个 · 从早到晚</text>
+    </view>
+    <view class="chips" wx:if="{{times.length}}">
       <view
-        wx:for="{{presets}}"
-        wx:key="time"
-        class="chip {{item.on ? 'chip--on' : ''}}"
-        data-index="{{index}}"
-        bindtap="togglePreset"
-      >{{item.label}} {{item.time}}</view>
-      <view
-        wx:for="{{extraTimes}}"
+        wx:for="{{times}}"
         wx:key="*this"
         class="chip chip--on chip--extra"
         data-time="{{item}}"
         bindtap="removeTime"
       >{{item}} ×</view>
     </view>
+    <view class="time-empty" wx:else>还没有添加时间。请按医嘱点下方按钮添加，添加后会自动从早到晚排序。</view>
     <picker mode="time" bindchange="addTime">
-      <view class="add-time">+ 添加其他时间</view>
+      <view class="add-time">+ 添加服药时间</view>
     </picker>
 
     <text class="label">开始日期</text>
