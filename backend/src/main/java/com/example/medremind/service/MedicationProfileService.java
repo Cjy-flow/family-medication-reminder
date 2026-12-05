@@ -24,7 +24,6 @@ import java.util.UUID;
  * 权限模型（与 mock 的 profileEditScope 对齐，但有一处按库表约束修正）：
  * - 账号本人（owner_user_id）或主要联系人（primary_contact_user_id）：4 个字段都可改；
  * - 有效家庭关系 + MANAGE_EMERGENCY_CONTACT 授权：只能改紧急联系人与联系方式；
- * - 负责医生（资质通过 + 医患关系有效）：只能改出生日期（问诊获得的信息）；
  *
  * 关于 MANAGE_EMERGENCY_CONTACT：mock 用的是 EDIT_PROFILE_INFO，但库表
  * care_authorizations.permission_code 的 CHECK 约束里没有这个取值（见 V1 迁移第 164 行），
@@ -39,7 +38,6 @@ public class MedicationProfileService {
             "emergencyContactName", "emergencyContactPhoneMasked");
     private static final List<String> CONTACT_EDITABLE =
         List.of("emergencyContactName", "emergencyContactPhoneMasked");
-    private static final List<String> DOCTOR_EDITABLE = List.of("birthDate");
 
     private static final Map<String, String> FIELD_LABELS = new LinkedHashMap<>() {{
         put("displayName", "档案名称");
@@ -81,18 +79,13 @@ public class MedicationProfileService {
      */
     private List<ProfileRow> accessible(User user) {
         // 管理员身份不自动获得个人医疗数据；管理操作走专用管理接口。
-        Map<String, ProfileRow> result = new LinkedHashMap<>();
-        profiles.findAccessibleByUser(user.getId()).forEach(row -> result.put(row.id(), row));
-        profiles.findAccessibleByDoctor(user.getId()).forEach(row -> result.put(row.id(), row));
-        return new ArrayList<>(result.values());
+        return profiles.findAccessibleByUser(user.getId());
     }
 
     public boolean hasPermission(User user, String profileId, String permission) {
         ProfileRow profile = profiles.findById(profileId);
         if (profile == null || !"ACTIVE".equals(profile.status())) return false;
         if (isOwnProfile(user, profileId)) return true;
-        if (List.of("VIEW_PROFILE", "VIEW_REMINDERS", "VIEW_MEDICATION_RECORDS").contains(permission)
-            && profiles.isResponsibleDoctor(profileId, user.getId())) return true;
         return profiles.activePermissionCodes(profileId, user.getId()).contains(permission);
     }
 
@@ -286,9 +279,6 @@ public class MedicationProfileService {
         }
         if (profiles.activePermissionCodes(profile.id(), user.getId()).contains("MANAGE_EMERGENCY_CONTACT")) {
             return CONTACT_EDITABLE;
-        }
-        if (profiles.isResponsibleDoctor(profile.id(), user.getId())) {
-            return DOCTOR_EDITABLE;
         }
         return List.of();
     }

@@ -15,7 +15,7 @@
 - **家属（照护授权）**：仍是普通账号，通过邀请码建立细粒度照护授权，只能查看被授权档案的提醒与记录，权限可随时撤销。
 - **管理员**：通过 Web 后台登录，管理账号、处置安全告警、查询审计日志。
 
-系统不设医生或审核医生账号。线下医嘱由用户本人在小程序「接收用药计划」中核对后录入，系统不提供诊断、处方、剂量调整或购药服务。
+系统不设医生或审核医生账号。线下用药资料由用户本人在小程序「接收用药计划」中核对后录入，系统不提供诊断、处方、剂量调整或购药服务。
 
 ## 主要功能
 
@@ -52,7 +52,7 @@ npm run dev      # http://localhost:5173，管理员登录后进入 /admin
 npm run build    # 生产构建，产物在 dist/
 ```
 
-管理员登录后进入 `/admin`；用户端页面仅用于开发对照，不作为毕设客户端演示。
+管理员登录后进入 `/admin`。Web 端只提供管理后台，原用户端页面已全部删除；用户端只有微信小程序。
 
 新增运行变量（均可选，见 [后端说明](backend/README.md) 与 [开题对照](docs/proposal-alignment.md)）：`APP_CRYPTO_KEY`（生产必须设置）、`CACHE_TYPE=redis` / `REDIS_HOST` / `REDIS_PORT`、`QUARTZ_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`AI_VISION_MODEL` / `AI_SPEECH_PATH`。
 

@@ -40,7 +40,6 @@ export function isToday(value) {
 
 /*
  * 客户端有效身份只有普通用户（含家属联动账号）与管理员。
- * 历史数据里可能仍残留 DOCTOR 角色代码，界面统一按普通用户展示，不再暴露医生入口。
  */
 export const ROLE_LABELS = {
   USER: '普通用户',
@@ -50,34 +49,7 @@ export const ROLE_LABELS = {
 
 export const roleText = (roles) => (roles || []).map((role) => ROLE_LABELS[role] || '普通用户').join('、')
 
-/*
- * 以下常量仅用于兼容历史演示数据与旧记录展示，客户端不再提供医生申请、
- * 审核或工作台入口。新流程中线下医嘱由用户本人在计划录入助手中核对录入。
- */
-export const DOCTOR_APPLY_ROLE_LABELS = { DOCTOR: '医生用户' }
-export const DOCTOR_APPLY_ROLE_HINTS = {
-  DOCTOR: '依据已有医嘱录入计划，并生成用药计划码供患者接收'
-}
-export const DOCTOR_APPLY_ROLE_VALUES = Object.keys(DOCTOR_APPLY_ROLE_LABELS)
-
-/*
- * 状态码是通用的，文案不是。
- *
- * StatusTag 的通用表里 PENDING 写作"待服药"——那是提醒任务的语境。
- * 医生资质、机构绑定、家庭邀请、医患关系也用 PENDING，直接复用就会出现
- * "资质状态：待服药"这种句子，把一个审核状态说成了吃药动作。
- * 下面几套按业务覆盖文案，颜色仍由状态本身决定。
- */
-export const DOCTOR_STATUS_LABELS = {
-  NOT_SUBMITTED: '未提交',
-  PENDING: '待审核',
-  APPROVED: '已通过',
-  REJECTED: '已驳回',
-  SUSPENDED: '已暂停',
-  LEFT: '已离职'
-}
-
-/** 账号状态：ACTIVE 在资质/医嘱里叫"生效中"，对账号必须叫"正常" */
+/** 账号状态：ACTIVE 对账号必须叫"正常"，而不是"生效中" */
 export const ACCOUNT_STATUS_LABELS = {
   ACTIVE: '正常',
   SUSPENDED: '已封禁',
@@ -91,14 +63,6 @@ export const INSTITUTION_STATUS_LABELS = {
   INACTIVE: '已停用'
 }
 
-export const DOCTOR_BINDING_STATUS_LABELS = {
-  PENDING: '待审核',
-  APPROVED: '已通过',
-  REJECTED: '已驳回',
-  SUSPENDED: '已暂停',
-  ENDED: '已结束'
-}
-
 /** 家庭邀请：PENDING 是"等对方确认"，与服药无关 */
 export const INVITATION_STATUS_LABELS = {
   PENDING: '待确认',
@@ -106,15 +70,6 @@ export const INVITATION_STATUS_LABELS = {
   REJECTED: '已拒绝',
   REVOKED: '已撤销',
   EXPIRED: '已过期'
-}
-
-/** 医患关系申请：PENDING 同样是"待对方确认" */
-export const PATIENT_DOCTOR_STATUS_LABELS = {
-  PENDING: '待确认',
-  ACTIVE: '生效中',
-  REJECTED: '已拒绝',
-  EXPIRED: '已过期',
-  ENDED: '已结束'
 }
 
 export const PROFILE_TYPE_LABELS = { SELF: '本人型', DEPENDENT: '被照护型', MIXED: '混合型' }
@@ -133,7 +88,7 @@ export const CARE_PERMISSION_LABELS = {
 
 /**
  * 按出生日期计算周岁。
- * 只做展示与提示，不参与任何用量判断——用量只能来自医生已审核的医嘱原文。
+ * 只做展示与提示，不参与任何用量判断——用量只能来自已审核的用药资料原文。
  */
 export function ageText(birthDate) {
   if (!birthDate) return ''

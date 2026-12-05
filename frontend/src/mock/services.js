@@ -4,16 +4,11 @@
  */
 import { demoRuntime } from './runtime'
 import {
-  aiConversations, alarmActionLabels, alarms, at, auditLogs, demoAccounts, doctorProfiles, doctorReviews, familyInvitations,
-  familyRelations, institutions, localDay, medicationRecords, medicines, nextId, patientDoctorRelations,
-  prescriptions, profiles, reminders, specialMedicineRequests
+  aiConversations, alarmActionLabels, alarms, at, auditLogs, demoAccounts, familyInvitations,
+  familyRelations, institutions, localDay, medicationRecords, medicines, nextId,
+  profiles, reminders, specialMedicineRequests
 } from './dataset'
-import {
-  DOCTOR_APPLY_ROLE_LABELS,
-  DOCTOR_APPLY_ROLE_VALUES,
-  MAX_INTERVAL_DAYS,
-  frequencyLabel
-} from '../utils/format'
+import { MAX_INTERVAL_DAYS, frequencyLabel } from '../utils/format'
 import { getStoredProfileId, getToken } from '../utils/session'
 
 const nowIso = () => new Date().toISOString()
@@ -58,44 +53,19 @@ function currentAccount(user = currentUser()) {
   return demoAccounts.find((item) => item.username.toLowerCase() === username) || null
 }
 
-function currentDoctor(user = currentUser()) {
-  return doctorProfiles.find((doctor) => doctor.userId === user.id) || null
-}
-
-/**
- * 资质审核通过后，把角色真正发给账号。
- *
- * 只改 doctor_profiles.status 是不够的：路由守卫和医嘱审核都按账号 roles 判断，
- * 那样用户会看到「已通过审核」，却仍然进不了医生工作台、也审不了医嘱。
- *
- * 只加不删——被驳回时本来就没有授予过角色；已持有的角色属于历史授权，
- * 不在这次申请的处理范围内。
- */
-function grantDoctorRole(userId, role) {
-  const account = demoAccounts.find((item) => item.id === userId)
-  if (!account || account.roles.includes(role)) return
-  account.roles.push(role)
-  if (demoRuntime.session.user?.id === account.id) {
-    demoRuntime.session.user.roles = [...account.roles]
-  }
-}
-
-/** 当前账号可访问的用药档案：本人 / 被照护 / 有效医患关系 */
+/** 当前账号可访问的用药档案：本人 / 被照护 */
 export function accessibleProfiles(user = currentUser()) {
-  const doctor = currentDoctor(user)
-  const managed = doctor?.status === 'APPROVED'
-    ? patientDoctorRelations.filter((r) => r.doctorId === doctor.id && r.status === 'ACTIVE').map((r) => r.profileId) : []
   const related = familyRelations.filter((r) => r.relatedUserId === user.id && r.status === 'ACTIVE'
     && (r.authorizations || []).length && (!r.expiresAt || new Date(r.expiresAt) > new Date())).map((r) => r.profileId)
   const mine = profiles.filter((p) => p.status === 'ACTIVE' && (p.ownerUserId === user.id || p.primaryContactUserId === user.id
-    || related.includes(p.id) || managed.includes(p.id)))
+    || related.includes(p.id)))
   if (mine.length) return mine
   return [ensureDemoProfile(user)]
 }
 
 /**
  * 演示数据兜底：真实后端注册的账号在演示数据里没有任何档案，
- * 若直接返回空列表，提醒、医嘱、问答等页面会因为缺少档案上下文而不可用。
+ * 若直接返回空列表，提醒、问答等页面会因为缺少档案上下文而不可用。
  * 这里为该账号补一个属于它自己的"本人档案"（只挂在它自己名下，不会串到其他档案的数据）。
  */
 function ensureDemoProfile(user) {
@@ -125,9 +95,6 @@ function requireDemoPermission(profileId, permission) {
   const user = currentUser()
   const profile = requireProfile(profileId)
   if (profile.ownerUserId === user.id || profile.primaryContactUserId === user.id) return
-  const doctor = currentDoctor(user)
-  if (permission.startsWith('VIEW_') && doctor?.status === 'APPROVED'
-    && patientDoctorRelations.some((r) => r.profileId === profileId && r.doctorId === doctor.id && r.status === 'ACTIVE')) return
   const allowed = familyRelations.some((r) => r.profileId === profileId && r.relatedUserId === user.id && r.status === 'ACTIVE'
     && (!r.expiresAt || new Date(r.expiresAt) > new Date()) && (r.authorizations || []).includes(permission))
   if (!allowed) throw new Error('未获得该操作的照护授权')
@@ -1091,7 +1058,7 @@ function planEditBlockReason(group, actionLabel = '调整用药周期') {
     return '只能修改或删除本人创建的提醒'
   }
   if (!['SELF_OTC', 'GUARDIAN_OTC'].includes(group[0].sourceType)) {
-    return '来自医嘱的提醒不能直接修改，请由医生改版医嘱'
+    return '此来源的提醒不能直接修改，请核实用药资料后重新录入计划'
   }
   return null
 }
@@ -1104,7 +1071,7 @@ function planEditBlockReason(group, actionLabel = '调整用药周期') {
  *   保护的是"已经发生的事"，不是"配置"——所以计划可以改，事实不能改。
  * - 减少次数时把多余任务置为 CANCELLED，不物理删除。
  * - 药品本身不能改：换药属于另一条提醒，需要重新创建。
- * - 来自医嘱或证明复核的提醒不能自行修改，必须由医生改版医嘱。
+ * - 外部资料或证明复核来源的提醒不能自行修改，请核实用药资料后重新录入计划。
  */
 export function demoUpdateReminderPlan(planId, payload = {}) {
   const group = reminders.filter((item) => item.planId === planId)
@@ -1215,7 +1182,7 @@ export function demoUpdateReminderPlan(planId, payload = {}) {
  *
  * 药品确实是计划的配置项，但它比其他配置敏感得多——患者据此拿药，所以：
  * - 只能改成药品目录里**已发布**的 OTC 药品，不能借这个入口绕开特殊药品管控；
- * - 只对自行添加的 OTC 计划开放，医嘱来源的计划必须由医生改版医嘱；
+ * - 只对自行添加的 OTC 计划开放，外部资料来源的计划需核实用药资料后重新录入；
  * - 作用于计划内**所有**任务：药品是"这个计划是什么药"，改一半会让同一个计划
  *   前后是两种药，比不改更糟；
  * - 历史服药记录保留原药名不动——那是追加式事实记录，封装的是"当时登记的是什么"，
@@ -1231,7 +1198,7 @@ export function demoUpdateReminderPlanMedicine(planId, payload = {}) {
   const medicine = medicines.find((item) => item.id === payload.medicineId)
   if (!medicine) throw new Error('请选择需要提醒的药品')
   if (medicine.status !== 'PUBLISHED') throw new Error('该药品尚未发布，不能用于提醒')
-  if (medicine.isSpecial) throw new Error('特殊管理药品不能通过修改计划加入，请走医嘱流程')
+  if (medicine.isSpecial) throw new Error('特殊管理药品不能通过修改计划加入，请核实用药资料后重新录入')
 
   const before = group[0].medicineName
   if (before === medicine.displayName) return { planId, changed: false, medicineName: before, previousName: before }
@@ -1489,7 +1456,7 @@ export function demoUpdateReminderTask(id, payload = {}) {
     }
   }
   if (!['SELF_OTC', 'GUARDIAN_OTC'].includes(task.sourceType)) {
-    throw new Error('来自医嘱的提醒不能自行修改，请让医生改版医嘱')
+    throw new Error('此来源的提醒不能自行修改，请核实用药资料后重新录入计划')
   }
 
   const date = localDay(task.scheduledAt)
@@ -1703,13 +1670,6 @@ export function demoListRecords(params = {}) {
     .map((record) => ({ ...record, profileName: profiles.find((p) => p.id === record.profileId)?.displayName || '-' }))
 }
 
-/* --------------------------------- 医嘱 ---------------------------------- */
-
-const withPrescriptionSummary = (item) => {
-  const current = item.versions.find((version) => version.versionNumber === item.currentVersionNumber) || item.versions[item.versions.length - 1] || null
-  return { ...item, currentVersion: current }
-}
-
 /* ------------------------------ 家庭与照护 ------------------------------- */
 
 export function demoListFamilyRelations(params = {}) {
@@ -1867,167 +1827,6 @@ export function demoRevokeRelation(relationId) {
   return { ...relation }
 }
 
-/* ------------------------------ 医患与医生资质 ----------------------------- */
-
-export function demoGetDoctorProfile() {
-  const doctor = currentDoctor()
-  if (!doctor) return { status: 'NOT_SUBMITTED', applyRole: 'DOCTOR', institutions: [], realName: '', department: '', title: '' }
-  const result = { ...doctor }
-  /*
-   * 与后端一致：只有已有结论的申请才带审核意见。
-   * 待审状态即使库里还留着上一次驳回的流水，也不能把旧意见贴到新申请上。
-   */
-  if (result.status !== 'PENDING') {
-    const latest = doctorReviews
-      .filter((item) => item.doctorId === doctor.id && ['APPROVED', 'REJECTED'].includes(item.status))
-      .sort((a, b) => new Date(b.reviewedAt || 0) - new Date(a.reviewedAt || 0))[0]
-    if (latest?.comment) result.reviewComment = latest.comment
-  }
-  return result
-}
-
-export function demoApplyDoctor(payload = {}) {
-  const user = currentUser()
-  if (!payload.realName || !payload.department || !payload.title || !payload.credentialNumber) {
-    throw new Error('请完整填写执业信息')
-  }
-  const applyRole = DOCTOR_APPLY_ROLE_VALUES.includes(payload.applyRole) ? payload.applyRole : 'DOCTOR'
-  const existing = doctorProfiles.find((doctor) => doctor.userId === user.id)
-  const currentRole = existing?.applyRole || 'DOCTOR'
-
-  /*
-   * 医生与医生用户两种身份互斥。
-   *
-   * 只有「已被驳回」才放开：那时这一份申请已经结束，可以重新选方向。
-   * 审核中或已通过时不放行——否则同一个人会同时挂着"开医嘱"和"审医嘱"
-   * 两条申请，而这两件事按设计不能由同一个人做，
-   * 管理员也会拿到两条互相矛盾的待办。
-   *
-   * 这条判断放在演示服务层而不是只写在页面上：页面锁住了身份选择，
-   * 但任何直接调用这个写接口的路径都必须得到同样的结论。
-   */
-  if (existing && (existing.status === 'PENDING' || existing.status === 'APPROVED')) {
-    if (currentRole !== applyRole) {
-      throw new Error(
-        existing.status === 'APPROVED'
-          ? `你已是${DOCTOR_APPLY_ROLE_LABELS[currentRole]}，不能再申请${DOCTOR_APPLY_ROLE_LABELS[applyRole]}身份`
-          : `${DOCTOR_APPLY_ROLE_LABELS[currentRole]}申请正在审核中，驳回前不能申请${DOCTOR_APPLY_ROLE_LABELS[applyRole]}身份`
-      )
-    }
-    if (existing.status === 'APPROVED') throw new Error('资质已通过审核，无需重复提交')
-  }
-
-  const masked = `****${String(payload.credentialNumber).slice(-4)}`
-  let doctor = existing
-  if (doctor) {
-    Object.assign(doctor, {
-      realName: payload.realName,
-      department: payload.department,
-      title: payload.title,
-      // 完整证号只给管理端列表用，申请页与档案页读的仍是掩码
-      credentialNumber: String(payload.credentialNumber).trim(),
-      credentialNumberMasked: masked,
-      applyRole,
-      status: 'PENDING'
-    })
-  } else {
-    doctor = {
-      id: nextId('d'),
-      userId: user.id,
-      realName: payload.realName,
-      department: payload.department,
-      title: payload.title,
-      credentialNumber: String(payload.credentialNumber).trim(),
-      credentialNumberMasked: masked,
-      applyRole,
-      status: 'PENDING',
-      validFrom: null,
-      validTo: null,
-      institutions: []
-    }
-    doctorProfiles.push(doctor)
-  }
-  /*
-   * 同一账号只保留一条待审记录：重复提交是"更新资料"，不是又开了一份申请。
-   * 与后端一致——后端也只有 doctor_profiles 一行，管理页按人出现一次。
-   */
-  for (let i = doctorReviews.length - 1; i >= 0; i -= 1) {
-    const review = doctorReviews[i]
-    if (review.doctorId === doctor.id && review.status === 'PENDING') doctorReviews.splice(i, 1)
-  }
-  doctorReviews.push({
-    id: nextId('dr'),
-    // 带上 doctorId：只按姓名回查会认错人，尤其重名或改过姓名时
-    doctorId: doctor.id,
-    applicantName: payload.realName,
-    institutionName: payload.institutionName || '待补充机构',
-    department: payload.department,
-    title: payload.title,
-    credentialNumber: String(payload.credentialNumber).trim(),
-    credentialNumberMasked: masked,
-    applyRole,
-    status: 'PENDING',
-    submittedAt: nowIso()
-  })
-  return { ...doctor }
-}
-
-export function demoListPatientRelations(params = {}) {
-  const doctor = currentDoctor()
-  if (!doctor) throw new Error('当前账号不是医生账号')
-  return patientDoctorRelations
-    .filter((relation) => relation.doctorId === doctor.id)
-    .filter((relation) => !params.status || relation.status === params.status)
-    .map((relation) => ({ ...relation }))
-}
-
-export function demoConfirmPatientRelation(id, payload = {}) {
-  const relation = patientDoctorRelations.find((item) => item.id === id)
-  if (!relation || relation.doctorId !== currentDoctor()?.id) throw new Error('医患关系申请不存在或无权处理')
-  if (relation.status !== 'PENDING') throw new Error('该申请已处理')
-  if (payload.decision === 'REJECTED') {
-    relation.status = 'REJECTED'
-    return { ...relation }
-  }
-  relation.status = 'ACTIVE'
-  relation.confirmedAt = nowIso()
-  return { ...relation }
-}
-
-export function demoCreatePatientRequest(payload = {}) {
-  const user = currentUser()
-  const profile = requireProfile(payload.profileId)
-  const doctor = doctorProfiles.find((item) => item.id === payload.doctorId)
-  if (!doctor) throw new Error('请选择医生')
-  if (patientDoctorRelations.some((item) => item.profileId === profile.id && item.doctorId === doctor.id && item.status !== 'REJECTED')) {
-    throw new Error('该档案与此医生已存在关系或待确认申请')
-  }
-  const relation = {
-    id: nextId('pdr'),
-    profileId: profile.id,
-    profileName: profile.displayName,
-    doctorId: doctor.id,
-    doctorName: `${doctor.realName}医生`,
-    applicantName: user.displayName,
-    relationType: 'PATIENT_REQUEST',
-    status: 'PENDING',
-    requestedAt: nowIso(),
-    confirmedAt: null
-  }
-  patientDoctorRelations.push(relation)
-  return relation
-}
-
-export function demoListDoctors() {
-  return doctorProfiles.filter((doctor) => doctor.status === 'APPROVED').map((doctor) => ({
-    id: doctor.id,
-    name: `${doctor.realName}医生`,
-    department: doctor.department,
-    title: doctor.title,
-    institutionName: doctor.institutions[0]?.institutionName || '待补充机构'
-  }))
-}
-
 /* -------------------------------- 受控问答 -------------------------------- */
 
 /**
@@ -2052,7 +1851,7 @@ const mustRefuse = (question) => {
   return touchesSensitiveTopic && ADVICE_MARKERS.some((keyword) => question.includes(keyword))
 }
 
-/** 逐日安排最多列多少条：说给模型听的上下文也要有上限，否则会把医嘱挤出去 */
+/** 逐日安排最多列多少条：说给模型听的上下文也要有上限，否则会把用药资料挤出去 */
 const UPCOMING_MAX_LINES = 30
 
 const TASK_STATUS_TEXT = {
@@ -2150,8 +1949,6 @@ export function demoAsk(payload = {}) {
     return { conversationId: conversation.id, messageId: message.id, answer: message.content, refusal: true, refusalReason: 'OUT_OF_SCOPE', citations: [], suggestion: null }
   }
 
-  const activePrescriptions = prescriptions.filter((item) => item.profileId === profile.id && ['ACTIVE', 'APPROVED'].includes(item.status))
-
   // 被计划调整取消的任务不算"该吃什么"的一部分，已删除计划残留的任务同理
   const profileTasks = reminders.filter(
     (task) => task.profileId === profile.id && task.status !== 'CANCELLED' && !deletedPlans.get(task.planId)
@@ -2215,14 +2012,6 @@ export function demoAsk(payload = {}) {
   } else {
     lines.push(`近 ${UPCOMING_DAYS} 天（含今天）没有已生成的用药安排。`)
   }
-  if (activePrescriptions.length) {
-    lines.push('')
-    lines.push('相关的已审核医嘱：')
-    activePrescriptions.forEach((item) => {
-      const version = item.versions.find((v) => v.versionNumber === item.currentVersionNumber)
-      lines.push(`· ${version.medicineName}：${version.dosageText}，${version.frequencyText}（${item.doctorName} · ${item.institutionName}）`)
-    })
-  }
   if (imageId) {
     lines.push('')
     lines.push('关于你发送的图片：演示模式不会真的调用视觉模型，图片已随提问一起保存、仅你本人可见；真实环境将由配置的视觉模型读取药盒、处方上的文字，并结合上述授权资料作答。')
@@ -2230,17 +2019,7 @@ export function demoAsk(payload = {}) {
   lines.push('')
   lines.push('以上内容仅为已授权信息的转述，不构成诊断或用药建议。')
 
-  const citations = activePrescriptions.slice(0, 2).map((item) => {
-    const version = item.versions.find((v) => v.versionNumber === item.currentVersionNumber)
-    return {
-      id: nextId('ac'),
-      sourceType: 'PRESCRIPTION',
-      sourceTitle: `医嘱 ${item.id}（${item.doctorName}）`,
-      sourceVersion: `v${version.versionNumber}`,
-      reviewerName: item.reviews[0]?.reviewerName || null,
-      excerpt: `${version.dosageText}，${version.frequencyText}`
-    }
-  })
+  const citations = []
 
   const matchedMedicine = medicines.find((medicine) => question.includes(medicine.displayName) || question.includes(medicine.genericName))
   let suggestion = null
@@ -2255,7 +2034,7 @@ export function demoAsk(payload = {}) {
       times: ['08:00'],
       requiresProof: matchedMedicine.isSpecial,
       notice: matchedMedicine.isSpecial
-        ? '该药品为特殊管理药品，需先有有效医嘱与证明复核，不能仅由问答创建提醒。'
+        ? '该药品为特殊管理药品，需先有有效处方来源与证明复核，不能仅由问答创建提醒。'
         : '该提醒需要你在表单中确认后才会创建，模型不会直接写入数据。'
     }
   }
@@ -2346,51 +2125,6 @@ export function demoGetConversation(id) {
 
 /* -------------------------------- 管理后台 -------------------------------- */
 
-export function demoListDoctorReviews(params = {}) {
-  return doctorReviews
-    .filter((item) => !params.status || item.status === params.status)
-    .sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt))
-    .map((item) => {
-      const copy = { ...item }
-      // 与后端一致：待审申请不带历史审核意见，驳回后重新提交也不会被旧结论标记
-      if (copy.status === 'PENDING') {
-        delete copy.comment
-        delete copy.reviewedAt
-      }
-      return copy
-    })
-}
-
-export function demoReviewDoctor(id, payload = {}) {
-  const review = doctorReviews.find((item) => item.id === id)
-  if (!review) throw new Error('资质申请不存在')
-  if (review.status !== 'PENDING') throw new Error('该申请已处理')
-  const approved = payload.decision !== 'REJECTED'
-  review.status = approved ? 'APPROVED' : 'REJECTED'
-  review.comment = payload.comment || null
-  review.reviewedAt = nowIso()
-  review.validFrom = approved ? new Date().toISOString().slice(0, 10) : null
-  review.validTo = approved ? at(23, 59, 365).slice(0, 10) : null
-  // 优先按 doctorId 定位：姓名会重、也可能在两次申请之间改过
-  const doctor = review.doctorId
-    ? doctorProfiles.find((item) => item.id === review.doctorId)
-    : doctorProfiles.find((item) => item.realName === review.applicantName)
-  if (doctor) {
-    doctor.status = approved ? 'APPROVED' : 'REJECTED'
-    // 身份以这条申请上记录的为准，避免同一账号的多条申请把方向弄混
-    if (review.applyRole) doctor.applyRole = review.applyRole
-    if (approved) grantDoctorRole(doctor.userId, doctor.applyRole || 'DOCTOR')
-  }
-  pushAudit({
-    action: approved ? 'DOCTOR_REVIEW_APPROVE' : 'DOCTOR_REVIEW_REJECT',
-    targetType: '医生资质',
-    targetName: `${review.applicantName} · ${review.institutionName}`,
-    result: approved ? 'SUCCESS' : 'REJECTED',
-    detail: payload.comment || (approved ? '同意资质申请' : '驳回资质申请')
-  })
-  return { ...review }
-}
-
 export function demoCreateInstitution(payload = {}) {
   if (!payload.name || !payload.institutionCode) throw new Error('请填写机构名称与机构编码')
   if (institutions.some((item) => item.institutionCode === payload.institutionCode)) throw new Error('机构编码已存在')
@@ -2417,7 +2151,7 @@ export function demoListInstitutions() {
 
 /* -------------------------------- 用户清单 -------------------------------- */
 
-/** 客户端只保留普通用户与管理员；历史医生角色统一按普通用户展示。 */
+/** 客户端只保留普通用户与管理员。 */
 const demoRoleLabel = (roles = []) => {
   if (roles.includes('ADMIN')) return '管理员'
   return '普通用户'
@@ -2528,62 +2262,11 @@ export function demoReviewSpecialRequest(id, payload = {}) {
     return { ...request }
   }
 
-  // 复核通过后，才根据已审核的特殊药品医嘱生成正式提醒
-  const prescription = prescriptions.find((item) => item.id === request.prescriptionId)
-  const version = prescription?.versions.find((item) => item.versionNumber === prescription.currentVersionNumber)
-  if (prescription && version) {
-    prescription.status = 'ACTIVE'
-    prescription.effectiveFrom = nowIso()
-
-    /*
-     * 医嘱提醒同样要查重复计划，但**不阻断**。
-     * 这是医生已经复核通过的医嘱，系统去挡它就变成"系统拦医嘱"；
-     * 但冲突是真实存在的（患者自己已经建过同一个药的 OTC 提醒），
-     * 所以转成告警交给医生/管理员处理——静默生成才是最危险的。
-     */
-    const orderConflict = findPlanConflict({
-      profileId: prescription.profileId,
-      medicineId: version.medicineId,
-      firstOffset: 0,
-      lastOffset: 0
-    })
-    if (orderConflict) {
-      alarms.push({
-        id: nextId('al'),
-        alarmType: 'MEDICINE_PLAN_DUPLICATED',
-        alarmTypeLabel: '同一药品存在重复用药计划',
-        riskLevel: 'HIGH',
-        triggerUserName: currentUser().displayName,
-        targetProfileName: profiles.find((item) => item.id === prescription.profileId)?.displayName || '-',
-        targetMedicineName: version.medicineName,
-        requestSummary: `复核通过生成医嘱提醒时，该档案已有同一药品的生效计划（${orderConflict.first} 至 ${orderConflict.last}）`,
-        status: 'PENDING',
-        restrictionActive: false,
-        triggeredAt: nowIso(),
-        actions: []
-      })
-    }
-
-    reminders.push({
-      id: nextId('rt'),
-      planId: nextId('pl'),
-      profileId: prescription.profileId,
-      medicineId: version.medicineId,
-      medicineName: version.medicineName,
-      dosageText: version.dosageText,
-      frequencyText: version.frequencyText,
-      sourceType: 'SPECIAL_PROOF',
-      sourceLabel: `证明申请 ${request.id} 复核通过`,
-      scheduledAt: at(21, 0),
-      status: 'PENDING',
-      postponedUntil: null
-    })
-  }
   pushAudit({
     action: 'SPECIAL_PROOF_REVIEW',
     targetType: '特殊药品证明',
     targetName: `${request.medicineName} · ${request.profileName}`,
-    detail: payload.comment || '证明索引与医嘱一致，同意并生成正式提醒'
+    detail: payload.comment || '证明索引与用药资料一致，同意复核'
   })
   return { ...request }
 }

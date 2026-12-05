@@ -12,9 +12,9 @@ import java.util.*;
  * 授权数据检索（只读）。
  *
  * 安全约定：
- * - 只读取调用者被授权的档案数据，权限判定与业务模块一致（本人 / 照护授权 / 有效医患关系）；
+ * - 只读取调用者被授权的档案数据，权限判定与业务模块一致（本人 / 照护授权）；
  * - 管理员不参与问答数据（管理员数据不发送给模型）；
- * - 只取"已审核"来源：已审核医嘱版本、已发布说明书、已生成的提醒与服药记录；
+ * - 只取"已审核"来源：已发布说明书、已生成的提醒与服药记录；
  * - 结果按 maxContextChars 截断，避免把过多数据交给模型。
  */
 @Repository
@@ -105,17 +105,6 @@ public class AiAuthorizedContextRepository {
             """;
         jdbc.query(asFamily, mapper(), userId).forEach(p -> result.put(p.id(), p));
 
-        String asDoctor = """
-            SELECT DISTINCT p.id, p.display_name, p.profile_type
-              FROM medication_profiles p
-              JOIN patient_doctor_relations pdr ON pdr.profile_id = p.id AND pdr.status = 'ACTIVE'
-              JOIN doctor_profiles dp ON dp.id = pdr.doctor_id AND dp.user_id = ? AND dp.status = 'APPROVED'
-             WHERE p.status = 'ACTIVE'
-               AND (pdr.start_at IS NULL OR pdr.start_at <= NOW()) AND (pdr.end_at IS NULL OR pdr.end_at > NOW())
-               AND (dp.valid_from IS NULL OR dp.valid_from <= CURRENT_DATE) AND (dp.valid_to IS NULL OR dp.valid_to >= CURRENT_DATE)
-            """;
-        jdbc.query(asDoctor, mapper(), userId).forEach(p -> result.put(p.id(), p));
-
         return new ArrayList<>(result.values());
     }
 
@@ -143,7 +132,6 @@ public class AiAuthorizedContextRepository {
             personal += appendPlans(digest, profile.id());
             personal += appendOrigins(digest, profile.id(), citations);
             personal += appendUpcoming(digest, profile.id());
-            personal += appendPrescriptions(digest, profile.id(), citations);
             String interactionDigest = interactions.digestForProfile(profile.id());
             if (!interactionDigest.isBlank()) {
                 digest.append(interactionDigest);
@@ -166,9 +154,9 @@ public class AiAuthorizedContextRepository {
     /**
      * 逐日安排的窗口与条数上限。
      *
-     * 上下文总上限只有 maxContextChars（默认 4000 字符），后面还排着医嘱与说明书。
+     * 上下文总上限只有 maxContextChars（默认 4000 字符），后面还排着说明书。
      * 窗口取 7 天是为了对齐任务的预生成窗口（长疗程预生成 7 天）；
-     * 条数封顶是为了不让"药多、次多"的档案把医嘱和说明书挤出去——
+     * 条数封顶是为了不让"药多、次多"的档案把说明书挤出去——
      * 超出部分交给计划块回答（计划里有起止日期与每日时间点，足以推算）。
      */
     /**
@@ -339,44 +327,6 @@ public class AiAuthorizedContextRepository {
         if (start == null) return "起止日期未设置";
         String from = start.toLocalDate().toString();
         return end == null ? from + " 起（长期）" : from + " 至 " + end.toLocalDate();
-    }
-
-    private int appendPrescriptions(StringBuilder digest, String profileId, List<Citation> citations) {
-        String sql = """
-            SELECT pr.id AS prescription_id, pr.status, v.version_number, v.dosage_text, v.frequency_text, v.notes,
-                   m.display_name AS medicine_name, dp.real_name AS doctor_name, i.name AS institution_name,
-                   r.decision, dr.real_name AS reviewer_name
-              FROM prescriptions pr
-              JOIN prescription_versions v ON v.id = pr.current_version_id
-              JOIN medicines m ON m.id = v.medicine_id
-              JOIN doctor_profiles dp ON dp.id = pr.doctor_id
-              JOIN medical_institutions i ON i.id = pr.institution_id
-              LEFT JOIN prescription_reviews r ON r.prescription_version_id = v.id
-              LEFT JOIN doctor_profiles dr ON dr.id = r.reviewer_doctor_id
-             WHERE pr.profile_id = ? AND pr.status IN ('APPROVED', 'ACTIVE', 'PENDING_EFFECTIVE')
-             ORDER BY pr.created_at DESC
-            """;
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, profileId);
-
-        digest.append("【已审核医嘱】").append(rows.isEmpty() ? "无" : rows.size() + " 条").append("\n");
-        for (Map<String, Object> row : rows) {
-            String medicine = String.valueOf(row.get("medicine_name"));
-            String dosage = Objects.toString(row.get("dosage_text"), "");
-            String frequency = Objects.toString(row.get("frequency_text"), "");
-            digest.append("- ").append(medicine).append("：").append(dosage).append("，").append(frequency)
-                  .append("（").append(row.get("doctor_name")).append(" · ").append(row.get("institution_name"))
-                  .append("，版本 v").append(row.get("version_number")).append("）\n");
-            if (row.get("notes") != null) digest.append("  说明：").append(row.get("notes")).append("\n");
-            citations.add(new Citation(
-                "PRESCRIPTION",
-                "医嘱 " + row.get("prescription_id") + "（" + row.get("doctor_name") + "）",
-                "v" + row.get("version_number"),
-                row.get("reviewer_name") == null ? null : String.valueOf(row.get("reviewer_name")),
-                String.valueOf(row.get("institution_name")),
-                dosage + "，" + frequency,
-                String.valueOf(row.get("prescription_id"))));
-        }
-        return rows.size();
     }
 
     private int appendLeaflets(StringBuilder digest, List<Citation> citations) {

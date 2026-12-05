@@ -78,7 +78,7 @@
         <view class="entry-icon entry-icon--plan"></view>
         <view class="entry-body">
           <text class="entry-title">录入用药计划</text>
-          <text class="entry-sub">整理线下医嘱或非处方药说明，核对后生成计划</text>
+          <text class="entry-sub">整理用药资料或非处方药说明，核对后生成计划</text>
         </view>
         <view class="chev"></view>
       </view>

@@ -1,6 +1,6 @@
 # Step 1 REST API 清单
 
-> 现状说明（2026-11）：客户端已按开题报告统一为**普通用户 + 家属照护授权 + 管理员**三角色。医生、审核医生角色与资质申请、医嘱、机构、特殊药品证明入口已随迁移 `V27__retire_doctor_role.sql` **全部下线，访问返回 404**；下列 `/doctor/**`、`/prescriptions/**`、`/admin/doctor-reviews/**`、`/admin/institutions/**`、`/admin/special-medicine-requests/**` 仅作为历史契约存档，不属于当前可用接口。
+> 现状说明（2026-12）：系统只保留**普通用户 + 家属照护授权 + 管理员**三角色，用户端为微信小程序、Web 端为管理后台。医生/审核医生角色、资质申请、医嘱、机构、特殊药品证明等功能已随 `V27__retire_doctor_role.sql` 下线，并由 `V31__drop_legacy_doctor_tables.sql`、`V32__remove_doctor_schema_and_add_plan_invitations.sql` 从接口、代码与数据库中彻底移除；相关数据表已不存在，本文只列当前可用接口。
 
 约定：接口前缀 `/api/v1`；写接口必须鉴权、校验权限、记录审计；错误响应统一为 `{code, message, traceId, details}`。
 
@@ -14,24 +14,6 @@
 | GET | `/me` | 获取当前账号和可切换档案 |
 | POST | `/me/current-profile` | 切换当前用药档案并重新鉴权 |
 
-## 机构与医生资质
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/doctor/applications` | 提交医生资质申请，`applyRole` 为 `DOCTOR`（普通医生）或 `REVIEW_DOCTOR`（审核医生） |
-| GET | `/doctor/profile` | 查看本人医生档案（含申请身份与机构绑定） |
-| GET | `/institutions` | 资质申请页可选的启用机构 |
-| POST | `/admin/doctor-reviews/{id}/approve` | 管理员通过资质，并把对应身份写入账号角色 |
-| POST | `/admin/doctor-reviews/{id}/reject` | 管理员驳回资质 |
-| POST | `/admin/institutions` | 创建/维护机构 |
-| GET | `/admin/doctor-reviews` | 查询待审核资质 |
-
-资质申请的两种身份互斥：一份申请处于 `PENDING` 或 `APPROVED` 时，另一份会被拒绝（`DOCTOR_APPLY_ROLE_CONFLICT`，409）；只有被驳回后才能改申请另一身份。规则由后端判定，前端锁住身份选择只是交互体验。
-
-执业证号按角色下发：`GET /admin/doctor-reviews` 返回完整 `credentialNumber`（审核要核对证号本身），申请人与档案接口只返回 `credentialNumberMasked`。待审申请不返回历史审核意见与审核时间——驳回后重新提交会复用同一份资料，旧意见不得跟随新申请。
-
-资质驳回只作用于申请人这份材料，不改机构绑定：机构绑定在资质通过时置为 `APPROVED`，驳回后保持 `PENDING`。机构是在册资源，不是审核对象，资质页的机构列表也不展示审核结果标签。
-
 ## 站内消息
 
 | 方法 | 路径 | 说明 |
@@ -40,16 +22,12 @@
 | POST | `/notifications/{id}/read` | 标记单条已读（幂等） |
 | POST | `/notifications/read-all` | 全部标记已读 |
 
-资质审核消息的 `link` 指向下一步该去的地方，两种结论不同：驳回 → `/doctor/apply`（先看驳回理由，再改资料重新提交），通过 → `/doctor/profile`（核对有效期与机构绑定）。申请页的「当前资质状态」卡再进入 `/doctor/profile`。
+消息只由服务端在业务动作发生时写入（家庭邀请的接受/拒绝、安全告警等），没有对客户端开放的发消息接口。
 
-消息只由服务端在业务动作发生时写入（资质审批、证明复核、家庭邀请的接受/拒绝），没有对客户端开放的发消息接口。
-
-## 医患与家庭照护
+## 家庭与照护
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/patient-doctor-requests` | 患者发起医患关系申请 |
-| POST | `/patient-doctor-requests/{id}/confirm` | 医生确认申请 |
 | POST | `/family/invitations` | 创建家庭邀请 |
 | POST | `/family/invitations/claim` | **被邀请人**凭 `invitationCode` 认领（落到本人名下，状态仍 `PENDING`；认领 ≠ 同意） |
 | POST | `/family/invitations/{id}/accept` | **被邀请人**确认或拒绝邀请（`decision='REJECTED'` 为拒绝） |
@@ -59,19 +37,14 @@
 | GET | `/medication-profiles` | 查询当前账号可访问档案 |
 | PUT | `/medication-profiles/{id}` | 修改档案：字段**缺省或 `null` 表示本次不改**，**空串表示清空**（清空病史/过敏史必须传 `""`，传 `null` 会被当成“没提交”） |
 
-## 药品、医嘱与特殊药品
+## 药品与特殊药品目录
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/medicines` | 查询管理员发布的药品 |
 | POST | `/admin/medicine-categories` | 维护分类版本 |
-| POST | `/prescriptions` | 医生创建医嘱草稿 |
-| POST | `/prescriptions/{id}/submit` | 提交审核 |
-| POST | `/prescriptions/{id}/approve` | 审核医生通过 |
-| POST | `/prescriptions/{id}/reject` | 审核医生驳回 |
-| POST | `/prescriptions/{id}/versions` | 创建新版本 |
-| POST | `/special-medicine-requests` | 监护人提交证明申请 |
-| POST | `/admin/special-medicine-requests/{id}/review` | 管理员复核证明 |
+
+特殊管理药品由 `special_medicine_catalog` 标记为药品目录属性，用于 OTC 计划码与识别入口的拦截判定；不再有独立的证明申请与复核接口。
 
 ## 提醒、服药与告警
 

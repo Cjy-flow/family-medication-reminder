@@ -53,21 +53,15 @@ public class AccountDeletionService {
                 HttpStatus.CONFLICT);
         }
 
-        // 先把这个账号"拥有/代管"的档案、医生资料、处方 id 抓出来，
+        // 先把这个账号"拥有/代管"的档案 id 抓出来，
         // 后面每一步都按这批 id 删——中途不再用子查询，避免边删边查导致漏删
         List<String> profiles = jdbc.queryForList("""
             SELECT id FROM medication_profiles
             WHERE owner_user_id = ? OR created_by = ? OR primary_contact_user_id = ?
             """, String.class, userId, userId, userId);
-        List<String> doctors = jdbc.queryForList(
-            "SELECT id FROM doctor_profiles WHERE user_id = ?", String.class, userId);
         List<String> plans = profiles.isEmpty() ? List.of() : jdbc.queryForList(
             "SELECT id FROM medication_plans WHERE created_by = ? OR profile_id IN (" + marks(profiles.size()) + ")",
             String.class, concat(userId, profiles));
-        List<String> prescriptions = profiles.isEmpty() ? List.of() : jdbc.queryForList(
-            "SELECT id FROM prescriptions WHERE created_by = ? OR profile_id IN (" + marks(profiles.size()) + ")"
-                + (doctors.isEmpty() ? "" : " OR doctor_id IN (" + marks(doctors.size()) + ")"),
-            String.class, concat(userId, profiles, doctors));
 
         jdbc.update("DELETE FROM reminder_deliveries WHERE user_id=?", userId);
         jdbc.update("DELETE FROM user_reminder_channels WHERE user_id=?", userId);
@@ -76,8 +70,8 @@ public class AccountDeletionService {
             jdbc.update("DELETE FROM reminder_deliveries WHERE task_id IN (SELECT id FROM reminder_tasks WHERE plan_id IN (" + marks(plans.size()) + "))", plans.toArray());
             jdbc.update("DELETE FROM plan_origins WHERE plan_id IN (" + marks(plans.size()) + ")", plans.toArray());
         }
-        // A doctor's already handed-off source is retained by the blocker below.
-        jdbc.update("DELETE FROM doctor_plan_invitations WHERE doctor_user_id=? AND accepted_by IS NULL", userId);
+        // 已交接的计划来源由下面的 blocker 保留；这里只清掉未接收的家庭计划码。
+        jdbc.update("DELETE FROM plan_invitations WHERE provider_user_id=? AND accepted_by IS NULL", userId);
         if (!profiles.isEmpty()) jdbc.update("UPDATE plan_imports SET profile_id=NULL WHERE profile_id IN (" + marks(profiles.size()) + ")", profiles.toArray());
         jdbc.update("DELETE FROM plan_imports WHERE owner_id=?", userId);
 
@@ -94,7 +88,7 @@ public class AccountDeletionService {
             + "SELECT id FROM ai_conversations WHERE requester_id = ?)", userId);
         jdbc.update("DELETE FROM ai_images WHERE owner_id = ?", userId);
 
-        // ---- 档案下的用药数据：记录 → 任务 → 计划 → 处方 ----
+        // ---- 档案下的用药数据：记录 → 任务 → 计划 ----
         jdbc.update("DELETE FROM medication_records WHERE actor_id = ?", userId);
         if (!plans.isEmpty()) {
             jdbc.update("DELETE FROM medication_records WHERE reminder_task_id IN ("
@@ -106,27 +100,10 @@ public class AccountDeletionService {
                 + marks(plans.size()) + ")", plans.toArray());
             jdbc.update("DELETE FROM reminder_tasks WHERE plan_id IN (" + marks(plans.size()) + ")", plans.toArray());
         }
-        if (!prescriptions.isEmpty()) {
-            // prescriptions.current_version_id 指向 prescription_versions，环形引用，先把指针断开才能删版本
-            jdbc.update("UPDATE prescriptions SET current_version_id = NULL WHERE id IN ("
-                + marks(prescriptions.size()) + ")", prescriptions.toArray());
-        }
         if (!plans.isEmpty()) {
             jdbc.update("DELETE FROM medication_plans WHERE id IN (" + marks(plans.size()) + ")", plans.toArray());
         }
         jdbc.update("DELETE FROM medicines WHERE created_by=? AND status='DRAFT' AND NOT EXISTS (SELECT 1 FROM medication_plans p WHERE p.medicine_id=medicines.id)", userId);
-        if (!prescriptions.isEmpty()) {
-            jdbc.update("DELETE FROM prescription_reviews WHERE prescription_version_id IN ("
-                + "SELECT id FROM prescription_versions WHERE prescription_id IN (" + marks(prescriptions.size()) + "))",
-                prescriptions.toArray());
-            jdbc.update("DELETE FROM prescription_versions WHERE prescription_id IN ("
-                + marks(prescriptions.size()) + ")", prescriptions.toArray());
-            jdbc.update("DELETE FROM prescriptions WHERE id IN (" + marks(prescriptions.size()) + ")", prescriptions.toArray());
-        }
-        if (!doctors.isEmpty()) {
-            jdbc.update("DELETE FROM prescription_reviews WHERE reviewer_doctor_id IN ("
-                + marks(doctors.size()) + ")", doctors.toArray());
-        }
 
         // ---- 档案本身及其外围记录 ----
         if (!profiles.isEmpty()) {
@@ -144,8 +121,6 @@ public class AccountDeletionService {
                 profiles.toArray());
             jdbc.update("DELETE FROM family_relations WHERE profile_id IN (" + marks(profiles.size()) + ")",
                 profiles.toArray());
-            jdbc.update("DELETE FROM patient_doctor_relations WHERE profile_id IN (" + marks(profiles.size()) + ")",
-                profiles.toArray());
         }
 
         // ---- 以"人"为主体的记录 ----
@@ -157,7 +132,6 @@ public class AccountDeletionService {
         jdbc.update("DELETE FROM family_invitations WHERE inviter_id = ? OR invitee_id = ?", userId, userId);
         jdbc.update("UPDATE family_invitations SET invitee_id = NULL WHERE invitee_id = ?", userId);
         jdbc.update("DELETE FROM family_relations WHERE related_user_id = ? OR confirmed_by = ?", userId, userId);
-        jdbc.update("DELETE FROM patient_doctor_relations WHERE applicant_id = ? OR confirmer_id = ?", userId, userId);
 
 
         // 别人可能把"当前档案"指向这个账号的档案（例如家属共用），先解除引用再删档案
@@ -166,7 +140,6 @@ public class AccountDeletionService {
                 + marks(profiles.size()) + ")", profiles.toArray());
             jdbc.update("DELETE FROM medication_profiles WHERE id IN (" + marks(profiles.size()) + ")", profiles.toArray());
         }
-        jdbc.update("DELETE FROM doctor_profiles WHERE user_id = ?", userId);
 
         // ---- 账号自身的凭据与轨迹 ----
         jdbc.update("DELETE FROM refresh_tokens WHERE user_id = ?", userId);
@@ -174,7 +147,7 @@ public class AccountDeletionService {
         jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
         jdbc.update("UPDATE user_roles SET granted_by = NULL WHERE granted_by = ?", userId);
         jdbc.update("DELETE FROM password_reset_requests WHERE user_id = ?", userId);
-        // 站内消息只有收件人自己会看，随账号一起物理删除；否则注销后仍留着"你的资质已通过"这类行
+        // 站内消息只有收件人自己会看，随账号一起物理删除；否则注销后仍留着历史审核通知这类行
         jdbc.update("DELETE FROM user_notifications WHERE user_id = ?", userId);
         jdbc.update("UPDATE password_reset_requests SET handled_by = NULL WHERE handled_by = ?", userId);
         // 审计只把"操作人"置空，记录本身保留：否则删一个账号会把别人的操作历史一起抹掉
@@ -186,28 +159,21 @@ public class AccountDeletionService {
     /**
      * 找出"这个账号以操作人身份留下的公共数据"。
      *
-     * 这些行（药品目录、机构、说明书审核、告警处置）不只是他自己的东西，
+     * 这些行（药品目录、说明书审核、特殊药品目录维护、告警处置）不只是他自己的东西，
      * 删掉会让别人看到的数据凭空消失；而它们的操作人列又是 NOT NULL，
      * 没法置空。所以这种情况拒绝删除，把选择权交回管理员。
      */
     public boolean hasSharedRecords(String userId) { return !findAuthoredSharedRecords(userId).isEmpty(); }
     private List<String> findAuthoredSharedRecords(String userId) {
         List<String> blockers = new ArrayList<>();
-        check(blockers, "已交接的计划来源", "SELECT COUNT(*) FROM doctor_plan_invitations WHERE doctor_user_id=? AND accepted_by IS NOT NULL", userId);
-        check(blockers, "医疗机构", "SELECT COUNT(*) FROM medical_institutions WHERE created_by = ?", userId);
+        check(blockers, "已交接的计划来源", "SELECT COUNT(*) FROM plan_invitations WHERE provider_user_id=? AND accepted_by IS NOT NULL", userId);
         check(blockers, "药品目录", "SELECT COUNT(*) FROM medicines WHERE created_by = ? AND COALESCE(status,'PUBLISHED')<>'DRAFT'", userId);
         check(blockers, "他人档案的用药来源", "SELECT COUNT(*) FROM plan_origins o JOIN medication_plans p ON p.id=o.plan_id WHERE o.provided_by=? AND p.profile_id NOT IN (SELECT id FROM medication_profiles WHERE owner_user_id=? OR primary_contact_user_id=? OR created_by=?)", userId,userId,userId,userId);
         check(blockers, "药品分类", "SELECT COUNT(*) FROM medicine_categories WHERE created_by = ?", userId);
         check(blockers, "分类版本", "SELECT COUNT(*) FROM medicine_category_versions WHERE created_by = ?", userId);
         check(blockers, "说明书审核", "SELECT COUNT(*) FROM medicine_leaflets WHERE reviewed_by = ?", userId);
-        check(blockers, "特殊药品目录", "SELECT COUNT(*) FROM special_medicine_catalog WHERE maintained_by = ?", userId);
+        check(blockers, "特殊药品目录维护数据", "SELECT COUNT(*) FROM special_medicine_catalog WHERE maintained_by = ?", userId);
         check(blockers, "告警处置记录", "SELECT COUNT(*) FROM alarm_actions WHERE operator_id = ?", userId);
-        check(blockers, "他人处方的版本",
-            "SELECT COUNT(*) FROM prescription_versions v WHERE v.created_by = ? "
-                + "AND v.prescription_id NOT IN (SELECT id FROM prescriptions WHERE created_by = ? "
-                + "OR profile_id IN (SELECT id FROM medication_profiles WHERE owner_user_id = ? OR created_by = ? "
-                + "OR primary_contact_user_id = ?))",
-            userId, userId, userId, userId, userId);
         return blockers;
     }
 
@@ -224,14 +190,6 @@ public class AccountDeletionService {
         List<Object> all = new ArrayList<>();
         all.add(first);
         all.addAll(rest);
-        return all.toArray();
-    }
-
-    private static Object[] concat(Object first, List<String> second, List<String> third) {
-        List<Object> all = new ArrayList<>();
-        all.add(first);
-        all.addAll(second);
-        all.addAll(third);
         return all.toArray();
     }
 }

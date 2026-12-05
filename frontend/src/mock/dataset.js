@@ -131,7 +131,7 @@ export const medicines = reactive([
     leaflet: {
       title: '对乙酰氨基酚片说明书（演示摘要）',
       versionLabel: 'v2026-01',
-      reviewerName: '李文医生用户（演示）',
+      reviewerName: '审核员（演示）',
       publishedAt: at(9, 0, -60),
       content: '本品为解热镇痛类非处方药。用于缓解轻至中度疼痛与发热。演示摘要仅用于教学，禁止据此用药。'
     }
@@ -148,7 +148,7 @@ export const medicines = reactive([
     leaflet: {
       title: '布洛芬缓释胶囊说明书（演示摘要）',
       versionLabel: 'v2026-01',
-      reviewerName: '李文医生用户（演示）',
+      reviewerName: '审核员（演示）',
       publishedAt: at(9, 0, -55),
       content: '本品为缓解轻至中度疼痛的非处方药。演示摘要仅用于教学演示。'
     }
@@ -165,7 +165,7 @@ export const medicines = reactive([
     leaflet: {
       title: '维生素 C 咀嚼片说明书（演示摘要）',
       versionLabel: 'v2026-02',
-      reviewerName: '李文医生用户（演示）',
+      reviewerName: '审核员（演示）',
       publishedAt: at(9, 0, -40),
       content: '本品为维生素类非处方药。演示摘要仅用于教学演示。'
     }
@@ -182,9 +182,9 @@ export const medicines = reactive([
     leaflet: {
       title: '盐酸二甲双胍片说明书（演示摘要）',
       versionLabel: 'v2026-01',
-      reviewerName: '李文医生用户（演示）',
+      reviewerName: '审核员（演示）',
       publishedAt: at(9, 0, -70),
-      content: '本品为处方药，必须在医生开具的医嘱范围内使用。本系统只传达已审核医嘱，不提供用药建议。'
+      content: '本品为处方药，须在已审核处方范围内使用。本系统只传达已审核的用药资料，不提供用药建议。'
     }
   },
   {
@@ -199,9 +199,9 @@ export const medicines = reactive([
     leaflet: {
       title: '苯磺酸氨氯地平片说明书（演示摘要）',
       versionLabel: 'v2026-01',
-      reviewerName: '李文医生用户（演示）',
+      reviewerName: '审核员（演示）',
       publishedAt: at(9, 0, -68),
-      content: '本品为处方药，剂量与频次以医生医嘱为准，本系统不提供剂量调整建议。'
+      content: '本品为处方药，剂量与频次以处方来源为准，本系统不提供剂量调整建议。'
     }
   },
   {
@@ -217,104 +217,10 @@ export const medicines = reactive([
     leaflet: {
       title: '复方镇静片说明书（演示摘要）',
       versionLabel: 'v2026-03',
-      reviewerName: '李文医生用户（演示）',
+      reviewerName: '审核员（演示）',
       publishedAt: at(9, 0, -20),
-      content: '本品在演示数据中被标记为特殊管理药品：必须存在有效医嘱并通过证明复核，才可由系统生成用药提醒。'
+      content: '本品在演示数据中被标记为特殊管理药品：必须存在有效处方来源并通过证明复核，才可由系统生成用药提醒。'
     }
-  }
-])
-
-export const prescriptions = reactive([
-  {
-    id: 'rx-1',
-    profileId: 'p-self',
-    profileName: '林小雨（演示）',
-    doctorId: 'd-1',
-    doctorName: '张明医生（演示）',
-    institutionId: 'i-1',
-    institutionName: '演示市第一社区医院',
-    status: 'ACTIVE',
-    currentVersionNumber: 1,
-    effectiveFrom: at(8, 0, -10),
-    effectiveTo: at(23, 59, 20),
-    createdAt: at(9, 10, -12),
-    versions: [
-      {
-        id: 'rxv-1',
-        versionNumber: 1,
-        medicineId: 'm-4',
-        medicineName: '盐酸二甲双胍片',
-        dosageText: '每次 0.5g（1 片）',
-        frequencyText: '每日 2 次，早晚餐后',
-        durationDays: 30,
-        notes: '演示医嘱：请按已审核医嘱执行，系统不提供剂量调整建议。',
-        createdBy: 'u-doctor',
-        createdAt: at(9, 10, -12)
-      }
-    ],
-    reviews: [
-      { id: 'rxr-1', decision: 'APPROVED', reviewerName: '李文医生用户（演示）', opinion: '演示审核通过', reviewedAt: at(10, 0, -11) }
-    ]
-  },
-  {
-    id: 'rx-2',
-    profileId: 'p-3',
-    profileName: '陈奶奶（演示）',
-    doctorId: 'd-1',
-    doctorName: '张明医生（演示）',
-    institutionId: 'i-1',
-    institutionName: '演示市第一社区医院',
-    status: 'PENDING_REVIEW',
-    currentVersionNumber: 1,
-    effectiveFrom: null,
-    effectiveTo: null,
-    createdAt: at(15, 20, -2),
-    versions: [
-      {
-        id: 'rxv-2',
-        versionNumber: 1,
-        medicineId: 'm-5',
-        medicineName: '苯磺酸氨氯地平片',
-        dosageText: '每次 5mg（1 片）',
-        frequencyText: '每日 1 次，早餐后',
-        durationDays: null,
-        notes: '演示医嘱草稿，等待医生用户独立审核。',
-        createdBy: 'u-doctor',
-        createdAt: at(15, 20, -2)
-      }
-    ],
-    reviews: []
-  },
-  {
-    id: 'rx-3',
-    profileId: 'p-elder',
-    profileName: '林爷爷（演示）',
-    doctorId: 'd-1',
-    doctorName: '张明医生（演示）',
-    institutionId: 'i-1',
-    institutionName: '演示市第一社区医院',
-    status: 'PENDING_EFFECTIVE',
-    currentVersionNumber: 1,
-    effectiveFrom: null,
-    effectiveTo: null,
-    createdAt: at(11, 0, -2),
-    versions: [
-      {
-        id: 'rxv-3',
-        versionNumber: 1,
-        medicineId: 'm-6',
-        medicineName: '复方镇静片（演示虚构药品）',
-        dosageText: '按已审核医嘱执行（演示值）',
-        frequencyText: '每日 1 次，睡前',
-        durationDays: 14,
-        notes: '特殊管理药品：需监护人提交证明并通过管理员复核后，系统才生成正式提醒。',
-        createdBy: 'u-doctor',
-        createdAt: at(11, 0, -2)
-      }
-    ],
-    reviews: [
-      { id: 'rxr-2', decision: 'APPROVED', reviewerName: '李文医生用户（演示）', opinion: '演示审核通过，等待证明复核', reviewedAt: at(12, 0, -2) }
-    ]
   }
 ])
 
@@ -327,8 +233,8 @@ export const reminders = reactive([
     medicineName: '盐酸二甲双胍片',
     dosageText: '每次 0.5g（1 片）',
     frequencyText: '每日 2 次，早晚餐后',
-    sourceType: 'DOCTOR_PRESCRIPTION',
-    sourceLabel: '医生医嘱 rx-1',
+    sourceType: 'SELF_OTC',
+    sourceLabel: '本人录入计划',
     scheduledAt: at(8, 0),
     status: 'COMPLETED',
     postponedUntil: null
@@ -341,8 +247,8 @@ export const reminders = reactive([
     medicineName: '盐酸二甲双胍片',
     dosageText: '每次 0.5g（1 片）',
     frequencyText: '每日 2 次，早晚餐后',
-    sourceType: 'DOCTOR_PRESCRIPTION',
-    sourceLabel: '医生医嘱 rx-1',
+    sourceType: 'SELF_OTC',
+    sourceLabel: '本人录入计划',
     scheduledAt: at(19, 0),
     status: 'PENDING',
     postponedUntil: null
@@ -397,8 +303,8 @@ export const reminders = reactive([
     medicineName: '盐酸二甲双胍片',
     dosageText: '每次 0.5g（1 片）',
     frequencyText: '每日 2 次，早晚餐后',
-    sourceType: 'DOCTOR_PRESCRIPTION',
-    sourceLabel: '医生医嘱 rx-1',
+    sourceType: 'SELF_OTC',
+    sourceLabel: '本人录入计划',
     scheduledAt: at(8, 0, -1),
     status: 'COMPLETED',
     postponedUntil: null
@@ -559,116 +465,16 @@ function backfillHistory() {
 
 backfillHistory()
 
-export const doctorProfiles = reactive([
-  {
-    id: 'd-1',
-    userId: 'u-doctor',
-    realName: '张明（演示）',
-    department: '全科医学科',
-    title: '主治医师',
-    credentialNumberMasked: '1101****2345',
-    // 申请时选定的身份：资质通过后也不会再变，除非申请被驳回后重新提交
-    applyRole: 'DOCTOR',
-    status: 'APPROVED',
-    validFrom: day(-180),
-    validTo: day(180),
-    institutions: [
-      { id: 'db-1', institutionId: 'i-1', institutionName: '演示市第一社区医院', isPrimary: true, status: 'APPROVED' }
-    ]
-  },
-  {
-    id: 'd-2',
-    userId: 'u-review',
-    realName: '李文（演示）',
-    department: '临床药学',
-    title: '副主任医师',
-    credentialNumberMasked: '1102****6789',
-    applyRole: 'DOCTOR',
-    status: 'APPROVED',
-    validFrom: day(-200),
-    validTo: day(160),
-    institutions: [
-      { id: 'db-2', institutionId: 'i-1', institutionName: '演示市第一社区医院', isPrimary: true, status: 'APPROVED' }
-    ]
-  }
-])
-
-export const doctorReviews = reactive([
-  {
-    id: 'dr-1',
-    applicantName: '赵晓（演示）',
-    institutionName: '演示市第二社区医院',
-    department: '儿科',
-    title: '住院医师',
-    credentialNumberMasked: '1103****1122',
-    applyRole: 'DOCTOR',
-    status: 'PENDING',
-    submittedAt: at(11, 20, -2)
-  },
-  {
-    id: 'dr-2',
-    applicantName: '周航（演示）',
-    institutionName: '演示市第一社区医院',
-    department: '内科',
-    title: '医师',
-    credentialNumberMasked: '1104****3344',
-    applyRole: 'DOCTOR',
-    status: 'PENDING',
-    submittedAt: at(16, 40, -1)
-  }
-])
-
-export const patientDoctorRelations = reactive([
-  {
-    id: 'pdr-1',
-    profileId: 'p-elder',
-    profileName: '林爷爷（演示）',
-    doctorId: 'd-1',
-    doctorName: '张明医生（演示）',
-    applicantName: '林小雨（演示）',
-    relationType: 'PATIENT_REQUEST',
-    status: 'ACTIVE',
-    requestedAt: at(14, 30, -6),
-    confirmedAt: at(9, 0, -5)
-  },
-  {
-    id: 'pdr-2',
-    profileId: 'p-3',
-    profileName: '陈奶奶（演示）',
-    doctorId: 'd-1',
-    doctorName: '张明医生（演示）',
-    applicantName: '王阿姨（演示）',
-    relationType: 'AUTH_CODE',
-    status: 'ACTIVE',
-    requestedAt: at(10, 0, -12),
-    confirmedAt: at(10, 20, -12)
-  },
-  {
-    id: 'pdr-3',
-    profileId: 'p-4',
-    profileName: '吴叔（演示）',
-    doctorId: 'd-1',
-    doctorName: '张明医生（演示）',
-    applicantName: '吴叔（演示）',
-    relationType: 'PATIENT_REQUEST',
-    status: 'PENDING',
-    requestedAt: at(9, 15, -1),
-    confirmedAt: null
-  }
-])
-
 export const specialMedicineRequests = reactive([
   {
     id: 'smr-1',
     profileId: 'p-elder',
     profileName: '林爷爷（演示）',
     applicantName: '王阿姨（演示）',
-    prescriptionId: 'rx-3',
     medicineName: '复方镇静片（演示虚构药品）',
     proofFileKey: 'proof/demo-****-01.pdf',
     proofFileHash: 'DEMO-HASH-****',
     statedInstitutionName: '演示市第一社区医院',
-    statedDoctorName: '张明（演示）',
     statedEffectiveTo: at(23, 59, 15),
     status: 'PENDING',
     reviewerName: null,
@@ -701,12 +507,12 @@ export const alarms = reactive([
     triggerUserName: '王阿姨（演示）',
     targetProfileName: '林爷爷（演示）',
     targetMedicineName: '复方镇静片（演示虚构药品）',
-    requestSummary: '证明索引与医嘱机构信息存在不一致项',
+    requestSummary: '证明索引与用药资料机构信息存在不一致项',
     status: 'PROCESSING',
     restrictionActive: false,
     triggeredAt: at(17, 10, -1),
     actions: [
-      { id: 'aa-1', action: 'START_PROCESSING', operatorName: '系统管理员（演示）', resultNote: '已开始核对证明与医嘱信息', createdAt: at(17, 30, -1) }
+      { id: 'aa-1', action: 'START_PROCESSING', operatorName: '系统管理员（演示）', resultNote: '已开始核对证明与用药资料信息', createdAt: at(17, 30, -1) }
     ]
   },
   {
@@ -741,12 +547,12 @@ export const aiConversations = reactive([
       {
         id: 'am-2',
         role: 'ASSISTANT',
-        content: '根据你当前档案中已审核的医嘱与提醒，今天有 3 条用药提醒：08:00 与 19:00 为盐酸二甲双胍片（每次 0.5g，每日 2 次），12:30 为你自行添加的维生素 C 咀嚼片提醒。以上信息只做提醒传达，不构成用药建议。',
+        content: '根据你当前档案中已审核的用药资料与提醒，今天有 3 条用药提醒：08:00 与 19:00 为盐酸二甲双胍片（每次 0.5g，每日 2 次），12:30 为你自行添加的维生素 C 咀嚼片提醒。以上信息只做提醒传达，不构成用药建议。',
         refusalReason: null,
         createdAt: at(12, 41),
         citations: [
-          { id: 'ac-1', sourceType: 'PRESCRIPTION', sourceTitle: '医嘱 rx-1（张明医生·演示）', sourceVersion: 'v1', reviewerName: '李文医生用户（演示）', excerpt: '每次 0.5g（1 片），每日 2 次，早晚餐后' },
-          { id: 'ac-2', sourceType: 'LEAFLET', sourceTitle: '盐酸二甲双胍片说明书（演示摘要）', sourceVersion: 'v2026-01', reviewerName: '李文医生用户（演示）', excerpt: '本品为处方药，必须在医生开具的医嘱范围内使用' }
+          { id: 'ac-1', sourceType: 'PRESCRIPTION', sourceTitle: '处方来源 rx-1（演示）', sourceVersion: 'v1', reviewerName: '审核员（演示）', excerpt: '每次 0.5g（1 片），每日 2 次，早晚餐后' },
+          { id: 'ac-2', sourceType: 'LEAFLET', sourceTitle: '盐酸二甲双胍片说明书（演示摘要）', sourceVersion: 'v2026-01', reviewerName: '审核员（演示）', excerpt: '本品为处方药，须在已审核处方范围内使用' }
         ]
       }
     ]
@@ -780,8 +586,6 @@ export const auditActionLabels = {
   REMINDER_PLAN_DELETE: '删除用药计划',
   REMINDER_POSTPONE_CANCEL: '取消延后',
   REMINDER_TASK_UPDATE: '调整单条提醒',
-  DOCTOR_REVIEW_APPROVE: '通过医生资质',
-  DOCTOR_REVIEW_REJECT: '驳回医生资质',
   SPECIAL_PROOF_REVIEW: '复核特殊药品证明',
   ALARM_ACTION: '处置安全告警',
   INSTITUTION_CREATE: '新增医疗机构',
@@ -882,7 +686,7 @@ export const auditLogs = reactive([
     targetType: '安全告警',
     targetName: 'al-2 · 特殊药品证明信息不完整',
     result: 'SUCCESS',
-    detail: '已开始核对证明与医嘱信息',
+    detail: '已开始核对证明与用药资料信息',
     requestId: 'req-demo-0006',
     ip: '10.0.0.***',
     createdAt: at(17, 30, -1)

@@ -25,7 +25,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 管理后台的业务逻辑：安全告警、医疗机构、审计日志。
+ * 管理后台的业务逻辑：安全告警、用户管理、审计日志。
  *
  * 这个类做三件事：读、翻译（代码值 → 中文、JSON 摘要 → 一句话）、以及在权限边界上的两次写入。
  * 权限判定不在这里，也不在 controller 上——它只有一处实现，就是 SecurityConfig 的路径规则。
@@ -91,10 +91,6 @@ public class AdminService {
 
     /** 与 audit_logs 的 CHECK 约束保持一致 */
     private static final Set<String> AUDIT_RESULTS = Set.of("SUCCESS", "DENIED", "FAILED");
-
-    /** 与 medical_institutions 的列宽保持一致，超长在这里挡下而不是让数据库抛异常 */
-    private static final int INSTITUTION_NAME_MAX = 160;
-    private static final int INSTITUTION_CODE_MAX = 64;
 
     /** 审计日志单页上限。审计表只增不减，不设上限的 pageSize 早晚会把服务打满 */
     private static final int MAX_PAGE_SIZE = 100;
@@ -184,48 +180,6 @@ public class AdminService {
             "detail", ALARM_ACTION_LABELS.getOrDefault(code, code) + "：" + note));
 
         return loadAlarm(alarmId);
-    }
-
-    /* --------------------------------- 医疗机构 -------------------------------- */
-
-    /**
-     * 机构列表。
-     *
-     * 排序保持"按创建先后"，与演示实现一致：管理页的搜索框是在客户端过滤的，
-     * 顺序一改不会报错，只会让人以为自己之前看的那条不见了。
-     */
-    @Transactional(readOnly = true)
-    public List<AdminDtos.InstitutionItem> institutions() {
-        return repository.findInstitutions().stream().map(AdminService::toItem).toList();
-    }
-
-    /** 新建医疗机构。 */
-    @Transactional
-    public AdminDtos.InstitutionItem createInstitution(User operator, String name, String institutionCode, String institutionType) {
-        String safeName = requireText(name, "机构名称", INSTITUTION_NAME_MAX);
-        String safeCode = requireText(institutionCode, "机构编码", INSTITUTION_CODE_MAX);
-
-        // 先查重再插入。库里 institution_code 有 UNIQUE 约束，靠它兜底当然拦得住重复，
-        // 但那样抛出来的是数据库异常 → 接口 500，管理员看到的是"系统错误"；
-        // 而真实原因只是"这个编码已经被用过"，本可以一句话说清。
-        if (repository.existsInstitutionCode(safeCode)) {
-            throw new BusinessException("INSTITUTION_CODE_EXISTS", "机构编码已存在", HttpStatus.CONFLICT);
-        }
-
-        String id = UUID.randomUUID().toString();
-        repository.insertInstitution(id, safeName, safeCode, operator.getId());
-        repository.setInstitutionType(id, institutionType == null ? (safeName.contains("诊所") ? "CLINIC" : "HOSPITAL") : institutionType);
-
-        // 创建机构会影响之后所有医生的资质绑定对象，处在权限边界上，必须留痕
-        audit.record(operator, "INSTITUTION_CREATE", "医疗机构", id, "SUCCESS", Map.of(
-            "targetName", safeName,
-            "detail", "机构编码 " + safeCode + "，状态启用"));
-
-        return repository.findInstitutionById(id)
-            .map(AdminService::toItem)
-            // 同一事务里刚写入却读不回来，说明写入没生效——这种不一致必须暴露，
-            // 不能靠"回填一个看起来对的响应"掩盖过去
-            .orElseThrow(() -> new IllegalStateException("机构写入后读回失败 id=" + id));
     }
 
     /* -------------------------------- 用户清单 -------------------------------- */
@@ -539,11 +493,6 @@ public class AdminService {
                 .toList());
     }
 
-    private static AdminDtos.InstitutionItem toItem(AdminRepository.InstitutionRow row) {
-        return new AdminDtos.InstitutionItem(
-            row.id(), row.name(), row.institutionCode(), row.status(), row.createdAt());
-    }
-
     /** 字典里没有的类型原样下发：宁可让管理员看到裸代码，也不要显示成空白或猜错的文案 */
     private static String alarmTypeLabel(String alarmType) {
         return ALARM_TYPE_LABELS.getOrDefault(alarmType, alarmType);
@@ -567,9 +516,9 @@ public class AdminService {
     /**
      * 必填文本校验。
      *
-     * 长度上限必须在这里挡：库里 name 是 VARCHAR(160)、institution_code 是 VARCHAR(64)，
-     * 超长会让 INSERT 抛数据库异常 → 接口 500。管理员看到"系统错误"，
-     * 而真实原因只是"名字太长"——本可以一句话说清，也不该被记成服务端故障。
+     * 长度上限必须在这里挡：超长会让 INSERT 抛数据库异常 → 接口 500。
+     * 管理员看到"系统错误"，而真实原因只是"内容太长"——本可以一句话说清，
+     * 也不该被记成服务端故障。
      */
     private static String requireText(String value, String fieldLabel, int maxLength) {
         String trimmed = blankToNull(value);

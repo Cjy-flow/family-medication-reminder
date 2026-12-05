@@ -87,20 +87,6 @@ public class MedicationProfileRepository {
             """.formatted(COLUMNS), mapper(), userId, userId, userId);
     }
 
-    /** 负责医生视角：资质已通过且医患关系有效的档案 */
-    public List<ProfileRow> findAccessibleByDoctor(String userId) {
-        return jdbc.query("""
-            SELECT %s
-              FROM medication_profiles p
-              JOIN patient_doctor_relations pdr ON pdr.profile_id = p.id AND pdr.status = 'ACTIVE'
-                AND (pdr.start_at IS NULL OR pdr.start_at <= NOW()) AND (pdr.end_at IS NULL OR pdr.end_at > NOW())
-              JOIN doctor_profiles dp ON dp.id = pdr.doctor_id AND dp.user_id = ? AND dp.status = 'APPROVED'
-                AND (dp.valid_from IS NULL OR dp.valid_from <= CURRENT_DATE) AND (dp.valid_to IS NULL OR dp.valid_to >= CURRENT_DATE)
-             WHERE p.status = 'ACTIVE'
-             ORDER BY p.created_at
-            """.formatted(COLUMNS), mapper(), userId);
-    }
-
     /** 该档案上、该用户仍然有效的照护授权码（已撤销或已过期的都排除） */
     public List<String> activePermissionCodes(String profileId, String userId) {
         return jdbc.queryForList("""
@@ -111,19 +97,6 @@ public class MedicationProfileRepository {
                AND ca.revoked_at IS NULL
                AND (ca.expires_at IS NULL OR ca.expires_at > NOW())
             """, String.class, profileId, userId);
-    }
-
-    /** 该用户是否为该档案的负责医生（资质已通过 + 医患关系有效） */
-    public boolean isResponsibleDoctor(String profileId, String userId) {
-        Integer count = jdbc.queryForObject("""
-            SELECT COUNT(*)
-              FROM patient_doctor_relations pdr
-              JOIN doctor_profiles dp ON dp.id = pdr.doctor_id AND dp.user_id = ? AND dp.status = 'APPROVED'
-             WHERE pdr.profile_id = ? AND pdr.status = 'ACTIVE'
-               AND (pdr.start_at IS NULL OR pdr.start_at <= NOW()) AND (pdr.end_at IS NULL OR pdr.end_at > NOW())
-               AND (dp.valid_from IS NULL OR dp.valid_from <= CURRENT_DATE) AND (dp.valid_to IS NULL OR dp.valid_to >= CURRENT_DATE)
-            """, Integer.class, userId, profileId);
-        return count != null && count > 0;
     }
 
     public void insert(String id, String ownerUserId, String profileType, String displayName, String birthDate,

@@ -160,13 +160,4 @@ class UserDataIsolationTests {
                 "username", b.getUsername(), "displayName", "B", "avatar", path))))
             .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_AVATAR"));
     }
-
-    @Test void expiredDoctorRelationshipDoesNotGrantMedicalAccess() {
-        String doctorId = UUID.randomUUID().toString();
-        jdbc.update("INSERT INTO doctor_profiles (id,user_id,status) VALUES (?,?,'APPROVED')", doctorId, b.getId());
-        jdbc.update("INSERT INTO patient_doctor_relations (id,doctor_id,profile_id,status,end_at) VALUES (?,?,?,'ACTIVE','2000-01-01')",
-            UUID.randomUUID().toString(), doctorId, pa);
-        assertThat(profiles.hasPermission(b, pa, "VIEW_REMINDERS")).isFalse();
-        assertThat(contexts.load(b.getId(), pa).reason()).isEqualTo("NOT_AUTHORIZED");
-    }
 }

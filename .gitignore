@@ -53,3 +53,6 @@ outputs/mobile-https/
 work/
 .workbuddy/
 outputs/
+
+# ---- 数据库本地备份（含真实数据，仅作回滚点，不入库） ----
+database/backup/

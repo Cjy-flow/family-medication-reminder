@@ -63,7 +63,7 @@ Page({
     showPicker: false,
     searching: false,
     dosageText: '',
-    // 服药时间不做预设，全部按医嘱自定义；每次增删后自动按时间升序
+    // 服药时间不做预设，全部按用药资料自定义；每次增删后自动按时间升序
     times: [],
     startDate: today(),
     today: today(),

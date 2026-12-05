@@ -28,18 +28,10 @@ const routes = [
   { path: '/admin/users/:id', name: 'admin-user-detail', component: () => import('../views/admin/AdminUserDetailView.vue'), meta: adminMeta('用户详情', '查看账号资料，管理封禁、解封与注销') },
   { path: '/admin/audit-logs', name: 'admin-audit-logs', component: () => import('../views/admin/AdminAuditLogListView.vue'), meta: adminMeta('审计日志', '写操作、登录与管理处置的留痕查询') },
 
-  /* 以下旧地址均指向小程序或后台首页，避免历史书签直接 404。 */
+  /* 以下旧地址指向后台登录，避免历史书签直接 404；其余未知路径由 catch-all 接管。 */
   { path: '/login', redirect: '/admin/login' },
   { path: '/register', redirect: '/admin/login' },
   { path: '/plans/import', redirect: '/admin/login' },
-  { path: '/prescriptions', redirect: '/admin/login' },
-  { path: '/prescriptions/:id', redirect: '/admin/login' },
-  { path: '/doctor/apply', redirect: '/admin/login' },
-  { path: '/doctor/profile', redirect: '/admin/login' },
-  { path: '/doctor/workspace', redirect: '/admin/login' },
-  { path: '/admin/doctor-reviews', redirect: '/admin' },
-  { path: '/admin/special-medicine', redirect: '/admin' },
-  { path: '/admin/institutions', redirect: '/admin' },
 
   { path: '/:pathMatch(.*)*', redirect: '/admin/login' }
 ]

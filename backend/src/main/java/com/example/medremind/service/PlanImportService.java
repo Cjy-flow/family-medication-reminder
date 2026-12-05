@@ -36,15 +36,6 @@ public class PlanImportService {
     private String encode(Object value) { try { return json.writeValueAsString(value); } catch(Exception e) { throw new IllegalStateException(e); } }
     private <T> T decode(String value, Class<T> type) { try { return json.readValue(value,type); } catch(Exception e) { throw new IllegalStateException(e); } }
 
-    public record Doctor(String id, String name, String institutionId, String institutionName) { }
-    public Doctor requireDoctor(User user) { return requireDoctor(user.getId()); }
-    /**
-     * 医生角色已在 V27 下线，医生资质与机构绑定表已移除，此处不再可能返回有效医生。
-     * 保留方法签名是为了让共享的家庭计划码流程继续编译；任何仍走到这里的旧入口都明确拒绝。
-     */
-    private Doctor requireDoctor(String userId) {
-        throw new BusinessException("DOCTOR_NOT_EFFECTIVE","医生开方功能已下线，请改用计划录入助手",HttpStatus.FORBIDDEN);
-    }
     public record ImageValue(byte[] bytes, String mime) { }
     public ImageValue readImage(MultipartFile file) {
         if(file==null || file.isEmpty() || file.getSize()>6*1024*1024) throw invalid("请选择不超过6MB的JPG、PNG或WEBP图片");
@@ -59,8 +50,8 @@ public class PlanImportService {
         } catch(java.io.IOException e) { throw invalid("图片读取失败"); }
     }
     /** Network request deliberately happens before opening a database write transaction. */
-    public Draft extract(User user, String profileId, boolean doctorMode, boolean familyMode, String sourceType, String text, MultipartFile file, boolean consent) {
-        checkPurpose(user,profileId,doctorMode,familyMode);
+    public Draft extract(User user, String profileId, boolean familyMode, String sourceType, String text, MultipartFile file, boolean consent) {
+        checkPurpose(user,profileId,familyMode);
         if(!consent) throw invalid("请确认允许将本次资料发送到配置的外部模型进行识别");
         if(!Set.of("VOICE","LONG_TEXT","DRUG_PACKAGE","PAPER","SCREENSHOT").contains(sourceType)) throw invalid("请选择有效资料类型");
         text=text==null?"":text.trim();
@@ -71,26 +62,19 @@ public class PlanImportService {
         var result=extraction.extract(text,image==null?null:image.bytes(),image==null?null:image.mime());
         String original=result.originalText();
         if(image!=null && !text.isEmpty()) original="补充说明："+text+"\n识别原文："+original;
-        return saveDraft(user,doctorMode || familyMode?null:profileId,doctorMode?"DOCTOR":familyMode?"FAMILY_OTC":"USER",sourceType,original,image,result.candidates(),result.model());
+        return saveDraft(user,familyMode?null:profileId,familyMode?"FAMILY_OTC":"USER",sourceType,original,image,result.candidates(),result.model());
     }
     public Draft manual(User user, ManualRequest req) {
-        checkPurpose(user,req.profileId(),req.doctorMode(),req.familyMode());
-        return saveDraft(user,req.doctorMode() || req.familyMode()?null:req.profileId(),req.doctorMode()?"DOCTOR":req.familyMode()?"FAMILY_OTC":"USER","MANUAL",req.text(),null,List.of(),"");
+        checkPurpose(user,req.profileId(),req.familyMode());
+        return saveDraft(user,req.familyMode()?null:req.profileId(),req.familyMode()?"FAMILY_OTC":"USER","MANUAL",req.text(),null,List.of(),"");
     }
-    private void checkPurpose(User user,String profileId,boolean doctorMode,boolean familyMode) {
-        if(doctorMode && familyMode) throw invalid("请选择一种计划用途");
-        if(doctorMode) requireDoctor(user);
-        else if(!familyMode) requireSelfPlanProfile(user,profileId);
+    private void checkPurpose(User user,String profileId,boolean familyMode) {
+        if(!familyMode) requireSelfPlanProfile(user,profileId);
     }
     private void requireSelfPlanProfile(User user,String profileId) {
         profiles.requirePermission(user,profileId,"ADD_OTC_REMINDER");
         Integer own=jdbc.queryForObject("SELECT COUNT(*) FROM medication_profiles WHERE id=? AND owner_user_id=? AND profile_type='SELF'",Integer.class,profileId,user.getId());
         if(own==null || own!=1) throw invalid("本人用药计划只能保存到本人的档案；为他人建立计划请生成用药计划码");
-    }
-    public Map<String,String> uploadCredential(User user, MultipartFile file) {
-        ImageValue image=readImage(file);
-        Draft draft=saveDraft(user,null,"CREDENTIAL","CREDENTIAL","医生认证材料",image,List.of(),"");
-        return Map.of("id",draft.id());
     }
     private Draft saveDraft(User user,String profileId,String purpose,String sourceType,String text,ImageValue image,Object candidates,String model) {
         String id=UUID.randomUUID().toString();
@@ -113,43 +97,32 @@ public class PlanImportService {
         // 里面的原始文字与图片都已被清空，拿空资料建计划只会产出一条来路不明的提醒
         if("DISCARDED".equals(statusOf(source))) throw missing();
         if(source.get("confirmed_result")!=null) return decode(source.get("confirmed_result").toString(),ConfirmResult.class);
-        boolean doctorMode="DOCTOR".equals(source.get("purpose"));
         boolean familyMode="FAMILY_OTC".equals(source.get("purpose"));
-        if(!doctorMode && !familyMode && !"USER".equals(source.get("purpose"))) throw invalid("认证材料不能转换为计划");
+        if(!familyMode && !"USER".equals(source.get("purpose"))) throw invalid("认证材料不能转换为计划");
         validatePlans(req.plans());
         ConfirmResult result;
-        if(doctorMode || familyMode) {
-            Doctor doctor=doctorMode?requireDoctor(user):null;
+        if(familyMode) {
             if(req.recipientUsername()==null || !req.recipientUsername().matches("[A-Za-z0-9_]{4,64}"))
                 throw invalid("请填写接收人的登录用户名（4至64位字母、数字或下划线）");
             var targets=jdbc.queryForList("SELECT id,username FROM users WHERE username=? AND status='ACTIVE' AND closed_at IS NULL",req.recipientUsername());
-            if(familyMode && targets.isEmpty()) throw invalid("接收账号不存在或不可用，请核对对方已注册的登录用户名");
-            String targetId=targets.isEmpty()?null:targets.get(0).get("id").toString();
-            String targetUsername=targets.isEmpty()?req.recipientUsername():targets.get(0).get("username").toString();
+            if(targets.isEmpty()) throw invalid("接收账号不存在或不可用，请核对对方已注册的登录用户名");
+            String targetId=targets.get(0).get("id").toString();
+            String targetUsername=targets.get(0).get("username").toString();
             if(user.getId().equals(targetId) || user.getUsername().equalsIgnoreCase(targetUsername)) throw invalid("不能给自己生成计划码，请选择本人用药计划直接录入");
-            if(familyMode) {
-                if(blank(req.replacesPlanId())!=null) throw invalid("亲友计划码不能替换医生计划");
-                for(Candidate p:req.plans()) findAllowedPublishedMedicine(p,false);
-            }
-            if(blank(req.replacesPlanId())!=null) {
-                if(req.plans().size()!=1) throw invalid("改版时一次只修改一条计划");
-                var old=doctorPlan(user,req.replacesPlanId());
-                if(!req.recipientUsername().equals(old.get("recipientUsername"))) throw invalid("改版计划的接收账号必须与原计划一致");
-            }
+            for(Candidate p:req.plans()) findAllowedPublishedMedicine(p);
             String inviteId=UUID.randomUUID().toString(); String code=code(); LocalDateTime until=LocalDateTime.now().plusHours(72);
             jdbc.update("""
-                INSERT INTO doctor_plan_invitations(id,doctor_user_id,institution_id,institution_name,doctor_name,source_id,invite_code,recipient_username,plans_json,expires_at,code_type,recipient_user_id)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-                """,inviteId,user.getId(),doctor==null?null:doctor.institutionId(),doctor==null?null:doctor.institutionName(),doctor==null?user.getDisplayName():doctor.name(),id,code,targetUsername,encode(req.plans()),Timestamp.valueOf(until),doctorMode?"DOCTOR":"FAMILY_OTC",targetId);
-            if(blank(req.replacesPlanId())!=null) jdbc.update("UPDATE doctor_plan_invitations SET replaces_plan_id=? WHERE id=?",req.replacesPlanId(),inviteId);
-            result=new ConfirmResult(List.of(),code,until.toString(),targetUsername,doctorMode?"DOCTOR":"FAMILY_OTC");
-            audit.record(user,doctorMode?"DOCTOR_PLAN_INVITE_CREATE":"FAMILY_OTC_CODE_CREATE","用药计划码",inviteId,"SUCCESS",Map.of("codeType",doctorMode?"DOCTOR":"FAMILY_OTC"));
+                INSERT INTO plan_invitations(id,provider_user_id,provider_name,source_id,invite_code,recipient_username,recipient_user_id,code_type,plans_json,expires_at,created_at)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                """,inviteId,user.getId(),user.getDisplayName(),id,code,targetUsername,targetId,"FAMILY_OTC",encode(req.plans()),Timestamp.valueOf(until),Timestamp.valueOf(LocalDateTime.now()));
+            result=new ConfirmResult(List.of(),code,until.toString(),targetUsername,"FAMILY_OTC");
+            audit.record(user,"FAMILY_OTC_CODE_CREATE","用药计划码",inviteId,"SUCCESS",Map.of("codeType","FAMILY_OTC"));
         } else {
             String profileId=source.get("profile_id").toString();
             requireSelfPlanProfile(user,profileId);
             // 缺省立即开启：老版本客户端不传该字段时保持原有"确认即提醒"的行为
             boolean startReminder=req.startReminder()==null||req.startReminder();
-            result=new ConfirmResult(createPlans(user,profileId,req.plans(),id,null,null,startReminder),null,null);
+            result=new ConfirmResult(createPlans(user,profileId,req.plans(),id,null,startReminder),null,null);
         }
         jdbc.update("UPDATE plan_imports SET confirmed_result=?, status='CONFIRMED' WHERE id=?",encode(result),id);
         return result;
@@ -159,7 +132,7 @@ public class PlanImportService {
 
     /**
      * 待核对草稿列表。只列计划类用途（USER / FAMILY_OTC）的 PENDING 草稿：
-     * CREDENTIAL 是医生认证材料，归属审核流程，不属于"可继续编辑的计划草稿"。
+     * CREDENTIAL 属于已下线的历史草稿用途，不属于"可继续编辑的计划草稿"。
      */
     @Transactional(readOnly = true)
     public List<PlanImportDtos.DraftSummary> listDrafts(User user) {
@@ -240,7 +213,7 @@ public class PlanImportService {
     /**
      * 清理超过 7 天仍未确认的 PENDING 草稿（Quartz 定时调用）。
      * 超时草稿与用户主动丢弃同样处理：脱敏留行。CREDENTIAL 除外——
-     * 它可能仍是待审核的认证材料，清理会破坏审核流程的取证链。
+     * 它可能仍是待审核的历史认证材料，清理会破坏审核流程的取证链。
      */
     public int discardStaleDrafts() {
         return jdbc.update("""
@@ -276,7 +249,7 @@ public class PlanImportService {
     }
     private Map<String,Object> invitation(User user,String code,boolean lock) {
         if(code==null || !code.matches("[A-Z2-9]{16}")) throw missing();
-        var rows=jdbc.queryForList("SELECT * FROM doctor_plan_invitations WHERE invite_code=? AND (recipient_user_id=? OR (recipient_user_id IS NULL AND recipient_username=?))"+(lock?" FOR UPDATE":""),code,user.getId(),user.getUsername());
+        var rows=jdbc.queryForList("SELECT * FROM plan_invitations WHERE invite_code=? AND (recipient_user_id=? OR (recipient_user_id IS NULL AND recipient_username=?))"+(lock?" FOR UPDATE":""),code,user.getId(),user.getUsername());
         if(rows.isEmpty()) throw missing(); var invite=rows.get(0);
         Object rawExpiry=invite.get("expires_at");
         LocalDateTime expiry=rawExpiry instanceof LocalDateTime value?value:((Timestamp)rawExpiry).toLocalDateTime();
@@ -288,9 +261,11 @@ public class PlanImportService {
     public Map<String,Object> preview(User user,String code) {
         var invite=invitation(user,code,false);validateProvider(invite);
         Map<String,Object> result=new LinkedHashMap<>();
-        result.put("doctorName",invite.get("doctor_name"));result.put("institutionName",invite.get("institution_name"));result.put("expiresAt",invite.get("expires_at").toString());
-        result.put("providerName",invite.get("doctor_name"));result.put("codeType",invite.get("code_type"));
-        result.put("plans",decode(invite.get("plans_json").toString(),List.class));result.put("accepted",invite.get("accepted_by")!=null);result.put("isRevision",invite.get("replaces_plan_id")!=null);
+        result.put("providerName",invite.get("provider_name"));
+        result.put("codeType",invite.get("code_type"));
+        result.put("expiresAt",invite.get("expires_at").toString());
+        result.put("plans",decode(invite.get("plans_json").toString(),List.class));
+        result.put("accepted",invite.get("accepted_by")!=null);
         return result;
     }
     @Transactional
@@ -303,61 +278,36 @@ public class PlanImportService {
             if(!request.profileId().equals(invite.get("accepted_profile_id"))) throw invalid("用药计划码已用于另一个档案");
             return decode(invite.get("accepted_result").toString(),ConfirmResult.class);
         }
-        Doctor doctor=validateProvider(invite);
+        validateProvider(invite);
         List<Candidate> plans;
         try { plans=json.readValue(invite.get("plans_json").toString(),new TypeReference<List<Candidate>>(){}); }
         catch(Exception e) { throw new IllegalStateException(e); }
         validatePlans(plans);
-        if(invite.get("replaces_plan_id")!=null) {
-            if(doctor==null) throw invalid("亲友计划码不能替换医生计划");
-            String oldId=invite.get("replaces_plan_id").toString();
-            var old=jdbc.queryForList("SELECT id,start_date FROM medication_plans WHERE id=? AND profile_id=? AND created_by=? AND source_type='DOCTOR_PRESCRIPTION' AND status='ACTIVE' AND deleted_at IS NULL FOR UPDATE",oldId,request.profileId(),invite.get("doctor_user_id"));
-            if(old.isEmpty()) throw invalid("原计划已发生变化，无法接收此改版，请联系医生重新生成");
-            LocalDate replacementStart=LocalDate.parse(plans.get(0).startDate());
-            LocalDate oldStart=((java.sql.Date)old.get(0).get("start_date")).toLocalDate();
-            boolean stop=!replacementStart.isAfter(LocalDate.now()) || !oldStart.isBefore(replacementStart);
-            if(stop) jdbc.update("UPDATE medication_plans SET status='STOPPED' WHERE id=?",oldId);
-            else jdbc.update("UPDATE medication_plans SET end_date=CASE WHEN end_date>? THEN ? ELSE end_date END WHERE id=?",java.sql.Date.valueOf(replacementStart.minusDays(1)),java.sql.Date.valueOf(replacementStart.minusDays(1)),oldId);
-            jdbc.update("UPDATE reminder_tasks SET status='CANCELLED' WHERE plan_id=? AND status='PENDING' AND scheduled_at>=? AND NOT EXISTS (SELECT 1 FROM medication_records r WHERE r.reminder_task_id=reminder_tasks.id)",oldId,Timestamp.valueOf(LocalDate.parse(plans.get(0).startDate()).atStartOfDay()));
-        }
-        // 计划码接收是既定医嘱/代录，没有"暂不提醒"的语义，接收后一律立即开启
-        var result=new ConfirmResult(createPlans(user,request.profileId(),plans,invite.get("source_id").toString(),invite,doctor,true),null,null);
-        if(invite.get("replaces_plan_id")!=null) audit.record(user,"DOCTOR_PLAN_REVISION_ACCEPT","用药计划",result.planIds().get(0),"SUCCESS",Map.of("previousPlanId",invite.get("replaces_plan_id")));
-        jdbc.update("UPDATE doctor_plan_invitations SET accepted_by=?,accepted_profile_id=?,accepted_result=? WHERE id=?",user.getId(),request.profileId(),encode(result),invite.get("id"));
-        if(doctor!=null) {
-        Integer relation=jdbc.queryForObject("SELECT COUNT(*) FROM patient_doctor_relations WHERE doctor_id=? AND profile_id=?",Integer.class,doctor.id(),request.profileId());
-        if(relation!=null && relation>0) jdbc.update("UPDATE patient_doctor_relations SET status='ACTIVE',start_at=CURRENT_TIMESTAMP,end_at=NULL WHERE doctor_id=? AND profile_id=?",doctor.id(),request.profileId());
-        else jdbc.update("INSERT INTO patient_doctor_relations(id,profile_id,doctor_id,relation_type,status,applicant_id,confirmer_id,start_at) VALUES(?,?,?,'AUTH_CODE','ACTIVE',?,?,CURRENT_TIMESTAMP)",UUID.randomUUID().toString(),request.profileId(),doctor.id(),user.getId(),invite.get("doctor_user_id"));
-        }
-        audit.record(user,doctor==null?"FAMILY_OTC_CODE_ACCEPT":"DOCTOR_PLAN_ACCEPT","用药计划码",invite.get("id").toString(),"SUCCESS",Map.of("profileId",request.profileId(),"plans",result.planIds().size()));
+        // 计划码接收是核对后的代录，没有"暂不提醒"的语义，接收后一律立即开启
+        var result=new ConfirmResult(createPlans(user,request.profileId(),plans,invite.get("source_id").toString(),invite,true),null,null);
+        jdbc.update("UPDATE plan_invitations SET accepted_by=?,accepted_profile_id=?,accepted_result=? WHERE id=?",user.getId(),request.profileId(),encode(result),invite.get("id"));
+        audit.record(user,"FAMILY_OTC_CODE_ACCEPT","用药计划码",invite.get("id").toString(),"SUCCESS",Map.of("profileId",request.profileId(),"plans",result.planIds().size()));
         return result;
     }
-    private Doctor validateProvider(Map<String,Object> invite) {
-        String provider=invite.get("doctor_user_id").toString();
-        if("DOCTOR".equals(invite.get("code_type"))) {
-            Doctor doctor=requireDoctor(provider);
-            if(!doctor.institutionId().equals(invite.get("institution_id"))) throw missing();
-            return doctor;
-        }
+    private void validateProvider(Map<String,Object> invite) {
         if(!"FAMILY_OTC".equals(invite.get("code_type"))) throw missing();
+        String provider=invite.get("provider_user_id").toString();
         Integer active=jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE id=? AND status='ACTIVE' AND closed_at IS NULL",Integer.class,provider);
         if(active==null || active!=1) throw missing();
-        try { for(Candidate p:json.readValue(invite.get("plans_json").toString(),new TypeReference<List<Candidate>>(){})) findAllowedPublishedMedicine(p,false); }
+        try { for(Candidate p:json.readValue(invite.get("plans_json").toString(),new TypeReference<List<Candidate>>(){})) findAllowedPublishedMedicine(p); }
         catch(com.fasterxml.jackson.core.JsonProcessingException e) {throw new IllegalStateException(e);}
-        return null;
     }
-    private List<String> createPlans(User user,String profileId,List<Candidate> plans,String sourceId,Map<String,Object> invite,Doctor doctor,boolean startReminder) {
+    private List<String> createPlans(User user,String profileId,List<Candidate> plans,String sourceId,Map<String,Object> invite,boolean startReminder) {
         jdbc.queryForList("SELECT id FROM medication_profiles WHERE id=? FOR UPDATE",profileId);
         List<String> ids=new ArrayList<>();
         for(Candidate p:plans) {
-            String provider=invite==null?user.getId():invite.get("doctor_user_id").toString();
-            String creator=doctor==null?user.getId():provider;
-            String medicineId=resolveMedicine(user,p,doctor!=null);
+            String provider=invite==null?user.getId():invite.get("provider_user_id").toString();
+            String medicineId=resolveMedicine(user,p);
             LocalDate start=LocalDate.parse(p.startDate()),end=start.plusDays(p.durationDays()-1L);
             if(reminders.findConflictingPlan(profileId,medicineId,start,end)!=null) throw new BusinessException("PLAN_CONFLICT","该档案已有同药品的重叠计划，请调整已有计划",HttpStatus.CONFLICT);
             String planId=UUID.randomUUID().toString();
             String rule=encode(Map.of("times",p.times(),"intervalDays",p.intervalDays(),"durationDays",p.durationDays()));
-            String source=doctor!=null?"DOCTOR_PRESCRIPTION":invite!=null?"GUARDIAN_OTC":(profiles.isOwnProfile(user,profileId)?"SELF_OTC":"GUARDIAN_OTC");
+            String source=invite!=null?"GUARDIAN_OTC":(profiles.isOwnProfile(user,profileId)?"SELF_OTC":"GUARDIAN_OTC");
             /*
              * 库存与有效期是用户在核对草稿时手填的（模型不会提取）：
              * - 只登记总数时才记剩余量，初始剩余 = 总数，否则统计里不估算耗尽天数；
@@ -366,7 +316,7 @@ public class PlanImportService {
             String doseUnit=blank(p.doseUnit())==null?null:p.doseUnit().trim();
             String quantityUnit=blank(p.quantityUnit())==null?doseUnit:p.quantityUnit().trim();
             LocalDate expiry=blank(p.expiryDate())==null?null:LocalDate.parse(p.expiryDate().trim());
-            reminders.insertPlan(planId,profileId,medicineId,source,creator,p.dosageText(),
+            reminders.insertPlan(planId,profileId,medicineId,source,user.getId(),p.dosageText(),
                 p.doseAmount(),doseUnit,"每"+p.intervalDays()+"天，服药日"+p.times().size()+"次",
                 p.totalQuantity(),p.totalQuantity(),quantityUnit,rule,start,end,expiry);
             /*
@@ -380,25 +330,24 @@ public class PlanImportService {
                 if(past) reminders.insertRecord(UUID.randomUUID().toString(),task,"SKIPPED",p.medicineName(),user.getId(),"USER","计划确认时该时间点已过");
             }
             jdbc.update("INSERT INTO plan_origins(plan_id,source_id,invitation_id,provided_by,provided_name,institution_name,confirmed_by) VALUES(?,?,?,?,?,?,?)",
-                planId,sourceId,invite==null?null:invite.get("id"),provider,invite==null?user.getDisplayName():invite.get("doctor_name"),doctor==null?null:doctor.institutionName(),user.getId());
-            if(invite!=null && invite.get("replaces_plan_id")!=null) jdbc.update("UPDATE plan_origins SET previous_plan_id=? WHERE plan_id=?",invite.get("replaces_plan_id"),planId);
+                planId,sourceId,invite==null?null:invite.get("id"),provider,invite==null?user.getDisplayName():invite.get("provider_name"),null,user.getId());
             audit.record(user,"PLAN_IMPORT_CONFIRM","用药计划",planId,"SUCCESS",Map.of("sourceId",sourceId,"sourceType",source,"startReminder",startReminder));
             ids.add(planId);
         }
         return ids;
     }
-    private String resolveMedicine(User user,Candidate p,boolean doctor) {
-        String published=findAllowedPublishedMedicine(p,doctor);
+    private String resolveMedicine(User user,Candidate p) {
+        String published=findAllowedPublishedMedicine(p);
         if(published!=null) return published;
         var existing=jdbc.queryForList("SELECT id FROM medicines WHERE status='DRAFT' AND created_by=? AND display_name=?",user.getId(),p.medicineName().trim());
         if(!existing.isEmpty()) return existing.get(0).get("id").toString();
-        var categories=jdbc.queryForList("SELECT id,active_version FROM medicine_categories WHERE category_type=? AND status='ACTIVE' ORDER BY id LIMIT 1",doctor?"PRESCRIPTION":"OTC");
+        var categories=jdbc.queryForList("SELECT id,active_version FROM medicine_categories WHERE category_type='OTC' AND status='ACTIVE' ORDER BY id LIMIT 1");
         if(categories.isEmpty()) throw invalid("请管理员先维护药品分类");
         String id=UUID.randomUUID().toString();var category=categories.get(0);
         jdbc.update("INSERT INTO medicines(id,generic_name,display_name,category_id,category_version,status,created_by) VALUES(?,?,?,?,?,'DRAFT',?)",id,p.medicineName().trim(),p.medicineName().trim(),category.get("id"),category.get("active_version"),user.getId());
         return id;
     }
-    private String findAllowedPublishedMedicine(Candidate p,boolean doctor) {
+    private String findAllowedPublishedMedicine(Candidate p) {
         var matches=jdbc.queryForList("""
             SELECT m.id,c.category_type,m.display_name,m.generic_name,
                 (SELECT COUNT(*) FROM special_medicine_catalog sp WHERE sp.medicine_id=m.id AND sp.status='ACTIVE'
@@ -412,11 +361,11 @@ public class PlanImportService {
             var m=matches.get(0); String kind=m.get("category_type").toString();
             if(Set.of("SPECIAL","CONTROLLED").contains(kind) || ((Number)m.get("special_count")).intValue()>0) throw invalid("特殊管理药品需走专门的证明流程，不能由识别入口直接创建");
             if(!p.medicineName().trim().equals(m.get("display_name")) && !p.medicineName().trim().equals(m.get("generic_name"))) throw invalid("药品名称与所选目录不一致，请重新核对");
-            if(!doctor && !"OTC".equals(kind)) throw invalid("处方药不能通过亲友代录，请通过医生用药计划码接收");
+            if(!"OTC".equals(kind)) throw invalid("处方药不能通过用药计划码代录，请按线下处方资料核对后录入本人计划");
             return m.get("id").toString();
         }
         if(blank(p.medicineId())!=null) throw invalid("所选药品不存在或未发布");
-        if(!doctor && !p.customOtcConfirmed()) throw invalid("目录外药品需要明确确认属于非处方药，并核对原始资料");
+        if(!p.customOtcConfirmed()) throw invalid("目录外药品需要明确确认属于非处方药，并核对原始资料");
         return null;
     }
     private String blank(String s) { return s==null||s.isBlank()?null:s; }
@@ -424,37 +373,21 @@ public class PlanImportService {
         return rows.stream().map(row->{ Map<String,Object> value=new LinkedHashMap<>(); for(String name:names) value.put(name,row.get(name)); return value; }).toList();
     }
     public List<Map<String,Object>> planCodes(User user) {
-        var rows=jdbc.queryForList("SELECT id,invite_code AS `inviteCode`,code_type AS `codeType`,recipient_username AS `recipientUsername`,doctor_name AS `providerName`,institution_name AS `institutionName`,expires_at AS `expiresAt`,accepted_by IS NOT NULL AS accepted,created_at AS `createdAt`,plans_json AS `plansJson` FROM doctor_plan_invitations WHERE doctor_user_id=? ORDER BY created_at DESC LIMIT 100",user.getId());
-        var result=fields(rows,"id","inviteCode","codeType","recipientUsername","providerName","institutionName","expiresAt","accepted","createdAt");
+        var rows=jdbc.queryForList("SELECT id,invite_code AS `inviteCode`,code_type AS `codeType`,recipient_username AS `recipientUsername`,provider_name AS `providerName`,expires_at AS `expiresAt`,accepted_by IS NOT NULL AS accepted,created_at AS `createdAt`,plans_json AS `plansJson` FROM plan_invitations WHERE provider_user_id=? ORDER BY created_at DESC LIMIT 100",user.getId());
+        var result=fields(rows,"id","inviteCode","codeType","recipientUsername","providerName","expiresAt","accepted","createdAt");
         for(int i=0;i<result.size();i++) result.get(i).put("plans",decode(rows.get(i).get("plansJson").toString(),List.class));
         return result;
-    }
-    public List<Map<String,Object>> doctorInvitations(User user) {
-        requireDoctor(user);
-        var result=fields(jdbc.queryForList("SELECT id,invite_code AS `inviteCode`,recipient_username AS `recipientUsername`,institution_name AS `institutionName`,doctor_name AS `doctorName`,expires_at AS `expiresAt`,accepted_by IS NOT NULL AS accepted,created_at AS `createdAt` FROM doctor_plan_invitations WHERE doctor_user_id=? AND code_type='DOCTOR' ORDER BY created_at DESC LIMIT 100",user.getId()),"id","inviteCode","recipientUsername","institutionName","doctorName","expiresAt","accepted","createdAt");
-        for(var item:result) item.put("acceptedPlans",fields(jdbc.queryForList("SELECT p.id,m.display_name AS `medicineName`,p.status FROM medication_plans p JOIN medicines m ON m.id=p.medicine_id JOIN plan_origins o ON o.plan_id=p.id WHERE o.invitation_id=?",item.get("id")),"id","medicineName","status"));
-        return result;
-    }
-    public Map<String,Object> doctorPlan(User user,String id) {
-        requireDoctor(user);
-        var rows=jdbc.queryForList("SELECT p.*,m.display_name,m.status AS medicine_status,u.username FROM medication_plans p JOIN medicines m ON m.id=p.medicine_id JOIN plan_origins o ON o.plan_id=p.id JOIN users u ON u.id=o.confirmed_by WHERE p.id=? AND p.created_by=? AND p.source_type='DOCTOR_PRESCRIPTION' AND p.status='ACTIVE' AND p.deleted_at IS NULL",id,user.getId());
-        if(rows.isEmpty()) throw missing();var row=rows.get(0);profiles.requirePermission(user,row.get("profile_id").toString(),"VIEW_REMINDERS");
-        Object rawRule=row.get("schedule_rule");
-        String rule=rawRule instanceof byte[] bytes?new String(bytes,java.nio.charset.StandardCharsets.UTF_8):rawRule.toString();
-        Map<String,Object> plan=new LinkedHashMap<>(decode(rule,Map.class));
-        plan.put("medicineId","PUBLISHED".equals(row.get("medicine_status"))?row.get("medicine_id"):null);plan.put("medicineName",row.get("display_name"));plan.put("dosageText",row.get("dosage_text"));plan.put("startDate",LocalDate.now().toString());plan.put("customOtcConfirmed",false);
-        return Map.of("plan",plan,"recipientUsername",row.get("username"));
     }
     public Map<String,Object> origin(User user,String planId) {
         var plans=jdbc.queryForList("SELECT profile_id FROM medication_plans WHERE id=?",planId);
         if(plans.isEmpty()) throw missing(); profiles.requirePermission(user,plans.get(0).get("profile_id").toString(),"VIEW_REMINDERS");
         var rows=jdbc.queryForList("""
-            SELECT o.source_id AS `sourceId`,o.provided_name AS `providedName`,o.institution_name AS `institutionName`,
+            SELECT o.source_id AS `sourceId`,o.provided_name AS `providedName`,
                 o.confirmed_at AS `confirmedAt`,s.source_type AS `sourceType`,s.original_text AS `originalText`,
-                s.model_name AS `modelName`,s.image_mime IS NOT NULL AS `imageAvailable`,o.previous_plan_id AS `previousPlanId`,c.code_type AS `providerType`
-            FROM plan_origins o JOIN plan_imports s ON s.id=o.source_id LEFT JOIN doctor_plan_invitations c ON c.id=o.invitation_id WHERE o.plan_id=?
+                s.model_name AS `modelName`,s.image_mime IS NOT NULL AS `imageAvailable`
+            FROM plan_origins o JOIN plan_imports s ON s.id=o.source_id WHERE o.plan_id=?
             """,planId);
-        Map<String,Object> result=new LinkedHashMap<>(); if(!rows.isEmpty()) result.putAll(fields(rows,"sourceId","providedName","institutionName","confirmedAt","sourceType","originalText","modelName","imageAvailable","previousPlanId","providerType").get(0));
+        Map<String,Object> result=new LinkedHashMap<>(); if(!rows.isEmpty()) result.putAll(fields(rows,"sourceId","providedName","confirmedAt","sourceType","originalText","modelName","imageAvailable").get(0));
         result.put("operations",fields(jdbc.queryForList("SELECT l.action,l.created_at AS `createdAt`,u.display_name AS `actorName` FROM audit_logs l LEFT JOIN users u ON u.id=l.actor_id WHERE l.resource_id=? ORDER BY l.created_at DESC LIMIT 30",planId),"action","createdAt","actorName"));
         result.put("note",rows.isEmpty()?"该计划为原有录入记录，暂无关联原始资料":"计划内容由录入者核对确认；模型识别结果不等同于医生医嘱");
         return result;
@@ -463,18 +396,11 @@ public class PlanImportService {
         var rows=jdbc.queryForList("SELECT owner_id,purpose,image_data,image_mime FROM plan_imports WHERE id=?",id);
         if(rows.isEmpty()) throw missing();var row=rows.get(0);
         boolean allowed=user.getId().equals(row.get("owner_id"));
-        if("CREDENTIAL".equals(row.get("purpose")) && user.getRoles().stream().anyMatch(r->"ADMIN".equals(r.getCode()))) allowed=true;
         if(!allowed) {
             var targets=jdbc.queryForList("SELECT p.profile_id FROM plan_origins o JOIN medication_plans p ON p.id=o.plan_id WHERE o.source_id=?",id);
             allowed=targets.stream().anyMatch(t->profiles.hasPermission(user,t.get("profile_id").toString(),"VIEW_REMINDERS"));
         }
         if(!allowed || row.get("image_data")==null) throw missing();
         return new ImageValue((byte[])row.get("image_data"),row.get("image_mime").toString());
-    }
-    public ImageValue credentialMaterial(User admin,String doctorId) {
-        if(admin.getRoles().stream().noneMatch(r->"ADMIN".equals(r.getCode()))) throw missing();
-        var rows=jdbc.queryForList("SELECT proof_file_key FROM doctor_profiles WHERE id=?",doctorId);
-        if(rows.isEmpty() || rows.get(0).get("proof_file_key")==null) throw missing();
-        return image(admin,rows.get(0).get("proof_file_key").toString());
     }
 }

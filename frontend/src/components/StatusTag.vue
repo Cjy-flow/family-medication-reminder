@@ -8,8 +8,8 @@ const props = defineProps({
    * 按业务覆盖文案，例如 { PENDING: '待审核' }。
    *
    * 下面这张 MAP 是"一个状态码一套文案"，但状态码在不同业务里会重名：
-   * PENDING 在用药提醒里是"待服药"，在账号审核、机构绑定、家庭邀请里
-   * 却是"待审核 / 待确认"。没有这个入口，资质页就会显示成"待服药"。
+   * PENDING 在用药提醒里是"待服药"，在审核、机构绑定、家庭邀请里
+   * 却是"待审核 / 待确认"。没有这个入口，审核类页面就会显示成"待服药"。
    * 颜色仍然按状态的通用语义取，只有文案可覆盖。
    */
   labels: { type: Object, default: () => ({}) }
@@ -36,7 +36,7 @@ const MAP = {
   PENDING_STOP: { text: '待停用', type: 'warning' },
   STOPPED: { text: '已停用', type: 'default' },
   EXPIRED: { text: '已过期', type: 'default' },
-  // 账号与资质状态
+  // 账号状态
   NOT_SUBMITTED: { text: '未提交', type: 'default' },
   SUSPENDED: { text: '已暂停', type: 'danger' },
   LEFT: { text: '已离职', type: 'default' },

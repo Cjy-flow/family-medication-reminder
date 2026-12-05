@@ -47,7 +47,7 @@
         bindtap="removeTime"
       >{{item}} ×</view>
     </view>
-    <view class="time-empty" wx:else>还没有添加时间。请按医嘱点下方按钮添加，添加后会自动从早到晚排序。</view>
+    <view class="time-empty" wx:else>还没有添加时间。请按药品说明点下方按钮添加，添加后会自动从早到晚排序。</view>
     <picker mode="time" bindchange="addTime">
       <view class="add-time">+ 添加服药时间</view>
     </picker>
@@ -59,10 +59,10 @@
 
     <text class="label">持续天数</text>
     <view class="input-with-unit">
-      <input class="input" type="number" value="{{durationDays}}" bindinput="onDurationInput" placeholder="按医嘱填写" placeholder-class="ph" maxlength="3" />
+      <input class="input" type="number" value="{{durationDays}}" bindinput="onDurationInput" placeholder="按药品说明填写" placeholder-class="ph" maxlength="3" />
       <text class="input-unit">天</text>
     </view>
-    <text class="hint">填 1 至 365 天，按医嘱或药盒说明填写。</text>
+    <text class="hint">填 1 至 365 天，按药品说明或药盒说明填写。</text>
 
     <text class="label">间隔</text>
     <view class="input-with-unit">

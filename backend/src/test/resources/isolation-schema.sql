@@ -14,18 +14,6 @@ CREATE TABLE IF NOT EXISTS care_authorizations (
  id VARCHAR(36) PRIMARY KEY, family_relation_id VARCHAR(36), permission_code VARCHAR(40),
  granted_by VARCHAR(36), revoked_at TIMESTAMP, expires_at TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS doctor_profiles (
- id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), real_name VARCHAR(100), department VARCHAR(100),
- title VARCHAR(100), credential_number VARCHAR(64), credential_number_masked VARCHAR(64),
- applied_role VARCHAR(24) DEFAULT 'DOCTOR',
- proof_file_key VARCHAR(255), status VARCHAR(24), valid_from DATE, valid_to DATE,
- version BIGINT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
- updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS patient_doctor_relations (
- id VARCHAR(36) PRIMARY KEY, doctor_id VARCHAR(36), profile_id VARCHAR(36), status VARCHAR(24),
- applicant_id VARCHAR(36), confirmer_id VARCHAR(36), start_at TIMESTAMP, end_at TIMESTAMP
-);
 CREATE TABLE IF NOT EXISTS ai_conversations (
  id VARCHAR(36) PRIMARY KEY, requester_id VARCHAR(36), profile_id VARCHAR(36), status VARCHAR(24),
  provider VARCHAR(32), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -59,16 +47,6 @@ CREATE TABLE IF NOT EXISTS medication_plans (
  id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36),
  paused_at DATETIME NULL, reminder_enabled TINYINT DEFAULT 1
 );
-CREATE TABLE IF NOT EXISTS prescriptions (
- id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36), profile_id VARCHAR(36),
- doctor_id VARCHAR(36), current_version_id VARCHAR(36)
-);
-CREATE TABLE IF NOT EXISTS prescription_versions (
- id VARCHAR(36) PRIMARY KEY, prescription_id VARCHAR(36), created_by VARCHAR(36)
-);
-CREATE TABLE IF NOT EXISTS prescription_reviews (
- id VARCHAR(36) PRIMARY KEY, prescription_version_id VARCHAR(36), reviewer_doctor_id VARCHAR(36)
-);
 CREATE TABLE IF NOT EXISTS medication_records (
  id VARCHAR(36) PRIMARY KEY, actor_id VARCHAR(36), reminder_task_id VARCHAR(36)
 );
@@ -98,11 +76,6 @@ CREATE TABLE IF NOT EXISTS user_notifications (
  body VARCHAR(1000), link VARCHAR(200), read_at TIMESTAMP,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE TABLE IF NOT EXISTS medical_institutions (
- id VARCHAR(36) PRIMARY KEY, name VARCHAR(160), institution_code VARCHAR(64), status VARCHAR(24),
- created_by VARCHAR(36), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
- updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
 CREATE TABLE IF NOT EXISTS medicines (
  id VARCHAR(36) PRIMARY KEY, created_by VARCHAR(36)
 );
@@ -123,7 +96,6 @@ CREATE TABLE IF NOT EXISTS special_medicine_catalog (
 -- 注销时要把"授权人"置空，这里补上；IF NOT EXISTS 保证每个测试方法重复执行不报错。
 ALTER TABLE user_roles ADD COLUMN IF NOT EXISTS granted_by VARCHAR(36);
 
-ALTER TABLE medical_institutions ADD COLUMN IF NOT EXISTS institution_type VARCHAR(16) DEFAULT 'HOSPITAL';
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS medicine_id VARCHAR(36);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS source_type VARCHAR(24);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS prescription_version_id VARCHAR(36);
@@ -163,7 +135,6 @@ ALTER TABLE medication_records ADD COLUMN IF NOT EXISTS actor_role VARCHAR(32);
 ALTER TABLE medication_records ADD COLUMN IF NOT EXISTS note VARCHAR(500);
 ALTER TABLE medication_records ADD COLUMN IF NOT EXISTS actual_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
 ALTER TABLE medication_records ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
-ALTER TABLE patient_doctor_relations ADD COLUMN IF NOT EXISTS relation_type VARCHAR(24);
 CREATE TABLE IF NOT EXISTS plan_imports (
  id CHAR(36) PRIMARY KEY,
  owner_id CHAR(36) NOT NULL,
@@ -182,15 +153,15 @@ CREATE TABLE IF NOT EXISTS plan_imports (
 );
 
 
-CREATE TABLE IF NOT EXISTS doctor_plan_invitations (
+CREATE TABLE IF NOT EXISTS plan_invitations (
  id CHAR(36) PRIMARY KEY,
- doctor_user_id CHAR(36) NOT NULL,
- institution_id CHAR(36) NOT NULL,
- institution_name VARCHAR(160) NOT NULL,
- doctor_name VARCHAR(100) NOT NULL,
+ provider_user_id CHAR(36) NOT NULL,
+ provider_name VARCHAR(100) NOT NULL,
  source_id CHAR(36) NOT NULL,
  invite_code VARCHAR(32) NOT NULL UNIQUE,
  recipient_username VARCHAR(64) NOT NULL,
+ recipient_user_id CHAR(36) NULL,
+ code_type VARCHAR(24) NOT NULL DEFAULT 'FAMILY_OTC',
  plans_json VARCHAR(40000) NOT NULL,
  expires_at DATETIME NOT NULL,
  accepted_by CHAR(36) NULL,
@@ -242,13 +213,7 @@ ALTER TABLE medication_records ADD COLUMN IF NOT EXISTS medicine_name VARCHAR(16
 ALTER TABLE special_medicine_catalog ADD COLUMN IF NOT EXISTS medicine_id VARCHAR(36);
 ALTER TABLE special_medicine_catalog ADD COLUMN IF NOT EXISTS status VARCHAR(24);
 ALTER TABLE special_medicine_catalog ADD COLUMN IF NOT EXISTS effective_to TIMESTAMP;
-ALTER TABLE doctor_plan_invitations ADD COLUMN IF NOT EXISTS replaces_plan_id VARCHAR(36);
 ALTER TABLE plan_origins ADD COLUMN IF NOT EXISTS previous_plan_id VARCHAR(36);
-
-ALTER TABLE doctor_plan_invitations ADD COLUMN IF NOT EXISTS code_type VARCHAR(24) DEFAULT 'DOCTOR' NOT NULL;
-ALTER TABLE doctor_plan_invitations ADD COLUMN IF NOT EXISTS recipient_user_id VARCHAR(36);
-ALTER TABLE doctor_plan_invitations ALTER COLUMN institution_id DROP NOT NULL;
-ALTER TABLE doctor_plan_invitations ALTER COLUMN institution_name DROP NOT NULL;
 
 -- ---------- V28：开题缺口补齐（与 database/migrations/V28 保持一致） ----------
 -- 病史/过敏史：档案列表与问答授权的 SELECT 会读，缺列会让所有档案接口 500

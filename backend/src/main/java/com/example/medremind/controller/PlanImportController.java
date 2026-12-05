@@ -20,14 +20,14 @@ public class PlanImportController {
                          @RequestParam(defaultValue="false") boolean familyMode,@RequestParam String sourceType,
                          @RequestParam(defaultValue="") String text,@RequestParam(defaultValue="false") boolean consent,
                          @RequestPart(required=false) MultipartFile file) {
-        return service.extract(user,profileId,false,familyMode,sourceType,text,file,consent);
+        return service.extract(user,profileId,familyMode,sourceType,text,file,consent);
     }
     @PostMapping("/plan-imports/manual")
     public Draft manual(@AuthenticationPrincipal User user,@Valid @RequestBody ManualRequest req) { return service.manual(user,req); }
     /** 纯文本/语音转写后的资料：没有文件，用 JSON；图片仍走上面的 multipart 端点 */
     @PostMapping(value="/plan-imports/extract-text",consumes=MediaType.APPLICATION_JSON_VALUE)
     public Draft extractText(@AuthenticationPrincipal User user,@Valid @RequestBody ExtractTextRequest req) {
-        return service.extract(user,req.profileId(),false,req.familyMode(),req.sourceType(),req.text(),null,req.consent());
+        return service.extract(user,req.profileId(),req.familyMode(),req.sourceType(),req.text(),null,req.consent());
     }
     @PostMapping("/plan-imports/{id}/confirm")
     public ConfirmResult confirm(@AuthenticationPrincipal User user,@PathVariable String id,@Valid @RequestBody ConfirmRequest req) { return service.confirm(user,id,req); }

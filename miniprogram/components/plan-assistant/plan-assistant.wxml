@@ -172,7 +172,7 @@
           value="{{text}}"
           bindinput="onTextInput"
           maxlength="12000"
-          placeholder="{{imageMode ? '可补充本张图片的说明（选填）' : sourceType === 'VOICE' ? '语音识别的文字会显示在这里，请核对药名、剂量和时间' : '粘贴原始医嘱或用药聊天记录'}}"
+          placeholder="{{imageMode ? '可补充本张图片的说明（选填）' : sourceType === 'VOICE' ? '语音识别的文字会显示在这里，请核对药名、剂量和时间' : '粘贴用药资料或用药聊天记录'}}"
         />
         <view class="count-row"><text>{{textCount}}/12000</text></view>
 
@@ -260,7 +260,7 @@
               >{{t}}<text class="chip-x">×</text></view>
             </view>
             <view class="time-empty" wx:else>
-              <text>还没有添加时间。请按医嘱点下方按钮添加，添加后会自动从早到晚排序。</text>
+              <text>还没有添加时间。请按药品说明点下方按钮添加，添加后会自动从早到晚排序。</text>
             </view>
             <picker mode="time" data-index="{{ci}}" bindchange="addTime">
               <view class="add-time">+ 添加服药时间</view>
@@ -277,10 +277,10 @@
           <view class="field-block">
             <text class="field-label">持续天数</text>
             <view class="input-with-unit">
-              <input class="field-input" type="number" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="按医嘱填写" maxlength="3" />
+              <input class="field-input" type="number" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="按药品说明填写" maxlength="3" />
               <text class="input-unit">天</text>
             </view>
-            <text class="field-hint">填 1 至 365 天，按医嘱或药盒说明填写。</text>
+            <text class="field-hint">填 1 至 365 天，按药品说明或药盒说明填写。</text>
           </view>
 
           <view class="field-block">
@@ -345,7 +345,7 @@
         <view class="primary-btn {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">
           {{purpose === 'family' ? '核对并生成家庭计划码' : (startReminder ? '核对并保存用药计划' : '核对并保存（暂不提醒）')}}
         </view>
-        <text class="foot-note">识别只生成草稿，计划以你的核对结果为准。不会把说明书通用用法自动认定为个人医嘱。</text>
+        <text class="foot-note">识别只生成草稿，计划以你的核对结果为准。不会把说明书通用用法自动认定为个人用药方案。</text>
       </block>
     </block>
     <!-- 底部悬浮标签栏是 fixed 的，留出等高的空白，滚到底也不会被压住 -->

@@ -11,7 +11,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 与其删除测试，这里改为验证下线本身：任何医生专属端点都不能再被调用，
  * 即使账号被手工授予 DOCTOR 角色也一样——防止有人误把旧 Controller 加回来。
  *
- * 历史表（doctor_profiles / doctor_plan_invitations 等）保留作审计留档，
+ * 医生角色与相关表已随 V27 / V32 下线，
  * 因此这里只验证 HTTP 入口，不验证数据清理。
  */
 @SpringBootTest(properties = {
@@ -47,7 +46,6 @@ class DoctorApplicationTests {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository users;
     @Autowired RoleRepository roles;
     @Autowired PasswordEncoder encoder;
@@ -102,13 +100,9 @@ class DoctorApplicationTests {
             .andExpect(status().isNotFound());
     }
 
-    /** 即使数据库里还残留 DOCTOR 角色记录，也不能凭它访问医生端点 */
+    /** 医生角色已下线，医生端点在任何情况下都保持 404 */
     @Test
-    void residualDoctorRoleGrantDoesNotReopenDoctorEndpoints() throws Exception {
-        ensureRole("DOCTOR", "医生（历史留档）");
-        jdbc.update("INSERT INTO medical_institutions (id, name, institution_code, status) VALUES (?,?,?,?)",
-            UUID.randomUUID().toString(), "测试市第一社区医院",
-            "TEST-INST-" + System.nanoTime(), "ACTIVE");
+    void doctorEndpointsStayRetired() throws Exception {
         mvc.perform(get("/api/v1/doctor/profile")
                 .header("Authorization", "Bearer " + applicantToken))
             .andExpect(status().isNotFound());

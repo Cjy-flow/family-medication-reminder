@@ -12,9 +12,9 @@ const MAX_TEXT = 12000
 const METHODS = [
   { id: 'VOICE', name: '语音录入', desc: '说出已有用药说明', icon: 'voice' },
   { id: 'DRUG_PACKAGE', name: '药盒 / 药袋', desc: '拍照或选择图片', icon: 'camera' },
-  { id: 'PAPER', name: '纸质扫描', desc: '医嘱与手写纸条', icon: 'scan' },
+  { id: 'PAPER', name: '纸质扫描', desc: '用药说明与手写纸条', icon: 'scan' },
   { id: 'SCREENSHOT', name: '电子截图', desc: '聊天记录与短信', icon: 'image' },
-  { id: 'LONG_TEXT', name: '长文本录入', desc: '粘贴医嘱或聊天原文', icon: 'text' },
+  { id: 'LONG_TEXT', name: '长文本录入', desc: '粘贴用药资料或聊天原文', icon: 'text' },
   { id: 'MANUAL', name: '表单填写', desc: '逐项手动录入', icon: 'edit' }
 ]
 
@@ -320,9 +320,9 @@ Component({
     const method = METHODS.find((m) => m.id === id) || METHODS[4]
     const imageMode = IMAGE_TYPES.indexOf(id) >= 0
     let hint = ''
-    if (id === 'VOICE') hint = '请复述已有医嘱或非处方药说明。语音先转文字，你核对后再提取计划；缺失的剂量与时间不会自动补全。'
-    else if (imageMode) hint = '提交已有医嘱、用药说明或聊天原文的图片。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
-    else hint = '提交已有医嘱、用药说明或聊天原文。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
+    if (id === 'VOICE') hint = '请复述已有用药资料或非处方药说明。语音先转文字，你核对后再提取计划；缺失的剂量与时间不会自动补全。'
+    else if (imageMode) hint = '提交已有用药资料、药盒说明或聊天原文的图片。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
+    else hint = '提交已有用药资料、药盒说明或聊天原文。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
     this.setData({
       sourceType: id,
       currentMethod: method,
@@ -1121,7 +1121,6 @@ Component({
       ? Promise.resolve(this.data.draftId)
       : api.createManualPlanDraft({
           profileId: this.data.purpose === 'own' ? this.data.profileId : null,
-          doctorMode: false,
           familyMode: this.data.purpose === 'family',
           text: manualText
         }).then((draft) => draft.id)

@@ -29,7 +29,7 @@ public final class PlanImportDtos {
         @Size(max=16) String quantityUnit,
         @Pattern(regexp="\\d{4}-\\d{2}-\\d{2}", message="有效期格式应为 yyyy-MM-dd")
         String expiryDate) { }
-    public record ManualRequest(String profileId, boolean doctorMode, @NotBlank @Size(max=12000) String text, boolean familyMode) { }
+    public record ManualRequest(String profileId, @NotBlank @Size(max=12000) String text, boolean familyMode) { }
     /** 纯文本资料的提取请求：小程序没有本地文件可传，走 JSON 比硬拼 multipart 更稳 */
     public record ExtractTextRequest(
         @Size(max=36) String profileId,
@@ -41,7 +41,6 @@ public final class PlanImportDtos {
         @AssertTrue(message="请先核对并确认计划内容") boolean confirmed,
         @Size(max=64) String recipientUsername,
         @NotEmpty @Size(max=12) List<@Valid Candidate> plans,
-        @Size(max=36) String replacesPlanId,
         /**
          * 保存时是否立即开启提醒。缺省（null）按 true 处理：老版本客户端没有这个选项，
          * 原来"确认即开始提醒"的行为不能因为新增勾选框而悄悄改变。

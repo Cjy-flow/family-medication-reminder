@@ -15,10 +15,10 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * 管理后台的数据访问层：安全告警、医疗机构、审计日志。
+ * 管理后台的数据访问层：安全告警、用户清单、审计日志。
  *
- * 这里的写操作只有两类，都处在权限边界上：处置告警、创建机构。
- * 其余管理侧写入（审核资质、复核证明）会落在各自模块的 repository 里，
+ * 这里的写操作只有一处，处在权限边界上：处置告警。
+ * 其余管理侧写入（如重置密码）由各自模块负责，
  * 不在这里堆成"管理员什么都能写"的大杂烩——那正是越权最容易发生的地方。
  */
 @Repository
@@ -59,9 +59,6 @@ public class AdminRepository {
 
     public record AlarmActionRow(
         String id, String alarmId, String action, String operatorName, String resultNote, String createdAt) { }
-
-    public record InstitutionRow(
-        String id, String name, String institutionCode, String status, String createdAt) { }
 
     /**
      * 用户清单行。
@@ -149,41 +146,6 @@ public class AdminRepository {
             INSERT INTO alarm_actions (id, alarm_id, operator_id, action, result_note, created_at)
             VALUES (?,?,?,?,?,NOW())
             """, java.util.UUID.randomUUID().toString(), alarmId, operatorId, action, resultNote);
-    }
-
-    /* --------------------------------- 医疗机构 -------------------------------- */
-
-    /** 按创建先后返回，与演示实现一致；管理页的搜索是客户端过滤，顺序变化会让用户以为数据丢了 */
-    public List<InstitutionRow> findInstitutions() {
-        return jdbc.query("""
-            SELECT id, name, institution_code, status, created_at
-            FROM medical_institutions
-            ORDER BY created_at
-            """, INSTITUTION_MAPPER);
-    }
-
-    public Optional<InstitutionRow> findInstitutionById(String id) {
-        return jdbc.query("""
-            SELECT id, name, institution_code, status, created_at
-            FROM medical_institutions WHERE id = ?
-            """, INSTITUTION_MAPPER, id).stream().findFirst();
-    }
-
-    public boolean existsInstitutionCode(String institutionCode) {
-        Integer count = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM medical_institutions WHERE institution_code = ?", Integer.class, institutionCode);
-        return count != null && count > 0;
-    }
-    public void setInstitutionType(String id, String type) {
-        jdbc.update("UPDATE medical_institutions SET institution_type=? WHERE id=?", type, id);
-    }
-
-    public void insertInstitution(String id, String name, String institutionCode, String createdBy) {
-        // status 不传，交给建表默认值 'ACTIVE'：默认值只有一处定义，避免这里写死一个将来会漂开的字面量
-        jdbc.update("""
-            INSERT INTO medical_institutions (id, name, institution_code, created_by, created_at, updated_at)
-            VALUES (?,?,?,?,NOW(),NOW())
-            """, id, name, institutionCode, createdBy);
     }
 
     /* -------------------------------- 用户清单 -------------------------------- */
@@ -324,13 +286,6 @@ public class AdminRepository {
         rs.getString("action"),
         rs.getString("operator_name"),
         rs.getString("result_note"),
-        iso(rs.getTimestamp("created_at")));
-
-    private static final RowMapper<InstitutionRow> INSTITUTION_MAPPER = (rs, rowNum) -> new InstitutionRow(
-        rs.getString("id"),
-        rs.getString("name"),
-        rs.getString("institution_code"),
-        rs.getString("status"),
         iso(rs.getTimestamp("created_at")));
 
     private static final RowMapper<UserRow> USER_MAPPER = (rs, rowNum) -> new UserRow(
