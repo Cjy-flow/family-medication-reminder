@@ -75,10 +75,6 @@ CREATE TABLE IF NOT EXISTS medication_records (
 CREATE TABLE IF NOT EXISTS reminder_tasks (
  id VARCHAR(36) PRIMARY KEY, plan_id VARCHAR(36), source_task_id VARCHAR(36)
 );
-CREATE TABLE IF NOT EXISTS special_medicine_requests (
- id VARCHAR(36) PRIMARY KEY, prescription_id VARCHAR(36), applicant_id VARCHAR(36),
- profile_id VARCHAR(36), reviewer_id VARCHAR(36)
-);
 CREATE TABLE IF NOT EXISTS security_alarms (
  id VARCHAR(36) PRIMARY KEY, target_profile_id VARCHAR(36), trigger_user_id VARCHAR(36)
 );
@@ -87,15 +83,6 @@ CREATE TABLE IF NOT EXISTS alarm_actions (
 );
 CREATE TABLE IF NOT EXISTS family_invitations (
  id VARCHAR(36) PRIMARY KEY, profile_id VARCHAR(36), inviter_id VARCHAR(36), invitee_id VARCHAR(36)
-);
-CREATE TABLE IF NOT EXISTS doctor_credential_reviews (
- id VARCHAR(36) PRIMARY KEY, doctor_id VARCHAR(36), reviewer_id VARCHAR(36),
- action VARCHAR(24), comment VARCHAR(500), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS doctor_institution_bindings (
- id VARCHAR(36) PRIMARY KEY, doctor_id VARCHAR(36), institution_id VARCHAR(36),
- is_primary BOOLEAN DEFAULT TRUE, status VARCHAR(24), valid_from DATE, valid_to DATE,
- reviewed_by VARCHAR(36), reviewed_at TIMESTAMP, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS refresh_tokens (
  id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36)

@@ -162,5 +162,5 @@
 | GET | `/statistics/expiring` | `profileId` / `days`（默认 30）可选；返回距有效期不足 N 天且仍有存量的计划 |
 | GET | `/statistics/export` | 同 `/statistics` 参数，导出 UTF-8 BOM 的 CSV（`Content-Disposition` 用 `filename*=UTF-8''`） |
 
-统计口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后谱系按一个剂次归并；**未登记库存不显示为 0**，也不估算耗尽天数。三个接口都按档案重新调用 `requirePermission(user, target, "VIEW_REMINDERS")`，家属只能看被授权档案。CSV 附「未登记不代表未服药」免责声明；小程序端只展示统计，报告下载在 Web 端完成。
+统计口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后谱系按一个剂次归并；**未登记库存不显示为 0**，也不估算耗尽天数。三个接口都按档案重新调用 `requirePermission(user, target, "VIEW_REMINDERS")`，家属只能看被授权档案。CSV 附「未登记不代表未服药」免责声明；Web 用户端页面已移除，报告导出能力待补到小程序端。
 

@@ -52,7 +52,6 @@ class PlanWorkflowTests {
         profile=profile(a);otherProfile=profile(b);institution=UUID.randomUUID().toString();doctorProfile=UUID.randomUUID().toString();
         jdbc.update("INSERT INTO medical_institutions(id,name,institution_code,status,institution_type) VALUES(?,?,?,'ACTIVE','CLINIC')",institution,"测试诊所",UUID.randomUUID().toString());
         jdbc.update("INSERT INTO doctor_profiles(id,user_id,real_name,status,valid_from,valid_to,applied_role) VALUES(?,?,?,'APPROVED',?,?,'DOCTOR')",doctorProfile,doctor.getId(),"测试医生",java.sql.Date.valueOf(LocalDate.now().minusDays(1)),java.sql.Date.valueOf(LocalDate.now().plusDays(30)));
-        jdbc.update("INSERT INTO doctor_institution_bindings(id,doctor_id,institution_id,status,is_primary) VALUES(?,?,?,'APPROVED',TRUE)",UUID.randomUUID().toString(),doctorProfile,institution);
         String category=UUID.randomUUID().toString();medicine=UUID.randomUUID().toString();
         jdbc.update("INSERT INTO medicine_categories(id,category_type,status,active_version) VALUES(?,'OTC','ACTIVE',1)",category);
         jdbc.update("INSERT INTO medicines(id,generic_name,display_name,category_id,category_version,status,created_by) VALUES(?,?,?, ?,1,'PUBLISHED',?)",medicine,"测试药品"+medicine,"测试药品"+medicine,category,a.getId());
@@ -250,24 +249,6 @@ class PlanWorkflowTests {
     @Test void normalUserCannotCreateDoctorInvitation()throws Exception {
         mvc.perform(post("/api/v1/plan-imports/manual").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content("{\"doctorMode\":true,\"text\":\"fake\"}")).andExpect(status().isForbidden());
     }
-    @Test void invitationIsBoundToPatientAndCreatesUneditableDoctorSourceOnce()throws Exception {
-        String source=manual(doctor,true);String code=body(confirm(doctor,source,true).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
-        mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(b))).andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.institutionName").value("测试诊所"));
-        String path="/api/v1/plan-invitations/"+code+"/accept";String payload=json.writeValueAsString(Map.of("profileId",profile,"confirmed",true));
-        String first=body(mvc.perform(post(path).header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
-        mvc.perform(post(path).header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(payload)).andExpect(status().isOk()).andExpect(jsonPath("$.planIds[0]").value(first));
-        assertEquals("DOCTOR_PRESCRIPTION",jdbc.queryForObject("SELECT source_type FROM medication_plans WHERE id=?",String.class,first));
-        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM patient_doctor_relations WHERE doctor_id=? AND profile_id=? AND status='ACTIVE'",Integer.class,doctorProfile,profile));
-    }
-    @Test void expiredInvitationAndRevokedDoctorCannotBeAccepted()throws Exception {
-        String code=body(confirm(doctor,manual(doctor,true),true).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
-        jdbc.update("UPDATE doctor_plan_invitations SET expires_at=? WHERE invite_code=?",java.sql.Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)),code);
-        mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(a))).andExpect(status().isNotFound());
-        jdbc.update("UPDATE doctor_plan_invitations SET expires_at=? WHERE invite_code=?",java.sql.Timestamp.valueOf(LocalDateTime.now().plusHours(1)),code);
-        jdbc.update("UPDATE doctor_profiles SET status='REJECTED' WHERE id=?",doctorProfile);
-        mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(a))).andExpect(status().isForbidden());
-    }
     @Test void prescriptionMedicineCannotBeImportedThroughUserDraft()throws Exception {
         jdbc.update("UPDATE medicine_categories SET category_type='PRESCRIPTION' WHERE id=(SELECT category_id FROM medicines WHERE id=?)",medicine);
         confirm(a,manual(a,false),false).andExpect(status().isBadRequest());
@@ -295,24 +276,6 @@ class PlanWorkflowTests {
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM user_notifications WHERE user_id=?",Integer.class,a.getId()));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_deliveries WHERE user_id=?",Integer.class,a.getId()));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='PENDING'",Integer.class,plan));
-    }
-    @Test void doctorRevisionRequiresPatientAcceptanceAndRetainsOldFacts()throws Exception {
-        String code=body(confirm(doctor,manual(doctor,true),true).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
-        String accept=json.writeValueAsString(Map.of("profileId",profile,"confirmed",true));
-        String old=body(mvc.perform(post("/api/v1/plan-invitations/"+code+"/accept").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(accept)).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
-        List<String> tasks=jdbc.queryForList("SELECT id FROM reminder_tasks WHERE plan_id=? ORDER BY scheduled_at",String.class,old);
-        jdbc.update("UPDATE reminder_tasks SET status='COMPLETED' WHERE id=?",tasks.get(0));
-        // 医生计划详情端点已随医生角色下线；修订信息改由计划码预览，不再有医生专属视图
-        mvc.perform(get("/api/v1/doctor/plans/"+old).header("Authorization",token(doctor))).andExpect(status().isNotFound());
-        String draft=manual(doctor,true);
-        String revision=body(mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(doctor)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"recipientUsername",a.getUsername(),"plans",List.of(plan()),"replacesPlanId",old)))).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
-        assertEquals("ACTIVE",jdbc.queryForObject("SELECT status FROM medication_plans WHERE id=?",String.class,old));
-        mvc.perform(get("/api/v1/plan-invitations/"+revision).header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.isRevision").value(true));
-        String updated=body(mvc.perform(post("/api/v1/plan-invitations/"+revision+"/accept").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(accept)).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
-        assertEquals("STOPPED",jdbc.queryForObject("SELECT status FROM medication_plans WHERE id=?",String.class,old));
-        assertEquals("COMPLETED",jdbc.queryForObject("SELECT status FROM reminder_tasks WHERE id=?",String.class,tasks.get(0)));
-        assertEquals("CANCELLED",jdbc.queryForObject("SELECT status FROM reminder_tasks WHERE id=?",String.class,tasks.get(1)));
-        mvc.perform(get("/api/v1/plans/"+updated+"/origin").header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.previousPlanId").value(old));
     }
     @Test void oldOtcEndpointAlsoRejectsPrescriptionMedicine()throws Exception {
         jdbc.update("UPDATE medicine_categories SET category_type='PRESCRIPTION' WHERE id=(SELECT category_id FROM medicines WHERE id=?)",medicine);

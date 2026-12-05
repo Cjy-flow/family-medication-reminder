@@ -38,20 +38,12 @@ public class PlanImportService {
 
     public record Doctor(String id, String name, String institutionId, String institutionName) { }
     public Doctor requireDoctor(User user) { return requireDoctor(user.getId()); }
+    /**
+     * 医生角色已在 V27 下线，医生资质与机构绑定表已移除，此处不再可能返回有效医生。
+     * 保留方法签名是为了让共享的家庭计划码流程继续编译；任何仍走到这里的旧入口都明确拒绝。
+     */
     private Doctor requireDoctor(String userId) {
-        var rows=jdbc.query("""
-            SELECT d.id,d.real_name,b.institution_id,i.name FROM doctor_profiles d
-            JOIN users u ON u.id=d.user_id AND u.status='ACTIVE' AND u.closed_at IS NULL
-            JOIN user_roles ur ON ur.user_id=u.id AND ur.role_code='DOCTOR'
-            JOIN doctor_institution_bindings b ON b.doctor_id=d.id AND b.is_primary=TRUE AND b.status='APPROVED'
-            JOIN medical_institutions i ON i.id=b.institution_id AND i.status='ACTIVE'
-            WHERE d.user_id=? AND d.status='APPROVED'
-              AND d.valid_from<=CURRENT_DATE AND d.valid_to>=CURRENT_DATE
-              AND (b.valid_from IS NULL OR b.valid_from<=CURRENT_DATE)
-              AND (b.valid_to IS NULL OR b.valid_to>=CURRENT_DATE)
-            """,(rs,n)->new Doctor(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4)),userId);
-        if(rows.size()!=1) throw new BusinessException("DOCTOR_NOT_EFFECTIVE","请先完成医生认证并绑定唯一有效医院或诊所",HttpStatus.FORBIDDEN);
-        return rows.get(0);
+        throw new BusinessException("DOCTOR_NOT_EFFECTIVE","医生开方功能已下线，请改用计划录入助手",HttpStatus.FORBIDDEN);
     }
     public record ImageValue(byte[] bytes, String mime) { }
     public ImageValue readImage(MultipartFile file) {

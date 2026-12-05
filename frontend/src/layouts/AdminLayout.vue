@@ -4,15 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { showConfirmDialog } from 'vant'
 import BrandMark from '../components/BrandMark.vue'
 import { useAuthStore } from '../stores/auth'
-import { useProfileStore } from '../stores/profile'
-import { useReminderStore } from '../stores/reminder'
 import { roleText } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const profileStore = useProfileStore()
-const reminderStore = useReminderStore()
 
 /**
  * 管理后台导航。
@@ -48,7 +44,7 @@ const subtitle = computed(() => route.meta.adminSubtitle || '所有处置动作�
 
 const isActive = (path) => (path === '/admin' ? route.path === '/admin' : route.path.startsWith(path))
 
-const backToApp = () => router.push('/')
+const backToApp = () => router.push('/admin')
 
 const logout = async () => {
   try {
@@ -57,10 +53,7 @@ const logout = async () => {
     return
   }
   await auth.signOut()
-  profileStore.items = []
-  profileStore.loaded = false
-  reminderStore.reset()
-  router.replace('/login')
+  router.replace('/admin/login')
 }
 </script>
 
@@ -102,7 +95,7 @@ const logout = async () => {
           <p>{{ subtitle }}</p>
         </div>
         <div class="admin-top-actions">
-          <van-button size="small" plain round @click="backToApp">返回业务系统</van-button>
+          <van-button size="small" plain round @click="backToApp">后台首页</van-button>
           <van-button size="small" plain round type="danger" @click="logout">退出登录</van-button>
         </div>
       </header>

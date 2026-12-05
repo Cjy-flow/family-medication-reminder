@@ -119,8 +119,6 @@ public class AccountDeletionService {
             jdbc.update("DELETE FROM prescription_reviews WHERE prescription_version_id IN ("
                 + "SELECT id FROM prescription_versions WHERE prescription_id IN (" + marks(prescriptions.size()) + "))",
                 prescriptions.toArray());
-            jdbc.update("DELETE FROM special_medicine_requests WHERE prescription_id IN ("
-                + marks(prescriptions.size()) + ")", prescriptions.toArray());
             jdbc.update("DELETE FROM prescription_versions WHERE prescription_id IN ("
                 + marks(prescriptions.size()) + ")", prescriptions.toArray());
             jdbc.update("DELETE FROM prescriptions WHERE id IN (" + marks(prescriptions.size()) + ")", prescriptions.toArray());
@@ -132,8 +130,6 @@ public class AccountDeletionService {
 
         // ---- 档案本身及其外围记录 ----
         if (!profiles.isEmpty()) {
-            jdbc.update("DELETE FROM special_medicine_requests WHERE applicant_id = ? OR profile_id IN ("
-                + marks(profiles.size()) + ")", concat(userId, profiles));
             jdbc.update("DELETE FROM alarm_actions WHERE alarm_id IN (SELECT id FROM security_alarms WHERE target_profile_id IN ("
                 + marks(profiles.size()) + "))", profiles.toArray());
             jdbc.update("DELETE FROM security_alarms WHERE target_profile_id IN (" + marks(profiles.size()) + ")",
@@ -153,8 +149,6 @@ public class AccountDeletionService {
         }
 
         // ---- 以"人"为主体的记录 ----
-        jdbc.update("DELETE FROM special_medicine_requests WHERE applicant_id = ?", userId);
-        jdbc.update("UPDATE special_medicine_requests SET reviewer_id = NULL WHERE reviewer_id = ?", userId);
         jdbc.update("DELETE FROM security_alarms WHERE trigger_user_id = ?", userId);
         // 问答的引用/消息/图片已在前面统一清理，这里只剩对话本身
         jdbc.update("DELETE FROM ai_conversations WHERE requester_id = ?", userId);
@@ -165,13 +159,6 @@ public class AccountDeletionService {
         jdbc.update("DELETE FROM family_relations WHERE related_user_id = ? OR confirmed_by = ?", userId, userId);
         jdbc.update("DELETE FROM patient_doctor_relations WHERE applicant_id = ? OR confirmer_id = ?", userId, userId);
 
-        if (!doctors.isEmpty()) {
-            jdbc.update("DELETE FROM doctor_credential_reviews WHERE doctor_id IN (" + marks(doctors.size()) + ")",
-                doctors.toArray());
-            jdbc.update("DELETE FROM doctor_institution_bindings WHERE doctor_id IN (" + marks(doctors.size()) + ")",
-                doctors.toArray());
-        }
-        jdbc.update("UPDATE doctor_institution_bindings SET reviewed_by = NULL WHERE reviewed_by = ?", userId);
 
         // 别人可能把"当前档案"指向这个账号的档案（例如家属共用），先解除引用再删档案
         if (!profiles.isEmpty()) {
@@ -215,7 +202,6 @@ public class AccountDeletionService {
         check(blockers, "说明书审核", "SELECT COUNT(*) FROM medicine_leaflets WHERE reviewed_by = ?", userId);
         check(blockers, "特殊药品目录", "SELECT COUNT(*) FROM special_medicine_catalog WHERE maintained_by = ?", userId);
         check(blockers, "告警处置记录", "SELECT COUNT(*) FROM alarm_actions WHERE operator_id = ?", userId);
-        check(blockers, "资质审核记录", "SELECT COUNT(*) FROM doctor_credential_reviews WHERE reviewer_id = ?", userId);
         check(blockers, "他人处方的版本",
             "SELECT COUNT(*) FROM prescription_versions v WHERE v.created_by = ? "
                 + "AND v.prescription_id NOT IN (SELECT id FROM prescriptions WHERE created_by = ? "

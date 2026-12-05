@@ -1,11 +1,9 @@
 package com.example.medremind.service;
 
-import com.example.medremind.domain.Role;
 import com.example.medremind.domain.User;
 import com.example.medremind.dto.AdminDtos;
 import com.example.medremind.exception.BusinessException;
 import com.example.medremind.repository.AdminRepository;
-import com.example.medremind.repository.ReminderRepository;
 import com.example.medremind.repository.UserRepository;
 import com.example.medremind.repository.RoleRepository;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -108,8 +106,6 @@ public class AdminService {
     private final AdminRepository repository;
     private final AuditService audit;
     private final ObjectMapper objectMapper;
-    /** 证明复核通过要生成正式提醒。排期与任务展开复用提醒模块的实现，不在这里再写一份 */
-    private final ReminderRepository reminders;
     /** 重置密码要落哈希，不能存明文——与注册/改密用的是同一个编码器 */
     private final PasswordEncoder encoder;
     /** 登录页提交的重置申请：列表上要标出来，重置完要关掉 */
@@ -122,14 +118,13 @@ public class AdminService {
     private final NotificationService notifications;
 
     public AdminService(org.springframework.jdbc.core.JdbcTemplate jdbc, AdminRepository repository, AuditService audit, ObjectMapper objectMapper,
-                        ReminderRepository reminders, PasswordEncoder encoder,
+                        PasswordEncoder encoder,
                         PasswordResetService passwordResets, UserRepository users, RoleRepository roles,
                         AccountDeletionService accountDeletion, NotificationService notifications) {
         this.jdbc=jdbc;
         this.repository = repository;
         this.audit = audit;
         this.objectMapper = objectMapper;
-        this.reminders = reminders;
         this.encoder = encoder;
         this.passwordResets = passwordResets;
         this.users = users;
@@ -504,332 +499,9 @@ public class AdminService {
         return new AdminDtos.AuditLogPage(total, safePage, safeSize, items);
     }
 
-    /* ------------------------------- 医生资质审核 ------------------------------- */
-
-    /** 前端只发这三个状态，作为筛选白名单 */
-    private static final Set<String> DOCTOR_REVIEW_STATUSES = Set.of("PENDING", "APPROVED", "REJECTED");
-
-    /** 与 doctor_credential_reviews.comment 的列宽一致，超长在这里挡下而不是让数据库抛异常 */
-    private static final int REVIEW_COMMENT_MAX = 500;
-
-    /** 通过时设置的资质有效期，与页面文案「审核通过后设置资质有效期」及 README 的 1 年一致 */
-    private static final int CREDENTIAL_VALID_DAYS = 365;
-
-    @Transactional(readOnly = true)
-    public List<AdminDtos.DoctorReviewItem> doctorReviews(String status) {
-        String filter = requireEnum(status, DOCTOR_REVIEW_STATUSES, "审核状态");
-        return repository.findDoctorReviews(filter).stream().map(AdminService::toItem).toList();
-    }
-
-    /**
-     * 审批医生资质。
-     *
-     * 资质状态、机构绑定、审批流水、审计写在同一个事务里。
-     * 它们是同一次审批的四个侧面：分开提交就会出现"资质已通过、机构绑定还挂着待审"这类中间态，
-     * 而下游判断医生能否开具正式医嘱时，依据分散在两处就会给出相反的结论。
-     */
-    @Transactional
-    public AdminDtos.DoctorReviewItem reviewDoctor(User reviewer, String doctorId, boolean approved, String comment) {
-        AdminRepository.DoctorReviewRow current = repository.findDoctorReviewById(doctorId)
-            .orElseThrow(() -> new BusinessException("DOCTOR_NOT_FOUND", "资质申请不存在", HttpStatus.NOT_FOUND));
-
-        // 仅 PENDING 可审：已通过/已驳回再点一次若静默覆盖，"谁在什么时候定的"就被最后一次点击抹掉了
-        if (!"PENDING".equals(current.status())) {
-            throw new BusinessException("DOCTOR_REVIEW_ALREADY_HANDLED", "该申请已处理", HttpStatus.CONFLICT);
-        }
-
-        String note = blankToNull(comment);
-        if (note != null && note.length() > REVIEW_COMMENT_MAX) {
-            throw new BusinessException("INVALID_PARAMETER",
-                "审批意见不能超过 " + REVIEW_COMMENT_MAX + " 个字符", HttpStatus.BAD_REQUEST);
-        }
-        // 驳回必须写理由：被驳回的医生能看到的就是这句话，没有它只能反复重提
-        if (!approved && note == null) {
-            throw new BusinessException("INVALID_PARAMETER",
-                "驳回时请填写理由，申请人是靠它知道下一步怎么改", HttpStatus.BAD_REQUEST);
-        }
-
-        String validFrom = approved ? LocalDate.now().toString() : null;
-        String validTo = approved ? LocalDate.now().plusDays(CREDENTIAL_VALID_DAYS).toString() : null;
-
-        int updated = repository.updateDoctorApproval(doctorId, current.version(),
-            approved ? "APPROVED" : "REJECTED", validFrom, validTo);
-        if (updated == 0) {
-            throw new BusinessException("DOCTOR_CONCURRENT_MODIFIED",
-                "该申请刚被其他人处理过，请刷新后重试", HttpStatus.CONFLICT);
-        }
-        repository.insertDoctorReview(doctorId, reviewer.getId(), approved ? "APPROVED" : "REJECTED", note);
-        /*
-         * 机构绑定只在通过时同步。
-         *
-         * 驳回针对的是申请人这份资质材料，机构本身没有"被驳回"这回事：
-         * 把绑定写成 REJECTED，资质页就会把在册机构标成"已驳回"，
-         * 看起来像医院出了问题，而不是这个人的资料没填全。
-         * 驳回后绑定保持 PENDING，等申请人改完资料重新提交时一并审核。
-         */
-        if (approved) {
-            repository.approvePrimaryBinding(doctorId, reviewer.getId(), validFrom, validTo);
-        }
-        /*
-         * 通过审核才把身份写进账号角色。
-         *
-         * 只把 doctor_profiles 置为 APPROVED 是不够的：所有权限判断（能否创建医嘱、
-         * 能否审核医嘱、前端路由守卫）看的都是账号的 roles。少这一步，用户会看到
-         * "已通过审核"，却仍然什么都不能做——而管理员这边还显示审批成功。
-         *
-         * 只加不删：被驳回时本来就没有授予过。已有角色属于历史授权，
-         * 不在这次申请的处置范围内。
-         */
-        if (approved) grantDoctorRole(current.userId(), current.applyRole());
-
-        /*
-         * 结果写进站内消息。
-         * 被驳回的人尤其需要这一条：页面上只剩一个 REJECTED 标签，
-         * 而"下一步怎么改"全在审批意见里，没有消息就只能靠反复点开申请页去翻。
-         *
-         * 落点按结论分开：驳回后要做的是改资料重新提交，直接落到申请页；
-         * 通过后没有可改的东西，落到资质详情页看有效期与机构绑定。
-         * 两条都指同一个页面，会让其中一种人先看到一张与自己无关的表单。
-         */
-        notifications.notify(current.userId(), "DOCTOR_REVIEW",
-            approved ? "医生资质审核通过" : "医生资质审核未通过",
-            approved
-                ? "你已成为" + ROLE_LABELS.getOrDefault(current.applyRole(), "医生")
-                    + "，资质有效期至 " + validTo + "。"
-                : "驳回理由：" + note,
-            approved ? "/doctor/profile" : "/doctor/apply");
-
-        /*
-         * 审计结果只写 SUCCESS。
-         * audit_logs 的 CHECK 只允许 SUCCESS/DENIED/FAILED，而"驳回"是业务决定、不是操作失败：
-         * 把它塞进 result 会直接撞约束（整个事务回滚），塞进 detail 才既留住信息又不改写审计语义。
-         * 代价是审计页那个「已驳回」筛选项查不到记录——这一点已在交付说明里标注。
-         */
-        audit.record(reviewer, approved ? "DOCTOR_REVIEW_APPROVE" : "DOCTOR_REVIEW_REJECT",
-            "医生资质", doctorId, "SUCCESS", Map.of(
-                "targetName", current.applicantName() + " · " + orUnbound(current.institutionName()),
-                "detail", note != null ? note : (approved ? "同意资质申请" : "驳回资质申请")));
-
-        return repository.findDoctorReviewById(doctorId).map(AdminService::toItem)
-            // 同一事务里刚写入却读不回来，说明写入没生效。这种不一致必须暴露，
-            // 不能回填一个"看起来对"的响应掩盖过去
-            .orElseThrow(() -> new IllegalStateException("资质审批后读回失败 id=" + doctorId));
-    }
-
-    /**
-     * 把审核通过的身份写进账号角色。
-     *
-     * 历史数据里没有 applied_role 时默认就是 DOCTOR，这里保持同一口径。
-     */
-    private void grantDoctorRole(String userId, String applyRole) {
-        String code = "DOCTOR";
-        // 找不到账号或角色定义都说明数据不完整：这时候让审批失败并回滚，
-        // 比"审批成功但权限没给"要好——后者要等到用户点开医嘱页才会发现
-        User user = users.findById(userId)
-            .orElseThrow(() -> new IllegalStateException("资质审批找不到申请人账号 userId=" + userId));
-        boolean held = user.getRoles().stream().anyMatch(role -> code.equals(role.getCode()));
-        if (held) return;
-        Role role = roles.findById(code)
-            .orElseThrow(() -> new IllegalStateException("缺少角色定义 code=" + code));
-        user.addRole(role);
-        users.save(user);
-    }
-
-    private static AdminDtos.DoctorReviewItem toItem(AdminRepository.DoctorReviewRow row) {
-        return new AdminDtos.DoctorReviewItem(
-            row.id(), row.applicantName(), row.institutionName(), row.department(), row.title(),
-            row.credentialNumber(), row.credentialNumberMasked(), row.applyRole(), row.status(),
-            row.submittedAt(), row.comment(),
-            row.reviewedAt(), row.validFrom(), row.validTo());
-    }
-
     /** 没绑定机构时给一个明确说法，而不是让"· "后面空着——那看起来像数据坏了 */
     private static String orUnbound(String institutionName) {
         return institutionName == null || institutionName.isBlank() ? "未绑定机构" : institutionName;
-    }
-
-    /* ----------------------------- 特殊药品证明复核 ----------------------------- */
-
-    /** 与 special_medicine_requests.status 的 CHECK 一致；前端只发前三个（EXPIRED 由系统过期） */
-    private static final Set<String> SPECIAL_REQUEST_STATUSES = Set.of("PENDING", "APPROVED", "REJECTED");
-
-    @Transactional(readOnly = true)
-    public List<AdminDtos.SpecialRequestItem> specialRequests(String status) {
-        String filter = requireEnum(status, SPECIAL_REQUEST_STATUSES, "复核状态");
-        return repository.findSpecialRequests(filter).stream().map(AdminService::toItem).toList();
-    }
-
-    private static AdminDtos.SpecialRequestItem toItem(AdminRepository.SpecialRequestRow row) {
-        return new AdminDtos.SpecialRequestItem(
-            row.id(), row.profileId(), row.profileName(), row.applicantName(), row.prescriptionId(),
-            row.medicineName(), row.proofFileKey(), row.proofFileHash(), row.statedInstitutionName(),
-            row.statedDoctorName(), row.statedEffectiveTo(), row.status(), row.reviewerName(),
-            row.reviewComment(), row.reviewedAt(), row.createdAt());
-    }
-
-    /* -------------------------- 特殊药品证明复核（写） -------------------------- */
-
-    private static final Set<String> REVIEW_DECISIONS = Set.of("APPROVED", "REJECTED");
-
-    /** 处方没有设定疗程时的生成窗口，与 OTC 链路取同一口径 */
-    private static final int LONG_TERM_WINDOW_DAYS = 180;
-
-    /** 生成任务的天数上限：一份异常处方不该把任务表撑爆 */
-    private static final int MAX_GENERATED_DAYS = 365;
-
-    /**
-     * 复核特殊药品证明。
-     *
-     * 申请状态、处方状态、正式提醒、审计写在同一个事务里：复核通过的全部意义就是
-     * "从这一刻起可以照此服药"，其中任何一步单独成立，得到的都是一个自相矛盾的系统。
-     */
-    @Transactional
-    public AdminDtos.SpecialRequestItem reviewSpecialRequest(User reviewer, String requestId,
-                                                             String decision, String comment) {
-        // 未选决定要显式拒绝：否则会被当成"不是 APPROVED"而走成驳回，
-        // 报出来的错误还是"请填写理由"——提示指向的地方完全不对
-        if (blankToNull(decision) == null) {
-            throw new BusinessException("INVALID_PARAMETER", "请选择复核决定（APPROVED / REJECTED）",
-                HttpStatus.BAD_REQUEST);
-        }
-        String code = requireEnum(decision, REVIEW_DECISIONS, "复核决定");
-        AdminRepository.SpecialRequestDetail detail = repository.findSpecialRequestDetail(requestId)
-            .orElseThrow(() -> new BusinessException("SPECIAL_REQUEST_NOT_FOUND", "证明申请不存在",
-                HttpStatus.NOT_FOUND));
-
-        if (!"PENDING".equals(detail.status())) {
-            throw new BusinessException("SPECIAL_REQUEST_ALREADY_REVIEWED", "该申请已复核", HttpStatus.CONFLICT);
-        }
-        String note = blankToNull(comment);
-        if (note != null && note.length() > REVIEW_COMMENT_MAX) {
-            throw new BusinessException("INVALID_PARAMETER",
-                "复核意见不能超过 " + REVIEW_COMMENT_MAX + " 个字符", HttpStatus.BAD_REQUEST);
-        }
-        boolean approved = "APPROVED".equals(code);
-        if (!approved && note == null) {
-            throw new BusinessException("INVALID_PARAMETER",
-                "驳回时请填写理由，申请人是靠它知道下一步怎么改", HttpStatus.BAD_REQUEST);
-        }
-
-        /*
-         * 通过前的两项前置校验。页面文案写着「复核前需校验医嘱是否存在且有效」，
-         * 而 mock 一句都没做——但"复核"若不校验这句话，它就只是转发。
-         */
-        if (approved) {
-            if (detail.versionId() == null || detail.medicineId() == null) {
-                throw new BusinessException("PRESCRIPTION_VERSION_MISSING",
-                    "该申请关联的医嘱还没有生效版本，无法生成提醒", HttpStatus.CONFLICT);
-            }
-            if (!"PENDING_EFFECTIVE".equals(detail.prescriptionStatus())
-                && !"APPROVED".equals(detail.prescriptionStatus())) {
-                throw new BusinessException("PRESCRIPTION_NOT_EFFECTIVE",
-                    "关联医嘱当前状态不允许生成提醒（需为待生效或已通过）", HttpStatus.CONFLICT);
-            }
-        }
-
-        if (repository.updateSpecialRequestReview(requestId, detail.status(), code, reviewer.getId(), note) == 0) {
-            throw new BusinessException("SPECIAL_REQUEST_CONCURRENT_MODIFIED",
-                "该申请刚被其他人复核过，请刷新后重试", HttpStatus.CONFLICT);
-        }
-
-        if (approved) {
-            // 处方激活失败说明它已经不是待生效状态（被停用或过期），此时不应继续生成提醒
-            if (repository.activatePrescription(detail.prescriptionId()) == 0) {
-                throw new BusinessException("PRESCRIPTION_NOT_EFFECTIVE",
-                    "关联医嘱已不是待生效状态，已中止生成提醒", HttpStatus.CONFLICT);
-            }
-            generatePlan(reviewer, detail);
-        }
-
-        AdminRepository.SpecialRequestRow row = repository.findSpecialRequestById(requestId)
-            .orElseThrow(() -> new IllegalStateException("复核后读回失败 id=" + requestId));
-
-        /*
-         * 复核结果写进站内消息：申请人不会一直盯着这一页，
-         * 而"通过了没有"决定他能不能按这份医嘱吃药，必须有一个能回看的地方。
-         */
-        notifications.notify(detail.applicantId(), "SPECIAL_PROOF",
-            approved ? "特殊药品证明复核通过" : "特殊药品证明复核未通过",
-            approved
-                ? "「" + orUnbound(row.medicineName()) + "」的证明已通过复核，正式提醒已生成。"
-                : "驳回理由：" + note,
-            "/prescriptions");
-
-        // 审计结果只写 SUCCESS（与资质审批同理）：驳回是业务决定而非操作失败，
-        // 写进 detail 才能既留住信息、又不撞 audit_logs 的 CHECK 约束
-        audit.record(reviewer, "SPECIAL_PROOF_REVIEW", "特殊药品证明", requestId, "SUCCESS", Map.of(
-            "targetName", orUnbound(row.medicineName()) + " · " + orUnbound(row.profileName()),
-            "detail", note != null ? note : "证明索引与医嘱一致，同意并生成正式提醒"));
-
-        return toItem(row);
-    }
-
-    /**
-     * 生成正式提醒计划与任务。
-     *
-     * 排期规则**直接沿用处方版本的 schedule_rule**，在这里不另立一套解析与展开：
-     * 同一份处方经"OTC"和"证明复核"两条路进来，若各有一套排期，
-     * 表现就是"同一个药、提醒时间不一样"，而两边单独看都很正常。
-     */
-    private void generatePlan(User reviewer, AdminRepository.SpecialRequestDetail detail) {
-        List<String> times = new ArrayList<>();
-        int intervalDays = 1;
-        int durationDays = detail.durationDays() == null ? 0 : detail.durationDays();
-        try {
-            JsonNode rule = objectMapper.readTree(detail.scheduleRule());
-            rule.path("times").forEach(node -> times.add(node.asText()));
-            intervalDays = Math.max(1, rule.path("intervalDays").asInt(1));
-            if (durationDays <= 0) durationDays = rule.path("durationDays").asInt(0);
-        } catch (Exception e) {
-            // 排期规则是处方版本的一部分，解析不了就无法排期。宁可中止复核，
-            // 也不要生成一张"时间点靠猜"的提醒表——用户会照着它吃药
-            throw new BusinessException("SCHEDULE_RULE_INVALID",
-                "处方版本的排期规则无法解析，已中止生成提醒", HttpStatus.CONFLICT);
-        }
-        if (times.isEmpty()) {
-            throw new BusinessException("SCHEDULE_RULE_INVALID",
-                "处方版本没有服药时间点，无法生成提醒", HttpStatus.CONFLICT);
-        }
-        times.sort(String::compareTo);
-
-        LocalDate start = LocalDate.now();
-        int span = durationDays > 0 ? Math.min(durationDays, MAX_GENERATED_DAYS) : LONG_TERM_WINDOW_DAYS;
-        LocalDate end = start.plusDays(span - 1L);
-
-        // 重复用药检测必须在写入自己之前做，否则查到的"冲突"就是刚写进去的这条计划
-        ReminderRepository.PlanSpan conflict =
-            reminders.findConflictingPlan(detail.profileId(), detail.medicineId(), start, end);
-        if (conflict != null) {
-            repository.insertDuplicatePlanAlarm(detail.profileId(), detail.medicineId(),
-                "同一药品存在重复用药计划：与 " + conflict.startDate() + " 起的计划重叠");
-        }
-
-        String planId = UUID.randomUUID().toString();
-        reminders.insertSpecialProofPlan(planId, detail.profileId(), detail.medicineId(), reviewer.getId(),
-            detail.versionId(), detail.id(), detail.dosageText(), detail.frequencyText(),
-            detail.scheduleRule(), start, end);
-
-        LocalDateTime now = LocalDateTime.now();
-        String role = actorRole(reviewer);
-        // 与 OTC 链路完全同一套展开方式：已过点的时刻记为 SKIPPED 并追加事实记录，
-        // 不记成待办——否则用户一进来就看到一条永远补不上的欠账，还会被计入待服次数
-        for (int offset = 0; offset < span; offset += intervalDays) {
-            LocalDate date = start.plusDays(offset);
-            for (String time : times) {
-                LocalDateTime at = LocalDateTime.of(date, LocalTime.parse(time));
-                boolean past = !at.isAfter(now);
-                String taskId = reminders.upsertTask(planId, at, past ? "SKIPPED" : "PENDING");
-                if (past) {
-                    reminders.insertRecord(UUID.randomUUID().toString(), taskId, "SKIPPED",
-                        detail.medicineName(), reviewer.getId(), role, "复核通过时该时间点已过");
-                }
-            }
-        }
-    }
-
-    /** 与 AuditService 同一口径：取角色排序后的第一个 */
-    private static String actorRole(User user) {
-        return user.getRoles().stream().map(Role::getCode).sorted().findFirst().orElse("USER");
     }
 
     /* ---------------------------------- 辅助 ---------------------------------- */
