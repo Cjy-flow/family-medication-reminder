@@ -8,13 +8,13 @@
  *   wx.setStorageSync('baseUrl', 'http://192.168.x.x:8080/api/v1')
  */
 const DEVTOOLS_BASE_URL = 'http://127.0.0.1:8080/api/v1'
-const LAN_BASE_URL = 'http://192.168.179.58:8080/api/v1'
+const LAN_BASE_URL = 'http://192.168.138.58:8080/api/v1'
 
 /**
  * 已经失效的旧地址。用户 Storage 里可能还存着上一次手动设置的 baseUrl，
  * 读到这些主机就丢弃，避免改完代码仍连旧网络。
  */
-const STALE_HOSTS = ['192.168.3.54']
+const STALE_HOSTS = ['192.168.3.54', '192.168.179.58']
 
 function defaultBaseUrl() {
   try {

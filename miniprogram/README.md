@@ -43,9 +43,10 @@
 手机不能用 `127.0.0.1`，那指向手机自己。步骤：
 
 1. 手机与电脑连**同一个 Wi-Fi**（手机开移动数据不行）。
-2. 电脑查局域网 IP：`ipconfig`，例如 `192.168.179.58`，与 `utils/config.js` 的 `LAN_BASE_URL` 保持一致。**开发者工具不需要改**：`getBaseUrl()` 检测到 `platform === 'devtools'` 会自动走 `127.0.0.1`；只有真机预览才用局域网地址。
+2. 电脑查局域网 IP：`ipconfig`，例如 `192.168.138.58`，与 `utils/config.js` 的 `LAN_BASE_URL` 保持一致。**开发者工具不需要改**：`getBaseUrl()` 检测到 `platform === 'devtools'` 会自动走 `127.0.0.1`；只有真机预览才用局域网地址。
 3. 放行防火墙：双击项目根目录的 `放行后端端口.cmd`（会请求管理员权限），或手动在「Windows Defender 防火墙 → 高级设置 → 入站规则」放行 TCP 8080。
-4. 手机浏览器先验证：打开 `http://192.168.179.58:8080/api/v1/medicines`，看到 401 / 未授权的 JSON 响应即表示后端可达（本项目未暴露 `/actuator/health`，访问它会返回 503，不能用它判断后端是否启动）。
+4. 手机浏览器先验证：打开 `http://192.168.138.58:8080/api/v1/medicines`，看到 401 / 未授权的 JSON 响应即表示后端可达；也可用 `http://192.168.138.58:8080/actuator/health` 检查，返回 `{"status":"UP"}` 即后端正常。
+   > 若真机报 `request:fail fail:time out`（`errno: 5`），九成是这里写死的 IP 已随换网/DHCP 变化：先在电脑上 `curl http://<当前IP>:8080/actuator/health` 确认新 IP 可达，再改 `utils/config.js` 的 `LAN_BASE_URL` 并重新编译预览。旧 IP 会写进 `STALE_HOSTS` 自动丢弃。
 5. 开发者工具「预览」生成二维码，手机扫码；进入后点右上角「…」→「打开调试」，否则小程序会拦截 http 明文请求。
 
 换网络后 IP 变化，只需改 `utils/config.js` 一行；答辩现场建议提前确认 IP 并重新生成预览码。
