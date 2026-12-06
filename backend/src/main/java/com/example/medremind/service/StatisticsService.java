@@ -35,7 +35,6 @@ import java.util.Set;
 @Service
 public class StatisticsService {
 
-    private static final int DEFAULT_MISSED_WINDOW_MINUTES = 60;
     private static final int MIN_MISSED_WINDOW_MINUTES = 5;
     private static final int MAX_MISSED_WINDOW_MINUTES = 1440;
     private static final int DEFAULT_EXPIRY_DAYS = 30;
@@ -44,10 +43,13 @@ public class StatisticsService {
 
     private final ReminderRepository reminders;
     private final MedicationProfileService profiles;
+    private final ReminderPreferenceService prefs;
 
-    public StatisticsService(ReminderRepository reminders, MedicationProfileService profiles) {
+    public StatisticsService(ReminderRepository reminders, MedicationProfileService profiles,
+                             ReminderPreferenceService prefs) {
         this.reminders = reminders;
         this.profiles = profiles;
+        this.prefs = prefs;
     }
 
     /* ------------------------------ 有效期预警 ------------------------------ */
@@ -101,7 +103,8 @@ public class StatisticsService {
         }
         String profileName = profiles.list(user).stream()
             .filter(p -> p.id().equals(target)).map(p -> p.displayName()).findFirst().orElse("");
-        int window = clamp(missedMinutes == null ? DEFAULT_MISSED_WINDOW_MINUTES : missedMinutes,
+        // 与日历、延后窗口、扫描任务共用档案有效负责人的阈值；请求字段仅为兼容旧客户端保留
+        int window = clamp(prefs.autoMinutesForProfile(target),
             MIN_MISSED_WINDOW_MINUTES, MAX_MISSED_WINDOW_MINUTES);
 
         Tally tally = tally(target, start, end, window);

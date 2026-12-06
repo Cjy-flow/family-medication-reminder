@@ -71,7 +71,7 @@
             <text>{{item.sourceLabel || '用药计划'}}</text>
           </view>
           <button
-            wx:if="{{item.status === 'PENDING' || item.status === 'POSTPONED'}}"
+            wx:if="{{(item.status === 'PENDING' || item.status === 'POSTPONED') && item.canConfirm}}"
             class="mini-btn"
             data-item="{{item}}"
             catchtap="quickTake"

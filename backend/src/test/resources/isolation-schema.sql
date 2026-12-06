@@ -189,7 +189,14 @@ CREATE TABLE IF NOT EXISTS user_reminder_channels (
  verification_hash CHAR(64) NULL,
  verification_until DATETIME NULL,
  verification_sent_at DATETIME NULL,
- verification_attempts INTEGER NOT NULL DEFAULT 0
+ verification_attempts INTEGER NOT NULL DEFAULT 0,
+ missed_warning_minutes INTEGER NOT NULL DEFAULT 30,
+ auto_missed_minutes INTEGER NOT NULL DEFAULT 60,
+ CONSTRAINT chk_urc_thresholds CHECK (
+   missed_warning_minutes BETWEEN 5 AND 1440
+   AND auto_missed_minutes BETWEEN 5 AND 1440
+   AND auto_missed_minutes > missed_warning_minutes
+ )
 );
 CREATE TABLE IF NOT EXISTS reminder_deliveries (
  id CHAR(36) PRIMARY KEY,

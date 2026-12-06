@@ -37,10 +37,17 @@
   </view>
 
   <view class="actions" wx:if="{{item.status === 'PENDING' || item.status === 'POSTPONED'}}">
-    <button class="btn btn--primary" data-action="TAKEN" loading="{{busy}}" bindtap="act">确认已服药</button>
+    <button wx:if="{{item.canConfirm}}" class="btn btn--primary" data-action="TAKEN" loading="{{busy}}" bindtap="act">确认已服药</button>
     <view class="action-row">
       <button class="btn btn--ghost action-half" data-action="POSTPONED" disabled="{{busy}}" bindtap="act">延后 30 分钟</button>
       <button class="btn btn--danger action-half" data-action="MISSED" disabled="{{busy}}" bindtap="act">标记漏服</button>
+    </view>
+  </view>
+
+  <view class="actions" wx:elif="{{item.status === 'MISSED'}}">
+    <button class="btn btn--primary" data-action="TAKEN" loading="{{busy}}" bindtap="act">确认已服药（补记）</button>
+    <view class="makeup-note">
+      <text>系统已按超时自动记了一次漏服；补记只会追加一条服药记录，原漏服记录保留。</text>
     </view>
   </view>
 

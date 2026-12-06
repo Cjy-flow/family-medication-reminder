@@ -96,6 +96,16 @@
   margin-right: 16rpx;
 }
 
+.makeup-note {
+  margin-top: 18rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: #f0f5fd;
+  font-size: 22rpx;
+  line-height: 1.8;
+  color: #5b6678;
+}
+
 .done-note {
   margin-top: 44rpx;
   text-align: center;

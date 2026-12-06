@@ -1,5 +1,6 @@
 package com.example.medremind.repository;
 
+import com.example.medremind.domain.SystemActor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -172,7 +173,9 @@ public class AdminRepository {
 
     /** 按注册先后返回。管理页的搜索是客户端过滤，顺序一乱就像数据丢了 */
     public List<UserRow> findUsers() {
-        return jdbc.query(USER_SELECT + USER_GROUP_BY + "ORDER BY u.created_at", USER_MAPPER);
+        // 系统自动记录账号不是可管理的人，不出现在管理页清单里
+        return jdbc.query(USER_SELECT + " WHERE u.id <> '" + SystemActor.USER_ID + "' "
+            + USER_GROUP_BY + "ORDER BY u.created_at", USER_MAPPER);
     }
 
     public Optional<UserRow> findUserById(String id) {

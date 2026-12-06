@@ -57,6 +57,11 @@ const verifyPhone = (code) =>
 const setSmsChannel = (enabled) =>
   request({ url: '/reminder-channels/sms', method: 'PUT', data: { enabled } })
 
+/* ---------- 漏服提醒偏好 ---------- */
+const getReminderPreferences = () => request({ url: '/reminder-channels/preferences' })
+const updateReminderPreferences = (data) =>
+  request({ url: '/reminder-channels/preferences', method: 'PUT', data })
+
 /* ---------- 计划调整 ---------- */
 /** 改服药时间点：{ times: ['08:00','20:00'], dosageText? } */
 const updatePlanTimes = (planId, data) =>
@@ -161,6 +166,8 @@ module.exports = {
   listRecords,
   getCalendar,
   getChannels,
+  getReminderPreferences,
+  updateReminderPreferences,
   getDeliveryHistory,
   requestPhoneCode,
   verifyPhone,

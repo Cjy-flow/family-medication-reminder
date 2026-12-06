@@ -435,6 +435,12 @@ export const MAX_POSTPONE_TIMES = 2
 const MAX_POSTPONE_MINUTES = 12 * 60
 
 /**
+ * 「确认服药」时间窗口：只能确认今天、且时间点不晚于当前时间 + 120 分钟的剂次。
+ * Web 演示 mock 与后端保持同一口径（"规则以 mock 为契约来源"），固定 2 小时不进配置。
+ */
+const CONFIRM_AHEAD_MINUTES = 120
+
+/**
  * 漏服判定时长的边界兜底，与前端 utils/preferences.js 的允许范围保持一致。
  * 判定时长属于用户偏好（存于本机）并随请求带上，这里只做边界夹取，
  * 避免传入离谱数值把延后上限撑开。
@@ -1501,6 +1507,20 @@ export function demoUpdateReminderTask(id, payload = {}) {
   return { ...task, changed: true, changes }
 }
 
+/**
+ * 判断演示数据里的一剂药能否「确认服药」。
+ *
+ * 必须独立判断"本日"：只看 scheduledAt <= now+2h 会把跨午夜的次日剂次也算进来
+ * （now=23:30、次日 00:30 同时满足时间差，但不是今天）。本日已过时间点仍可补记，
+ * 不设下界；时间解析失败按不可确认处理（fail-closed）。与后端 confirmAllowed 同口径。
+ */
+export function canConfirmDemoReminder(task, now = new Date()) {
+  const at = new Date(task?.scheduledAt)
+  if (Number.isNaN(at.getTime())) return false
+  if (localDay(task.scheduledAt) !== localDay(now.toISOString())) return false
+  return at.getTime() <= now.getTime() + CONFIRM_AHEAD_MINUTES * 60000
+}
+
 export function demoReminderAction(id, payload = {}) {
   const task = reminders.find((item) => item.id === id)
   if (!task) throw new Error('提醒任务不存在')
@@ -1570,6 +1590,11 @@ export function demoReminderAction(id, payload = {}) {
     }
     reminders.push(newTask)
   } else if (action === 'TAKEN' || action === 'PARTIAL') {
+    // 自动标记落库后的 MISSED 剂次是"补记"，与后端一致不受 2 小时窗口限制；
+    // 否则昨天被自动标记的剂次就永远补不了（补记只追加记录，原 MISSED 保留）。
+    if (task.status !== 'MISSED' && !canConfirmDemoReminder(task)) {
+      throw new Error('该提醒暂不可确认：只能确认今天、且时间点在未来 2 小时内或已过的用药提醒')
+    }
     task.status = 'COMPLETED'
   } else if (action === 'MISSED' || action === 'SKIPPED') {
     task.status = action

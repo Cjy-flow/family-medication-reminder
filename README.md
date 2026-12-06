@@ -54,7 +54,7 @@ npm run build    # 生产构建，产物在 dist/
 
 管理员登录后进入 `/admin`。Web 端只提供管理后台，原用户端页面已全部删除；用户端只有微信小程序。
 
-新增运行变量（均可选，见 [后端说明](backend/README.md) 与 [开题对照](docs/proposal-alignment.md)）：`APP_CRYPTO_KEY`（生产必须设置）、`CACHE_TYPE=redis` / `REDIS_HOST` / `REDIS_PORT`、`QUARTZ_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`AI_VISION_MODEL` / `AI_SPEECH_PATH`。
+新增运行变量（均可选，见 [后端说明](backend/README.md) 与 [开题对照](docs/proposal-alignment.md)）：`APP_CRYPTO_KEY`（生产必须设置）、`CACHE_TYPE=redis` / `REDIS_HOST` / `REDIS_PORT`、`QUARTZ_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`AI_VISION_MODEL` / `AI_SPEECH_PATH`。漏服处理分两阶段（默认原定时间 + 30 分钟预警、+ 60 分钟自动标记 `MISSED`，含今天、标记后可补记），两个阈值可在小程序「我的→漏服提醒设置」按用户级自定义（5~1440，自动标记 > 预警）。
 
 ## 验证
 

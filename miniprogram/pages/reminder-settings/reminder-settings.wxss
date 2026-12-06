@@ -1,0 +1,71 @@
+.field {
+  padding: 8rpx 0;
+}
+
+.field-label {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.field-input-wrap {
+  display: flex;
+  align-items: center;
+  height: 72rpx;
+  padding: 0 20rpx;
+  border-radius: 14rpx;
+  background: #f4f6fa;
+}
+
+.field-input {
+  width: 140rpx;
+  height: 72rpx;
+  font-size: 30rpx;
+  color: #16191f;
+  text-align: right;
+}
+
+.field-unit {
+  margin-left: 10rpx;
+  font-size: 24rpx;
+  color: #7c8492;
+}
+
+.field-desc {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 23rpx;
+  line-height: 1.6;
+  color: #7c8492;
+}
+
+.field-error {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+  color: #b23c33;
+}
+
+.tip-card {
+  background: #f7faff;
+}
+
+.tip-title {
+  display: block;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #2f7bf6;
+}
+
+.tip-text {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #5b6474;
+}
+
+.save-btn {
+  margin-top: 32rpx;
+}

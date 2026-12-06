@@ -1,0 +1,37 @@
+<view class="page">
+  <view class="section-title">漏服判定阈值</view>
+  <view class="card">
+    <view class="field">
+      <view class="between">
+        <text class="field-label">漏服预警</text>
+        <view class="field-input-wrap">
+          <input class="field-input" type="number" value="{{warning}}" bindinput="onWarning" placeholder="30" />
+          <text class="field-unit">分钟</text>
+        </view>
+      </view>
+      <text class="field-desc">超过原定时间这么久仍未确认，先发一条预警。预警不会改变任务状态。</text>
+      <text class="field-error" wx:if="{{warningError}}">{{warningError}}</text>
+    </view>
+
+    <view class="divider"></view>
+
+    <view class="field">
+      <view class="between">
+        <text class="field-label">自动标记漏服</text>
+        <view class="field-input-wrap">
+          <input class="field-input" type="number" value="{{autoMissed}}" bindinput="onAuto" placeholder="60" />
+          <text class="field-unit">分钟</text>
+        </view>
+      </view>
+      <text class="field-desc">超过原定时间这么久仍未确认，系统自动记为漏服。必须晚于预警时间。</text>
+      <text class="field-error" wx:if="{{autoError}}">{{autoError}}</text>
+    </view>
+  </view>
+
+  <view class="card tip-card">
+    <text class="tip-title">设置说明</text>
+    <text class="tip-text">自动标记按档案负责人（本人/主要联系人）的设置执行；预警按你本人的设置发送给你。</text>
+  </view>
+
+  <button class="btn btn--primary save-btn" bindtap="save" loading="{{saving}}" disabled="{{saving}}">保存设置</button>
+</view>

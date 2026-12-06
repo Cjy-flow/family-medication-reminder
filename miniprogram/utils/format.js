@@ -1,5 +1,8 @@
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
 
+/** 「确认服药」窗口：仅本日、且时间点不晚于当前时间 + 120 分钟的剂次可确认 */
+const CONFIRM_AHEAD_MINUTES = 120
+
 function pad(n) {
   return n < 10 ? '0' + n : '' + n
 }
@@ -43,6 +46,15 @@ function dateText(value) {
   if (p.date === y) return '昨天'
   if (p.date === t) return '明天'
   return p.month + '月' + p.day + '日'
+}
+
+/** 可确认 = 本日 且 scheduledAt <= now + aheadMinutes（含等号）；解析失败 fail-closed */
+function canConfirmMedication(scheduledAt, aheadMinutes = CONFIRM_AHEAD_MINUTES) {
+  const p = parse(scheduledAt)
+  if (!p) return false
+  if (p.date !== todayStr()) return false
+  const at = new Date(p.year, p.month - 1, p.day, p.hour, p.minute).getTime()
+  return at <= Date.now() + aheadMinutes * 60000
 }
 
 function dateTimeText(value) {
@@ -110,6 +122,7 @@ module.exports = {
   parse,
   timeText,
   dateText,
+  canConfirmMedication,
   dateTimeText,
   weekdayText,
   greeting,

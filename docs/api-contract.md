@@ -53,7 +53,7 @@
 | POST | `/reminders/otc` | 创建本人/授权监护人 OTC 提醒 |
 | GET | `/reminders` | 查询当前档案提醒 |
 | GET | `/reminders/calendar` | 按月汇总服药日历；`missedMinutes` 为本机漏服判定时长（5~1440，缺省 60）；计划卡带 `paused` 标记 |
-| POST | `/reminders/{id}/actions` | 已服、漏服、跳过、延后、部分服用 |
+| POST | `/reminders/{id}/actions` | 已服、漏服、跳过、延后、部分服用；`TAKEN`/`PARTIAL` 仅允许本日且时间点不晚于服务器当前时间 + 2 小时，否则 409 `CONFIRM_OUT_OF_WINDOW`；已被自动标记为 `MISSED` 的剂次补记不受此限制 |
 | PUT | `/reminders/plans/{planId}` | 修改服药时间点（可同时改剂量），未来排期随之重算 |
 | PUT | `/reminders/plans/{planId}/cycle` | 调整周期（持续天数 / 间隔天数），排期随之重算 |
 | PUT | `/reminders/plans/{planId}/medicine` | 更正药品 |
@@ -71,7 +71,20 @@
 
 **计划四态（ACTIVE / DISABLED / PAUSED / STOPPED）**：`reminder_enabled=0` 表示「已保存但未启用提醒」，此时不生成任何 `reminder_tasks`，用 `POST /enable` 开启；`paused_at` 非空且未软删除为 `PAUSED`（可逆，`/resume`）；`deleted_at` 非空为 `STOPPED`（不可逆，只留历史）；其余为 `ACTIVE`。过期计划统一显示为 `ENDED`，即使它从未开启过提醒——过期的计划不能再被开启，留在「未启用」里只会误导。暂停与停止都只作废**未来待服**剂次，区别在于能否恢复、以及暂停期间错过的剂次记为「跳过」而非「漏服」。`POST /pause` 对未启用计划返回 409；未暂停计划 `/resume`、已启用计划 `/enable` 同样返回 409。
 
-日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`；今天的剂次保持待服，留给本日内补记，是否自动落成记录由「超时自动记录漏服」开关决定。**延后谱系按一个剂次归并，且终态优先**：一剂「延后后已服用」的药记为 `COMPLETED`，不会被算成延后或漏服。
+日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`。漏服处理分两阶段：默认原定时间 + **30 分钟**只发预警通知，**不改任务状态**（仍 `PENDING`）；原定时间 + **60 分钟**自动标记为 `MISSED` 并追加一条 `SYSTEM` 角色的服药记录，**含今天**超时的剂次；标记后详情页仍可补记（`TAKEN`/`PARTIAL`），补记只追加新记录、原 `MISSED` 记录保留（追加式事实，不 UPDATE/DELETE）。两个阈值可在小程序「我的→漏服提醒设置」按用户级自定义（范围 5~1440 分钟，强制自动标记 > 预警）；自动标记阈值按**档案有效负责人**取值，预警阈值按**各收件人自己的**取值，判定起点统一为**谱系根的原定时间**（延后不重置窗口）。`TAKEN`/`PARTIAL` 的 2 小时确认窗口只约束这两种动作，延后/跳过/标记漏服不受此限制。**延后谱系按一个剂次归并，且终态优先**：一剂「延后后已服用」的药记为 `COMPLETED`，不会被算成延后或漏服。
+
+## 提醒渠道与偏好
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/reminder-channels` | 查询当前用户的渠道设置 |
+| GET | `/reminder-channels/preferences` | 查询当前用户的漏服阈值偏好：`{ warningMinutes, autoMissedMinutes, minMinutes, maxMinutes }`（默认 30 / 60，范围 5~1440） |
+| PUT | `/reminder-channels/preferences` | 更新当前用户的漏服阈值偏好，body `{ warningMinutes, autoMissedMinutes }`；超出 5~1440 或 `autoMissedMinutes <= warningMinutes` 返回 400 `INVALID_REMINDER_PREFERENCES`（文案「自动标记漏服时间必须晚于预警时间」） |
+| POST | `/reminder-channels/phone-code` | 申请手机号验证码（需配置短信网关） |
+| POST | `/reminder-channels/verify-phone` | 提交验证码完成手机号验证 |
+| PUT | `/reminder-channels/sms` | 开启 / 关闭短信提醒 |
+| GET | `/reminder-channels/deliveries` | 最近投递记录 |
+| GET | `/reminder-channels/calendar` | 下载未来 31 天待服任务的 ICS 日历订阅（`profileId` 必填） |
 
 ## 用药计划录入助手
 

@@ -101,6 +101,10 @@ Page({
     wx.navigateTo({ url: '/pages/plan-code/plan-code' })
   },
 
+  goReminderSettings() {
+    wx.navigateTo({ url: '/pages/reminder-settings/reminder-settings' })
+  },
+
   about() {
     wx.showModal({
       title: '关于系统',

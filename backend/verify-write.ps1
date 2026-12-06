@@ -42,12 +42,14 @@ $planId = $create.data.planId
 $tasks = @($create.data.tasks)
 Say '  tasks' "$($tasks.Count) start=$start"
 
-# 1. confirm a dose, then try to confirm it again
+# 1. startDate 是 30 天后，TAKEN 必然落在 2 小时确认窗口之外 → 409 CONFIRM_OUT_OF_WINDOW。
+#    成功路径由 verify-e2e.ps1（本日 now+30min）覆盖。
 $first = $tasks[0]
 $taken = Call 'Post' "/reminders/$($first.id)/actions" $token (@{ action = 'TAKEN' } | ConvertTo-Json -Compress)
-Say 'actions TAKEN' "HTTP $($taken.status) task=$($taken.data.task.status)"
+Say 'actions TAKEN (30 days ahead)' "HTTP $($taken.status) code=$($taken.data.code)"
+Say '  message' $taken.data.message
 $repeat = Call 'Post' "/reminders/$($first.id)/actions" $token (@{ action = 'TAKEN' } | ConvertTo-Json -Compress)
-Say 'actions TAKEN again' "HTTP $($repeat.status) code=$($repeat.data.code)"
+Say 'actions TAKEN again (out of window)' "HTTP $($repeat.status) code=$($repeat.data.code)"
 
 # 2. postpone twice (second one acts on the new carrier), third must hit the limit
 $target = $tasks[1]

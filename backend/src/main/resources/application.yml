@@ -80,8 +80,14 @@ logging:
 app:
   reminder:
     delivery-enabled: ${REMINDER_DELIVERY_ENABLED:true}
-    # 超过这个分钟数仍未确认的剂次，触发漏服补提醒与授权家属预警
+    # 自动标记漏服总开关：false 时只发预警、不改任务状态
+    auto-missed-enabled: ${REMINDER_AUTO_MISSED_ENABLED:true}
+    # 服务端默认预警值：超过原定时间这么久仍未确认，先发预警（不改状态）
+    missed-warning-minutes: ${REMINDER_MISSED_WARNING_MINUTES:30}
+    # 服务端默认自动标记值（沿用旧键兜底）：超过则落 MISSED 并追加服药记录
     missed-window-minutes: ${REMINDER_MISSED_WINDOW_MINUTES:60}
+    # 扫描只覆盖最近这么多小时到点的剂次，不回填更早的历史
+    auto-missed-lookback-hours: ${REMINDER_AUTO_MISSED_LOOKBACK_HOURS:25}
     # 有效期预警提前天数（开题要求 30 天）
     expiry-alert-days: ${REMINDER_EXPIRY_ALERT_DAYS:30}
     sms-url: ${SMS_GATEWAY_URL:}

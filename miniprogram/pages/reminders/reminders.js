@@ -165,7 +165,9 @@ Page({
             showDate,
             weekday: fmt.weekdayText(item.scheduledAt),
             statusText: status.text,
-            statusCls: status.cls
+            statusCls: status.cls,
+            // MISSED 补记不受确认窗口限制；其余按卡片时间点判断是否可确认
+            canConfirm: item.status === 'MISSED' ? true : fmt.canConfirmMedication(item.scheduledAt)
           })
         })
         this.setData({ list, loading: false })
@@ -181,6 +183,9 @@ Page({
 
   quickTake(e) {
     const item = e.currentTarget.dataset.item
+    if (!item.canConfirm) return
+    // 不信任列表缓存的 canConfirm，提交前按当前时间再算一次；MISSED 补记不受窗口限制
+    if (item.status !== 'MISSED' && !fmt.canConfirmMedication(item.scheduledAt)) return
     wx.showModal({
       title: '确认服药',
       content: '确认为「' + item.medicineName + '」' + item.dosageText + ' 已服用？确认后会写入不可覆盖的服药记录。',

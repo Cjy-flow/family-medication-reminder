@@ -1,5 +1,6 @@
 package com.example.medremind.service;
 
+import com.example.medremind.domain.SystemActor;
 import com.example.medremind.domain.User;
 import com.example.medremind.exception.BusinessException;
 import org.springframework.http.HttpStatus;
@@ -44,6 +45,9 @@ public class AccountDeletionService {
     @Transactional
     public void deleteAccount(User target) {
         String userId = target.getId();
+        if (SystemActor.USER_ID.equals(userId)) {
+            throw new BusinessException("SYSTEM_ACCOUNT_IMMUTABLE", "系统账号不可注销", HttpStatus.CONFLICT);
+        }
 
         List<String> blockers = findAuthoredSharedRecords(userId);
         if (!blockers.isEmpty()) {
@@ -149,6 +153,8 @@ public class AccountDeletionService {
         jdbc.update("DELETE FROM password_reset_requests WHERE user_id = ?", userId);
         // 站内消息只有收件人自己会看，随账号一起物理删除；否则注销后仍留着历史审核通知这类行
         jdbc.update("DELETE FROM user_notifications WHERE user_id = ?", userId);
+        // 漏服告警同样以用户为去重主体；不清掉会在重新注册后仍在唯一键上冲突
+        jdbc.update("DELETE FROM reminder_alerts WHERE user_id = ?", userId);
         jdbc.update("UPDATE password_reset_requests SET handled_by = NULL WHERE handled_by = ?", userId);
         // 审计只把"操作人"置空，记录本身保留：否则删一个账号会把别人的操作历史一起抹掉
         jdbc.update("UPDATE audit_logs SET actor_id = NULL WHERE actor_id = ?", userId);

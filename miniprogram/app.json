@@ -14,6 +14,7 @@
     "pages/plan-code/plan-code",
     "pages/ai/ai",
     "pages/profile/profile",
+    "pages/reminder-settings/reminder-settings",
     "pages/profiles/profiles",
     "pages/profile-create/profile-create",
     "pages/profile-detail/profile-detail",

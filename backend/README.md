@@ -147,7 +147,7 @@ $env:AI_API_KEY='你的Key'
 | Job | 周期 | 调用 |
 | --- | --- | --- |
 | `ReminderDeliveryJob` | 30 秒 | `ReminderDeliveryScheduler.deliverDue()`：到点站内消息 + 可选短信 |
-| `MissedDoseAlertJob` | 5 分钟 | `ReminderAlertService.scanMissedDoses()`：漏服补提醒与授权家属预警 |
+| `MissedDoseAlertJob` | 5 分钟 | `ReminderAlertService.scanMissedDoses()`：漏服两阶段处理（默认原定时间 + 30 分钟只预警不改状态、+ 60 分钟自动标记 `MISSED` 并追加 `SYSTEM` 记录，含今天、标记后可补记且原记录保留），向本人、主要联系人与授权家属发通知 |
 | `ExpiryAlertJob` | 6 小时 | `ReminderAlertService.scanExpiring()`：有效期不足 30 天预警 |
 | `PlanImportCleanupJob` | 每天 | `PlanImportService.discardStaleDrafts()`：把超过 7 天未确认的 `PENDING` 草稿置为 `DISCARDED` 并清空原文/图片，`CREDENTIAL` 认证材料除外；避免含 `MEDIUMBLOB` 原图的孤儿草稿永久留库 |
 
@@ -171,16 +171,21 @@ $env:AI_API_KEY='你的Key'
 | `CACHE_TYPE` | `simple` | 设 `redis` 才启用 Redis 缓存 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `localhost` / `6379` / 空 | 仅 `CACHE_TYPE=redis` 时使用 |
 | `QUARTZ_ENABLED` | `true` | 设为 `false` 可停掉周期调度 |
-| `REMINDER_MISSED_WINDOW_MINUTES` | `60` | 漏服判定宽限期 |
+| `REMINDER_AUTO_MISSED_ENABLED` | `true` | 自动标记漏服总开关；`false` = 只预警、不改状态 |
+| `REMINDER_MISSED_WARNING_MINUTES` | `30` | 默认漏服预警阈值：原定时间 + N 分钟只发通知、不改任务状态 |
+| `REMINDER_MISSED_WINDOW_MINUTES` | `60` | 默认自动标记漏服阈值（沿用旧键兜底） |
+| `REMINDER_AUTO_MISSED_LOOKBACK_HOURS` | `25` | 自动标记扫描的回溯小时数，更早的超时剂次不回填 |
 | `REMINDER_EXPIRY_ALERT_DAYS` | `30` | 有效期预警提前天数 |
 | `AI_VISION_MODEL` / `AI_SPEECH_PATH` | 空 / `/v1/tools/asr` | 图片理解模型与独立 ASR 路径 |
+
+上述两个阈值只是服务端默认值，用户可在小程序「我的→漏服提醒设置」按用户级自定义（5~1440 分钟，强制自动标记 > 预警）；自动标记按档案有效负责人取值、预警按各收件人自己的取值，判定起点为谱系根的原定时间。
 
 迁移补充：`V27__retire_doctor_role.sql` 撤销医生角色；`V28__close_proposal_gaps.sql` 增加病史/过敏史、药品条码、计划剂量/库存/有效期、相互作用与过敏原表、告警去重表，并把 `user_reminder_channels.phone` 扩宽到 `VARCHAR(255)` 以容纳密文；`V29__plan_draft_lifecycle_and_pause.sql` 给 `plan_imports` 增加 `status` / `discarded_at` / `updated_at`、给 `medication_plans` 增加 `paused_at`，支撑草稿列表/恢复/丢弃与计划暂停/恢复。H2 测试 schema `src/test/resources/isolation-schema.sql` 与之保持同步。
 
 ## 本地校验
 
 ```powershell
-mvn -q -o test                 # 99 项，0 失败 / 0 错误
+mvn -q -o test                 # 测试以实际运行为准
 mvn -q -o compile -DskipTests # 离线编译
 ```
 

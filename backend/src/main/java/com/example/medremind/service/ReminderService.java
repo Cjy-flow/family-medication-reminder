@@ -40,13 +40,14 @@ public class ReminderService {
     private static final int MAX_MISSED_WINDOW_MINUTES = 1440;
 
     /**
-     * 漏服判定窗口的**服务端默认值**，仅用于列表里"能否取消延后"这类需要 now 的派生判断。
-     *
-     * 真实值来自用户本机偏好（5~1440 分钟），由写操作在请求里带上。
-     * 列表接口没有这个参数，所以这里用默认值——这与 mock 用前端偏好算出的结果
-     * 在极少数情况下可能不同（用户把窗口改成非 60 分钟时），属于已知偏差。
+     * 漏服判定窗口的服务端兜底值：档案 id 缺失或偏好服务取不到值时才用。
+     * 正常路径一律读档案有效负责人的设置（见 ReminderPreferenceService）。
      */
     private static final int DEFAULT_MISSED_WINDOW_MINUTES = 60;
+
+    /** 「确认服药」窗口：仅本日、且卡片时间点不晚于服务器当前时间 + 120 分钟的剂次可确认。
+     *  服务端安全策略，固定 2 小时、以后端为准，不进 application.yml、不注入 Clock。 */
+    private static final int CONFIRM_AHEAD_MINUTES = 120;
 
     private static final DateTimeFormatter HM = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -54,13 +55,16 @@ public class ReminderService {
     private final MedicationProfileService profiles;
     private final AuditService audit;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final ReminderPreferenceService prefs;
 
     public ReminderService(ReminderRepository reminders, MedicationProfileService profiles, AuditService audit,
-                           com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+                           com.fasterxml.jackson.databind.ObjectMapper objectMapper,
+                           ReminderPreferenceService prefs) {
         this.reminders = reminders;
         this.profiles = profiles;
         this.audit = audit;
         this.objectMapper = objectMapper;
+        this.prefs = prefs;
     }
 
     /**
@@ -210,6 +214,11 @@ public class ReminderService {
         }
 
         String action = req.action() == null ? "" : req.action().trim().toUpperCase();
+        // 自动标记落库后只能补记已服药；TAKEN/PARTIAL 是补记出口，不受此守卫限制
+        if ("MISSED".equals(task.status()) && !("TAKEN".equals(action) || "PARTIAL".equals(action))) {
+            throw new BusinessException("MISSED_CAN_ONLY_BE_MADE_UP",
+                "该剂已被记为漏服，只能补记已服药，不能改为其他状态", HttpStatus.CONFLICT);
+        }
         Lineage lineage = Lineage.of(reminders.findTasksOfPlans(List.of(task.planId())));
         List<TaskRow> chain = lineage.chain(task);
         TaskRow root = chain.get(0);
@@ -217,6 +226,15 @@ public class ReminderService {
 
         return switch (action) {
             case "TAKEN", "PARTIAL" -> {
+                // 已被系统标记为漏服的剂次是"补记"，不受 2 小时窗口限制：
+                // 否则昨天被自动标记的剂次永远补不了。补记只追加一条 TAKEN 记录，原 MISSED 保留。
+                boolean makingUpMissed = "MISSED".equals(task.status());
+                if (!makingUpMissed
+                        && !confirmAllowed(task.scheduledAt(), LocalDateTime.now(), CONFIRM_AHEAD_MINUTES)) {
+                    throw new BusinessException("CONFIRM_OUT_OF_WINDOW",
+                        "该提醒暂不可确认：只能确认今天、且时间点在未来 2 小时内或已过的用药提醒",
+                        HttpStatus.CONFLICT);
+                }
                 // PARTIAL 与 TAKEN 在任务状态上都记为已服用，差别只在记录里的 action——
                 // "吃了一半"这件事需要留下，但不需要让任务状态变成第三种。
                 reminders.updateTaskStatus(task.id(), "COMPLETED", null);
@@ -261,8 +279,7 @@ public class ReminderService {
          * 若以当前任务时间为起点，用户每次延后都会把窗口一起推后，
          * 于是"最多 2 次"形同虚设，可以无限往外挪。
          */
-        int windowMinutes = clamp(req.missedMinutes() == null ? DEFAULT_MISSED_WINDOW_MINUTES : req.missedMinutes(),
-            MIN_MISSED_WINDOW_MINUTES, MAX_MISSED_WINDOW_MINUTES);
+        int windowMinutes = missedWindowMinutes(task.profileId());
         LocalDateTime deadline = origin.plusMinutes(windowMinutes);
         LocalDateTime taskAt = parse(task.scheduledAt());
         if (taskAt == null) throw new BusinessException("INVALID_TASK_TIME", "该提醒的时间不合法", HttpStatus.CONFLICT);
@@ -336,8 +353,7 @@ public class ReminderService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        int windowMinutes = clamp(missedMinutes == null ? DEFAULT_MISSED_WINDOW_MINUTES : missedMinutes,
-            MIN_MISSED_WINDOW_MINUTES, MAX_MISSED_WINDOW_MINUTES);
+        int windowMinutes = missedWindowMinutes(task.profileId());
         LocalDateTime origin = parse(root.scheduledAt());
         if (origin != null && now.isAfter(origin.plusMinutes(windowMinutes))) {
             throw new BusinessException("CANCEL_OUT_OF_WINDOW",
@@ -433,6 +449,12 @@ public class ReminderService {
 
     private static int clamp(int value, int min, int max) {
         return Math.max(min, Math.min(max, value));
+    }
+
+    /** 漏服判定窗口统一读档案有效负责人的偏好；请求里的 missedMinutes 仅为兼容旧客户端保留 */
+    private int missedWindowMinutes(String profileId) {
+        if (profileId == null || profileId.isBlank()) return DEFAULT_MISSED_WINDOW_MINUTES;
+        return clamp(prefs.autoMinutesForProfile(profileId), MIN_MISSED_WINDOW_MINUTES, MAX_MISSED_WINDOW_MINUTES);
     }
 
     private static List<String> normalizeTimes(List<String> times) {
@@ -1062,8 +1084,7 @@ public class ReminderService {
             doses.putIfAbsent(chain.get(0).id(), chain);
         }
 
-        int windowMinutes = clamp(missedMinutes == null ? DEFAULT_MISSED_WINDOW_MINUTES : missedMinutes,
-            MIN_MISSED_WINDOW_MINUTES, MAX_MISSED_WINDOW_MINUTES);
+        int windowMinutes = missedWindowMinutes(target);
         LocalDateTime now = LocalDateTime.now();
 
         Map<String, List<Dose>> byDate = new TreeMap<>();
@@ -1202,6 +1223,17 @@ public class ReminderService {
         return now.isAfter(scheduled.plusMinutes(windowMinutes)) ? "MISSED" : status;
     }
 
+    /**
+     * 「确认服药」窗口的纯函数判定：本日、且时间点不晚于 now + aheadMinutes（含等号）。
+     * 只约束 TAKEN / PARTIAL；本日已过的时间点仍可补记，解析失败按不可确认处理。
+     */
+    static boolean confirmAllowed(String scheduledAt, LocalDateTime now, int aheadMinutes) {
+        LocalDateTime scheduled = parse(scheduledAt);
+        if (scheduled == null || now == null) return false;
+        if (!scheduled.toLocalDate().equals(now.toLocalDate())) return false;
+        return !scheduled.isAfter(now.plusMinutes(aheadMinutes));
+    }
+
     private static String highest(List<String> statuses) {
         String best = null;
         int bestRank = 0;
@@ -1336,7 +1368,7 @@ public class ReminderService {
         // 复核漏服窗口：窗口起点是谱系根的**原定**时间，不随延后重置
         LocalDateTime origin = parse(root.scheduledAt());
         if (origin != null) {
-            LocalDateTime deadline = origin.plusMinutes(DEFAULT_MISSED_WINDOW_MINUTES);
+            LocalDateTime deadline = origin.plusMinutes(missedWindowMinutes(root.profileId()));
             if (now.isAfter(deadline)) {
                 return new CancelInfo(false, carrier.scheduledAt(),
                     "已超过漏服判定窗口（" + deadline.format(HM) + "），取消延后会变成一剂过期欠账。");

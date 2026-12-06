@@ -71,10 +71,17 @@ $medicine = $medList | Where-Object { -not $_.isSpecial } | Select-Object -First
 if (-not $medicine) { Write-Output 'no normal medicine available, skip write checks'; exit 0 }
 Say '  picked medicine' "$($medicine.id) $($medicine.displayName)"
 
-$today = (Get-Date).ToString('yyyy-MM-dd')
-$createBody = @{ profileId = $profileId; medicineId = $medicine.id; dosageText = 'one tablet after meal'; times = @('08:00', '20:00'); startDate = $today; durationDays = 3; intervalDays = 1 } | ConvertTo-Json -Compress
+$now = Get-Date
+$today = $now.ToString('yyyy-MM-dd')
+# TAKEN 有 2 小时窗口：只收本日且 scheduledAt <= now+120min 的剂次。
+# 创建 OTC 计划时已过时间点会直接落 SKIPPED，不能用过去时间造数，
+# 所以窗口内用「本日 now+30min」，窗口外用「本日 now+3h」。
+$times = @($now.AddMinutes(30).ToString('HH:mm'))
+$hasOutOfWindowSlot = ($now.AddHours(3).Date -eq $now.Date)
+if ($hasOutOfWindowSlot) { $times += $now.AddHours(3).ToString('HH:mm') }
+$createBody = @{ profileId = $profileId; medicineId = $medicine.id; dosageText = 'one tablet after meal'; times = $times; startDate = $today; durationDays = 3; intervalDays = 1 } | ConvertTo-Json -Compress
 $create = Call 'Post' '/reminders/otc' $token $createBody
-Say 'POST /reminders/otc' "HTTP $($create.status) planId=$($create.data.planId)"
+Say 'POST /reminders/otc' "HTTP $($create.status) planId=$($create.data.planId) times=$($times -join ',')"
 $created = @($create.data.tasks)
 Say '  created tasks' $created.Count
 foreach ($t in $created) { "    - $($t.scheduledAt) | $($t.status) | $($t.frequencyText)" }
@@ -87,13 +94,41 @@ $mine = Call 'Get' "/reminders?profileId=$profileId" $token
 $mineList = @($mine.data)
 Say 'GET  /reminders (mine)' "HTTP $($mine.status) count=$($mineList.Count)"
 
-$take = $mineList | Where-Object { $_.status -eq 'PENDING' } | Select-Object -First 1
+$checkAt = Get-Date
+$inWindow = @($mineList | Where-Object {
+  $_.status -eq 'PENDING' -and
+  [datetime]::Parse($_.scheduledAt) -ge $checkAt -and
+  [datetime]::Parse($_.scheduledAt) -le $checkAt.AddMinutes(120)
+})
+$take = $inWindow | Select-Object -First 1
 if ($take) {
   $action = Call 'Post' "/reminders/$($take.id)/actions" $token (@{ action = 'TAKEN' } | ConvertTo-Json -Compress)
-  Say 'POST actions TAKEN' "HTTP $($action.status) task=$($action.data.task.status)"
+  Say 'POST actions TAKEN (in window)' "HTTP $($action.status) task=$($action.data.task.status)"
   Say '  record action / medicine snapshot' "$($action.data.record.action) / $($action.data.record.medicineName)"
   $repeat = Call 'Post' "/reminders/$($take.id)/actions" $token (@{ action = 'TAKEN' } | ConvertTo-Json -Compress)
-  Say 'POST actions TAKEN again' "HTTP $($repeat.status) code=$($repeat.data.code)"
+  Say 'POST actions TAKEN again (ALREADY_RECORDED)' "HTTP $($repeat.status) code=$($repeat.data.code)"
+} else {
+  Say 'POST actions TAKEN (in window)' 'SKIP no PENDING dose within now..now+2h'
+}
+
+# 窗口外（本日 now+3h）：TAKEN 必须被 409 / CONFIRM_OUT_OF_WINDOW 拒绝
+if ($hasOutOfWindowSlot) {
+  $checkOutAt = Get-Date
+  $outWindow = @($mineList | Where-Object {
+    $_.status -eq 'PENDING' -and
+    [datetime]::Parse($_.scheduledAt).Date -eq $checkOutAt.Date -and
+    [datetime]::Parse($_.scheduledAt) -gt $checkOutAt.AddMinutes(120)
+  })
+  $out = $outWindow | Select-Object -First 1
+  if ($out) {
+    $rejected = Call 'Post' "/reminders/$($out.id)/actions" $token (@{ action = 'TAKEN' } | ConvertTo-Json -Compress)
+    Say 'POST actions TAKEN (out of window)' "HTTP $($rejected.status) code=$($rejected.data.code)"
+    Say '  message' $rejected.data.message
+  } else {
+    Say 'POST actions TAKEN (out of window)' 'SKIP no out-of-window PENDING dose today'
+  }
+} else {
+  Say 'POST actions TAKEN (out of window)' 'SKIP less than 3h left today'
 }
 
 $future = $mineList | Where-Object { $_.status -eq 'PENDING' } | Select-Object -First 1

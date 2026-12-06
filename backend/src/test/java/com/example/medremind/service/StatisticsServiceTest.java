@@ -28,6 +28,7 @@ class StatisticsServiceTest {
 
     private ReminderRepository reminders;
     private MedicationProfileService profiles;
+    private ReminderPreferenceService prefs;
     private StatisticsService service;
     private User user;
 
@@ -35,7 +36,9 @@ class StatisticsServiceTest {
     void setUp() {
         reminders = mock(ReminderRepository.class);
         profiles = mock(MedicationProfileService.class);
-        service = new StatisticsService(reminders, profiles);
+        prefs = mock(ReminderPreferenceService.class);
+        when(prefs.autoMinutesForProfile(anyString())).thenReturn(60);
+        service = new StatisticsService(reminders, profiles, prefs);
         user = mock(User.class);
         when(profiles.resolveCurrentProfileId(user)).thenReturn("p1");
         when(profiles.list(user)).thenReturn(List.of());

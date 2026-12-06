@@ -46,7 +46,9 @@ Page({
         weekday: fmt.weekdayText(item.scheduledAt),
         statusText: status.text,
         statusCls: status.cls,
-        postponedText: item.postponedUntil ? fmt.timeText(item.postponedUntil) : ''
+        postponedText: item.postponedUntil ? fmt.timeText(item.postponedUntil) : '',
+        // onLoad 可能先用 storage 缓存渲染，这里按当前时间重算覆盖；MISSED 补记不受窗口限制
+        canConfirm: item.status === 'MISSED' ? true : fmt.canConfirmMedication(item.scheduledAt)
       }),
       planText,
       loading: false
@@ -57,9 +59,16 @@ Page({
     const action = e.currentTarget.dataset.action
     const item = this.data.item
     if (!item || this.data.busy) return
+    if (action === 'TAKEN' && item.status !== 'MISSED' && item.scheduledAt &&
+        !fmt.canConfirmMedication(item.scheduledAt)) return
 
+    const isMakeup = action === 'TAKEN' && item.status === 'MISSED'
     const copy = {
-      TAKEN: { title: '确认服药', content: '确认这一剂已按时服用？确认后写入不可覆盖的服药记录。', ok: '已服用' },
+      TAKEN: {
+        title: isMakeup ? '补记已服药' : '确认服药',
+        content: '确认这一剂已按时服用？确认后写入不可覆盖的服药记录。',
+        ok: '已服用'
+      },
       POSTPONED: { title: '延后提醒', content: '延后 30 分钟。延后不会改变计划剂量，也不会自动补服。', ok: '延后' },
       MISSED: { title: '标记漏服', content: '确认这一剂漏服？系统不会自动建议补服，请按用药计划处理，或咨询医师、药师。', ok: '确认漏服' }
     }[action]
@@ -71,7 +80,7 @@ Page({
       success: (res) => {
         if (!res.confirm) return
         this.setData({ busy: true })
-        const extra = action === 'POSTPONED' ? { missedMinutes: 120 } : {}
+        const extra = isMakeup ? { note: '漏服后补记' } : {}
         api.reminderAction(item.id, action, extra)
           .then(() => {
             wx.showToast({ title: '已记录', icon: 'success' })

@@ -54,7 +54,7 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 
 **Quartz 调度与三类预警**：用 `RAMJobStore` 内存 JobStore（不建 `QRTZ_*` 系统表），`QuartzConfig` 注册三个 Job + Trigger——到点投递每 30 秒、漏服扫描每 5 分钟、有效期扫描每 6 小时；`AutowiringSpringBeanJobFactory` 让 Job 能注入 Spring Bean。`ReminderAlertService` 扫描 24 小时内超过宽限期仍未确认的 PENDING 任务，向本人、主要联系人与**授权家属**写 `SYSTEM` 站内消息，并用 `reminder_alerts(user_id, alert_type, dedupe_key)` 唯一键去重保证「同一件事只提醒一次」；`expiry_date` 在 30 天内且仍有存量的计划生成有效期预警。短信仍属「研究接入」范围：需真实网关与已验证手机号，发送前用 `CryptoService` 解密手机号。
 
-短信配置：`SMS_GATEWAY_URL`、可选 `SMS_GATEWAY_TOKEN`、`REMINDER_DELIVERY_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`QUARTZ_ENABLED`。网关须支持 HTTPS（本机测试允许 localhost HTTP），以 POST 接收 JSON，并按请求号去重。未配置网关时禁止验证码发送和短信启用。
+短信配置：`SMS_GATEWAY_URL`、可选 `SMS_GATEWAY_TOKEN`、`REMINDER_DELIVERY_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`QUARTZ_ENABLED`。网关须支持 HTTPS（本机测试允许 localhost HTTP），以 POST 接收 JSON，并按请求号去重。未配置网关时禁止验证码发送和短信启用。漏服处理分两阶段（默认原定时间 + 30 分钟预警、+ 60 分钟自动标记 `MISSED`，含今天、标记后可补记），两个阈值可在小程序「我的→漏服提醒设置」按用户级自定义（5~1440，自动标记 > 预警）；`REMINDER_MISSED_WINDOW_MINUTES` 继续作为自动标记阈值的兜底键。
 
 ## 溯源与隔离
 
