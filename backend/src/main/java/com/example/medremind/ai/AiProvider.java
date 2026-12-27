@@ -15,6 +15,10 @@ public interface AiProvider {
     /** 依据提示词生成回答文本。失败时抛出 {@link Unavailable}。 */
     String complete(String systemPrompt, String userPrompt);
 
+    default String stream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> emit) {
+        throw new Unavailable("当前模型未接入流式回答");
+    }
+
     /** 模型不可用/调用失败。业务层捕获后统一返回"暂时无法回答"，不使用模型常识兜底。 */
     class Unavailable extends RuntimeException {
         public Unavailable(String message) { super(message); }

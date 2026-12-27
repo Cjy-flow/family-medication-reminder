@@ -58,11 +58,12 @@ public final class ReminderDtos {
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer planIntervalDays,
         @JsonInclude(JsonInclude.Include.NON_NULL) String planDeletedAt,
         /** 计划暂停时刻：NULL=正常；非 NULL=已暂停（前端显示状态并给"恢复"入口） */
-        @JsonInclude(JsonInclude.Include.NON_NULL) String planPausedAt) { }
+        @JsonInclude(JsonInclude.Include.NON_NULL) String planPausedAt,
+        boolean canRecord, boolean canCorrect, String warningAt) { }
 
     /* ------------------------------- 写操作入参 ------------------------------- */
 
-    /** 创建 OTC 提醒。frequencyText 不由客户端提供：它由间隔与时间点数推导，两处各写一份必然会对不上 */
+    /** 创建用药提醒（处方药与非处方药均可）。frequencyText 不由客户端提供：它由间隔与时间点数推导，两处各写一份必然会对不上 */
     public record CreateOtcRequest(
         @NotBlank(message = "请选择用药档案") String profileId,
         @NotBlank(message = "请选择药品") String medicineId,
@@ -86,7 +87,17 @@ public final class ReminderDtos {
         @NotBlank(message = "缺少服药动作") String action,
         Integer postponeMinutes,
         Integer missedMinutes,
-        String note) { }
+        String note,
+        java.math.BigDecimal actualQuantity,
+        String actualUnit) {
+        public ActionRequest(String action, Integer postponeMinutes, Integer missedMinutes, String note) {
+            this(action, postponeMinutes, missedMinutes, note, null, null);
+        }
+    }
+
+    public record CorrectIntakeRequest(boolean undo, java.math.BigDecimal actualQuantity, String actualUnit) { }
+
+    public record RefillRequest(java.math.BigDecimal quantity, String unit, String expiryDate) { }
 
     public record MedicationRecordView(
         String id,
@@ -203,7 +214,11 @@ public final class ReminderDtos {
         String expiryDate,
         int daysToExpiry,
         @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal remainingQuantity,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String quantityUnit) { }
+        @JsonInclude(JsonInclude.Include.NON_NULL) String quantityUnit,
+        // null 表示旧来源（用药计划），新来源为 PLAN / MEDICINE。
+        // 档案内药品的 planId 填入 "pm-"+记录 id，保证前端 wx:key 唯一。
+        @JsonInclude(JsonInclude.Include.NON_NULL) String source,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String recordId) { }
 
     public record ExpiringResponse(List<ExpiringPlan> items, int withinDays) { }
 

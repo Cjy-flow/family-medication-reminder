@@ -141,4 +141,148 @@ public final class AdminDtos {
         @JsonInclude(JsonInclude.Include.NON_NULL) String requestId,
         @JsonInclude(JsonInclude.Include.NON_NULL) String ip,
         String createdAt) { }
+
+    /* ------------------------------ 药品目录维护 ------------------------------ */
+
+    /**
+     * 管理端药品条目。
+     *
+     * name 是库里的 generic_name（通用名），displayName 是展示名——前端列表两列都要显示。
+     * 可选资料一律 NON_NULL：空字符串会从库里冒出来变成一行空白，
+     * 而"没登记"和"登记了空值"在管理端看起来是同一件事。
+     */
+    public record MedicineAdminItem(
+        String id,
+        String name,
+        String displayName,
+        String categoryId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String categoryType,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String categoryName,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String barcode,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String spec,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String batchNo,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String applicablePopulation,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String expiryDate,
+        String status) { }
+
+    /** 新建/编辑药品。status 由独立的上下架接口流转，这里只接受合法枚举值。 */
+    public record MedicineAdminRequest(
+        @NotBlank @Size(max = 160) String name,
+        @NotBlank @Size(max = 160) String displayName,
+        @NotBlank String categoryId,
+        @Size(max = 64) String barcode,
+        @Size(max = 120) String spec,
+        @Size(max = 64) String batchNo,
+        @Size(max = 200) String applicablePopulation,
+        @Size(max = 32) String expiryDate,
+        @Pattern(regexp = "DRAFT|PUBLISHED|RETIRED") String status) { }
+
+    /** 药品上下架：只接受状态，不接受其他字段，避免"顺手改一下名称"混进状态流转。 */
+    public record MedicineStatusRequest(@NotBlank @Pattern(regexp = "DRAFT|PUBLISHED|RETIRED") String status) { }
+
+    /* ------------------------------ 分类与目录版本 ------------------------------ */
+
+    public record CategoryItem(
+        String id,
+        String name,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String code,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String categoryType,
+        int activeVersion,
+        String status) { }
+
+    /** id 为空是新建、非空是修改；activeVersion 变化时会写一条版本留痕。 */
+    public record CategoryRequest(
+        String id,
+        @NotBlank @Size(max = 100) String name,
+        @Size(max = 64) String code,
+        @Size(max = 32) String categoryType,
+        int activeVersion,
+        @Pattern(regexp = "ACTIVE|INACTIVE") String status) { }
+
+    /* ------------------------------ 相互作用维护 ------------------------------ */
+
+    /**
+     * 相互作用条目。drugA 是目录内药品 id，drugB 是对方通用名（可能不在目录里）。
+     * sourceTitle/sourceVersion 必须随条目一起下发：没有来源的提示不该出现在用药页面。
+     */
+    public record InteractionItem(
+        String id,
+        String drugA,
+        String drugB,
+        String risk,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String summary,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String advice,
+        String sourceTitle,
+        String sourceVersion,
+        String status) { }
+
+    public record InteractionRequest(
+        @NotBlank String drugA,
+        @NotBlank String drugB,
+        @NotBlank @Pattern(regexp = "HIGH|MEDIUM|LOW") String risk,
+        @NotBlank @Size(max = 200) String sourceTitle,
+        @NotBlank @Size(max = 64) String sourceVersion,
+        @Pattern(regexp = "ACTIVE|INACTIVE") String status,
+        @Size(max = 500) String summary,
+        @Size(max = 500) String advice) { }
+
+    public record InteractionStatusRequest(@NotBlank @Pattern(regexp = "ACTIVE|INACTIVE") String status) { }
+
+    /* -------------------------------- 站点公告 -------------------------------- */
+
+    public record AnnouncementItem(
+        String id,
+        String title,
+        String content,
+        String status,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String publishedBy,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String publishedAt,
+        String createdAt,
+        String updatedAt) { }
+
+    /** 新建即发布；草稿状态保留给未来的编辑场景，当前入口不提供切换。 */
+    public record AnnouncementRequest(
+        @NotBlank @Size(max = 200) String title,
+        @NotBlank String content) { }
+
+    /* ------------------------------ 问答审核 ------------------------------ */
+
+    /**
+     * 管理端问答条目。userId 是库里的 requester_id（提问人 id），
+     * 与列表查询参数 userId 同名，便于前端直接回显筛选条件。
+     */
+    public record AiConversationItem(
+        String id,
+        String userId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String userName,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String profileId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String profileName,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String title,
+        String status,
+        String reviewStatus,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String reviewedBy,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String reviewedAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String reviewNote,
+        String createdAt,
+        int messageCount,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String lastUserQuestion) { }
+
+    public record AiConversationPage(
+        long total,
+        int page,
+        int pageSize,
+        List<AiConversationItem> items) { }
+
+    public record AiMessageItem(
+        String id,
+        String role,
+        String content,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String refusalReason,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String imageId,
+        String createdAt) { }
+
+    /** status 为 REVIEWED 或 FLAGGED；note 可空，但 FLAGGED 时建议填写原因。 */
+    public record AiConversationReviewRequest(
+        @NotBlank @Pattern(regexp = "REVIEWED|FLAGGED") String status,
+        @Size(max = 500) String note) { }
 }

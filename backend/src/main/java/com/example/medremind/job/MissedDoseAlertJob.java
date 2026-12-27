@@ -7,7 +7,7 @@ import org.quartz.JobExecutionException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.quartz.QuartzJobBean;
 
-/** 漏服预警 + 自动标记 + 授权家属预警；同类任务禁止并发执行，状态落库由条件 UPDATE 兜底幂等。 */
+/** 尚未记录服用预警。同类任务禁止并发，收件人与剂次通过数据库唯一键去重。 */
 @DisallowConcurrentExecution
 public class MissedDoseAlertJob extends QuartzJobBean {
 

@@ -32,6 +32,12 @@ public class AiController {
         return conversations.ask(user, request);
     }
 
+    // 单独的请求路径让旧版服务端明确拒绝页面问答，避免误走默认本人档案检索。
+    @PostMapping("/ask/page")
+    public AiDtos.AskResponse askPage(@AuthenticationPrincipal User user, @Valid @RequestBody AiDtos.PageQuestion request) {
+        return conversations.askPage(user, request);
+    }
+
     /**
      * 上传随问随传的图片（multipart，字段名 file），返回 imageId。
      *
@@ -68,13 +74,15 @@ public class AiController {
     }
 
     @GetMapping("/conversations")
-    public List<AiDtos.ConversationSummary> conversations(@AuthenticationPrincipal User user) {
-        return conversations.listConversations(user);
+    public List<AiDtos.ConversationSummary> conversations(@AuthenticationPrincipal User user,
+        @RequestParam(required = false) String profileId) {
+        return conversations.listConversations(user, profileId);
     }
 
     @GetMapping("/conversations/{id}")
-    public AiDtos.ConversationDetail conversation(@AuthenticationPrincipal User user, @PathVariable String id) {
-        return conversations.getConversation(user, id);
+    public AiDtos.ConversationDetail conversation(@AuthenticationPrincipal User user, @PathVariable String id,
+        @RequestParam(required = false) String profileId) {
+        return conversations.getConversation(user, id, profileId);
     }
 
     /**

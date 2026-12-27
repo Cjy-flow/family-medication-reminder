@@ -1,5 +1,6 @@
 package com.example.medremind.repository;
 
+import com.example.medremind.service.CryptoService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -62,10 +63,12 @@ public class ReminderRepository {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
+    private final CryptoService crypto;
 
-    public ReminderRepository(JdbcTemplate jdbc, ObjectMapper json) {
+    public ReminderRepository(JdbcTemplate jdbc, ObjectMapper json, CryptoService crypto) {
         this.jdbc = jdbc;
         this.json = json;
+        this.crypto = crypto;
     }
 
     /** 解析 schedule_rule 里的整数字段；缺键、空值或格式异常都返回 null，交给上层兜底 */
@@ -92,7 +95,8 @@ public class ReminderRepository {
             rs.getString("profile_id"),
             rs.getString("medicine_id"),
             rs.getString("medicine_name"),
-            rs.getString("dosage_text"),
+            // 剂量文本是用户自填的用药说明，入库加密、出库解密；旧明文原样返回
+            crypto.decrypt(rs.getString("dosage_text")),
             rs.getString("frequency_text"),
             rs.getString("source_type"),
             rs.getString("prescription_version_id"),
@@ -120,7 +124,7 @@ public class ReminderRepository {
      */
     public List<TaskRow> findTasks(String profileId, String status, LocalDateTime from) {
         StringBuilder sql = new StringBuilder(BASE_SQL)
-            .append(" WHERE p.profile_id = ? AND t.status <> 'CANCELLED' AND t.scheduled_at >= ?");
+            .append(" WHERE p.care_pending=0 AND p.profile_id = ? AND t.status <> 'CANCELLED' AND t.scheduled_at >= ?");
         List<Object> args = new ArrayList<>();
         args.add(profileId);
         args.add(Timestamp.valueOf(from));
@@ -174,7 +178,7 @@ public class ReminderRepository {
     }
 
     /**
-     * 是否持有该档案的「添加 OTC 提醒」授权。
+     * 是否持有该档案的「代录用药计划」授权。
      *
      * 三个条件都要满足：照护关系有效、授权未被撤销、未过期。
      * 少判任何一条，被撤销的照护关系就会继续给他人的档案添加提醒。
@@ -205,7 +209,7 @@ public class ReminderRepository {
             SELECT p.id, m.display_name, p.frequency_text, p.start_date, p.end_date
               FROM medication_plans p
               JOIN medicines m ON m.id = p.medicine_id
-             WHERE p.profile_id = ? AND p.medicine_id = ?
+             WHERE p.care_pending=0 AND p.profile_id = ? AND p.medicine_id = ?
                AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                AND p.start_date <= ? AND p.end_date >= ?
              ORDER BY p.start_date
@@ -240,7 +244,7 @@ public class ReminderRepository {
                    dosage_text, dose_amount, dose_unit, frequency_text, total_quantity, remaining_quantity,
                    quantity_unit, schedule_rule, start_date, end_date, expiry_date, status)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
-            """, id, profileId, medicineId, sourceType, createdBy, dosageText, doseAmount, doseUnit,
+            """, id, profileId, medicineId, sourceType, createdBy, crypto.encrypt(dosageText), doseAmount, doseUnit,
             frequencyText, totalQuantity, remainingQuantity, quantityUnit, scheduleRule,
             Date.valueOf(startDate), endDate == null ? null : Date.valueOf(endDate),
             expiryDate == null ? null : Date.valueOf(expiryDate));
@@ -263,7 +267,7 @@ public class ReminderRepository {
                    start_date, end_date, status)
             VALUES (?, ?, ?, 'SPECIAL_PROOF', ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')
             """, id, profileId, medicineId, prescriptionVersionId, specialRequestId, createdBy,
-            dosageText, frequencyText, scheduleRule, Date.valueOf(startDate), Date.valueOf(endDate));
+            crypto.encrypt(dosageText), frequencyText, scheduleRule, Date.valueOf(startDate), Date.valueOf(endDate));
     }
 
     /**
@@ -390,7 +394,13 @@ public class ReminderRepository {
 
     /** 剂量属于计划而不是单条任务：同一个计划里出现两种剂量，本身就是数据问题 */
     public void updatePlanDosage(String planId, String dosageText) {
-        jdbc.update("UPDATE medication_plans SET dosage_text = ? WHERE id = ?", dosageText, planId);
+        // 自由文本只有在单次用量完整、无歧义时才能覆盖数值。否则停止按旧剂量推算或自动扣减。
+        var match = java.util.regex.Pattern.compile("(?i)^(?:每次|一次)?[ ]*([0-9]{1,7}(?:[.][0-9]{1,2})?)[ ]*(片|粒|袋|支|毫升|ml|滴|喷)$")
+            .matcher(dosageText.trim());
+        boolean explicit = match.matches() && new java.math.BigDecimal(match.group(1)).signum()>0;
+        jdbc.update("UPDATE medication_plans SET dosage_text=?,dose_amount=?,dose_unit=? WHERE id=?",
+            crypto.encrypt(dosageText),explicit?new java.math.BigDecimal(match.group(1)):null,
+            explicit?match.group(2):null,planId);
     }
 
     public void updateTaskSchedule(String taskId, LocalDateTime scheduledAt) {
@@ -421,7 +431,7 @@ public class ReminderRepository {
      * 少了它们就回溯不到根，"一剂只算一次"会被算成两次。
      */
     public List<TaskRow> findTasksBetween(String profileId, LocalDateTime from, LocalDateTime to) {
-        return jdbc.query(BASE_SQL + " WHERE p.profile_id = ? AND t.scheduled_at >= ? AND t.scheduled_at < ?"
+        return jdbc.query(BASE_SQL + " WHERE p.care_pending=0 AND p.profile_id = ? AND t.scheduled_at >= ? AND t.scheduled_at < ?"
             + " ORDER BY t.scheduled_at", mapper(), profileId, Timestamp.valueOf(from), Timestamp.valueOf(to));
     }
 
@@ -443,18 +453,27 @@ public class ReminderRepository {
     public List<PlanInventory> planInventories(String profileId) {
         return jdbc.query("""
             SELECT p.id, p.medicine_id, m.display_name, p.dosage_text, p.dose_amount, p.dose_unit,
-                   p.total_quantity, COALESCE(p.remaining_quantity, p.total_quantity) AS remaining_quantity,
-                   p.quantity_unit, p.expiry_date, p.schedule_rule
+                   p.total_quantity,
+                   CASE WHEN p.quantity_unit IS NULL THEN NULL
+                        WHEN EXISTS(SELECT 1 FROM plan_stock_boxes b WHERE b.plan_id=p.id)
+                        THEN (SELECT COALESCE(SUM(b.quantity),0) FROM plan_stock_boxes b
+                              WHERE b.plan_id=p.id AND b.medicine_id=p.medicine_id AND b.expiry_date>=CURRENT_DATE)
+                        ELSE p.remaining_quantity END AS remaining_quantity,
+                   p.quantity_unit,
+                   CASE WHEN EXISTS(SELECT 1 FROM plan_stock_boxes b WHERE b.plan_id=p.id)
+                        THEN (SELECT MIN(b.expiry_date) FROM plan_stock_boxes b WHERE b.plan_id=p.id
+                              AND b.medicine_id=p.medicine_id AND b.quantity>0 AND b.expiry_date>=CURRENT_DATE)
+                        ELSE p.expiry_date END AS expiry_date, p.schedule_rule
               FROM medication_plans p
               JOIN medicines m ON m.id = p.medicine_id
-             WHERE p.profile_id = ? AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
+             WHERE p.care_pending=0 AND p.profile_id = ? AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
              ORDER BY p.created_at
             """, (rs, index) -> {
             java.sql.Date expiry = rs.getDate("expiry_date");
             String rule = rs.getString("schedule_rule");
             return new PlanInventory(
-                rs.getString("id"), rs.getString("medicine_id"), rs.getString("display_name"),
-                rs.getString("dosage_text"),
+                rs.getString("id"),                 rs.getString("medicine_id"), rs.getString("display_name"),
+                crypto.decrypt(rs.getString("dosage_text")),
                 rs.getBigDecimal("dose_amount"), rs.getString("dose_unit"),
                 rs.getBigDecimal("total_quantity"), rs.getBigDecimal("remaining_quantity"),
                 rs.getString("quantity_unit"),
@@ -464,18 +483,17 @@ public class ReminderRepository {
         }, profileId);
     }
 
-    /**
-     * 确认服药后扣减库存。
-     *
-     * 只改 remaining_quantity，不动 total_quantity：总数是"这盒本来有多少"，
-     * 用户之后想核对"吃了多少"时还要用；扣到 0 就停在 0，不出现负数。
-     */
-    public void consumePlanDose(String planId) {
-        jdbc.update("""
-            UPDATE medication_plans
-               SET remaining_quantity = GREATEST(0, remaining_quantity - COALESCE(dose_amount, 1))
-             WHERE id = ? AND remaining_quantity IS NOT NULL
-            """, planId);
+    public record ExpiryBox(String planId, String recordId, String date, java.math.BigDecimal quantity, String unit) {}
+
+    /** 包含零余量盒，避免已用完的计划回退到旧汇总。 */
+    public List<ExpiryBox> expiryBoxes(String profileId) {
+        return jdbc.query("""
+            SELECT b.plan_id,b.id,b.expiry_date,b.quantity,b.unit FROM plan_stock_boxes b
+            JOIN medication_plans p ON p.id=b.plan_id AND p.medicine_id=b.medicine_id
+            WHERE p.care_pending=0 AND p.profile_id=? AND p.status='ACTIVE' AND p.deleted_at IS NULL
+            ORDER BY b.expiry_date,b.id
+            """,(rs,n)->new ExpiryBox(rs.getString(1),rs.getString(2),rs.getDate(3).toString(),
+                rs.getBigDecimal(4),rs.getString(5)),profileId);
     }
 
     public List<PlanFirstDate> findPlanFirstDates(String profileId) {
@@ -483,7 +501,7 @@ public class ReminderRepository {
             SELECT t.plan_id, MIN(DATE(t.scheduled_at)) AS first_date
               FROM reminder_tasks t
               JOIN medication_plans p ON p.id = t.plan_id
-             WHERE p.profile_id = ?
+             WHERE p.care_pending=0 AND p.profile_id = ?
              GROUP BY t.plan_id
              ORDER BY first_date, t.plan_id
             """,
@@ -493,11 +511,11 @@ public class ReminderRepository {
     /** 该档案全部任务覆盖的月份区间；没有任务时返回 null */
     public String[] findMonthRange(String profileId) {
         List<String[]> rows = jdbc.query("""
-            SELECT DATE_FORMAT(MIN(t.scheduled_at), '%Y-%m') AS first_month,
-                   DATE_FORMAT(MAX(t.scheduled_at), '%Y-%m') AS last_month
+            SELECT LEFT(CAST(MIN(t.scheduled_at) AS CHAR(19)),7) AS first_month,
+                   LEFT(CAST(MAX(t.scheduled_at) AS CHAR(19)),7) AS last_month
               FROM reminder_tasks t
               JOIN medication_plans p ON p.id = t.plan_id
-             WHERE p.profile_id = ?
+             WHERE p.care_pending=0 AND p.profile_id = ?
             """,
             (rs, index) -> new String[] { rs.getString("first_month"), rs.getString("last_month") }, profileId);
         return rows.isEmpty() || rows.get(0)[0] == null ? null : rows.get(0);
@@ -509,12 +527,31 @@ public class ReminderRepository {
     public record PlanRef(String id, String profileId, String medicineId, String medicineName,
                           String sourceType, String deletedAt, String createdBy, String pausedAt) { }
 
+    public record Publication(String id, String profile, String sender, String recipient, String recipientName,
+                              String username, int revision, boolean active, boolean paused, boolean enabled) {}
+
+    // 旧邀请以来源表认定发送方，随档案交接的计划由接收事务写 shared_by。
+    public Publication lockPublication(String id) {
+        return jdbc.query("""
+            SELECT p.id,p.profile_id,p.status,p.deleted_at,p.paused_at,p.reminder_enabled,p.plan_revision,
+                   COALESCE(p.shared_by,CASE WHEN o.invitation_id IS NOT NULL THEN o.provided_by END) AS sender,
+                   f.owner_user_id,u.display_name,u.username
+              FROM medication_plans p JOIN medication_profiles f ON f.id=p.profile_id AND f.status='ACTIVE'
+              LEFT JOIN users u ON u.id=f.owner_user_id AND u.status='ACTIVE' AND u.closed_at IS NULL
+              LEFT JOIN plan_origins o ON o.plan_id=p.id
+             WHERE p.id=? AND p.care_pending=0 FOR UPDATE
+            """, (rs,i) -> new Publication(id,rs.getString("profile_id"),rs.getString("sender"),
+                rs.getString("owner_user_id"),rs.getString("display_name"),rs.getString("username"),
+                rs.getInt("plan_revision"),"ACTIVE".equals(rs.getString("status")) && rs.getTimestamp("deleted_at")==null,
+                rs.getTimestamp("paused_at")!=null,rs.getBoolean("reminder_enabled")),id).stream().findFirst().orElse(null);
+    }
+
     public PlanRef findPlan(String planId) {
         return jdbc.query("""
             SELECT p.id, p.profile_id, p.medicine_id, m.display_name AS medicine_name, p.source_type, p.deleted_at, p.created_by, p.paused_at
               FROM medication_plans p
               JOIN medicines m ON m.id = p.medicine_id
-             WHERE p.id = ?
+             WHERE p.care_pending=0 AND p.id = ?
             """,
             (rs, index) -> new PlanRef(rs.getString("id"), rs.getString("profile_id"), rs.getString("medicine_id"),
                 rs.getString("medicine_name"), rs.getString("source_type"), iso(rs.getTimestamp("deleted_at")),
@@ -628,7 +665,7 @@ public class ReminderRepository {
     }
 
     public RecordRow findRecordView(String recordId) {
-        return jdbc.query(RECORD_SQL + " WHERE r.id = ?", recordMapper(), recordId).stream().findFirst().orElse(null);
+        return jdbc.query(RECORD_SQL + " WHERE r.id = ? AND r.voided_at IS NULL", recordMapper(), recordId).stream().findFirst().orElse(null);
     }
 
     /**
@@ -638,7 +675,7 @@ public class ReminderRepository {
      * 而这张表是"发生过什么"的事实清单，用户往往需要一次看到全貌。
      */
     public List<RecordRow> findRecords(String profileId) {
-        return jdbc.query(RECORD_SQL + " WHERE p.profile_id = ? ORDER BY r.actual_at DESC, r.id DESC",
+        return jdbc.query(RECORD_SQL + " WHERE p.care_pending=0 AND p.profile_id = ? AND r.voided_at IS NULL ORDER BY r.actual_at DESC, r.id DESC",
             recordMapper(), profileId);
     }
 

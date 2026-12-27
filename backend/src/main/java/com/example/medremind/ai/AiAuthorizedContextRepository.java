@@ -1,5 +1,8 @@
 package com.example.medremind.ai;
 
+import com.example.medremind.service.CryptoService;
+import com.example.medremind.dto.AiDtos;
+import com.example.medremind.domain.User;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import java.sql.Timestamp;
@@ -24,11 +27,13 @@ public class AiAuthorizedContextRepository {
     private final com.example.medremind.repository.PlanHistoryRepository history;
     private final com.example.medremind.service.MedicationProfileService profilePermissions;
     private final com.example.medremind.service.InteractionService interactions;
+    private final CryptoService crypto;
 
-    public AiAuthorizedContextRepository(JdbcTemplate jdbc, AiProperties properties, com.example.medremind.repository.PlanHistoryRepository history, com.example.medremind.service.MedicationProfileService profilePermissions, com.example.medremind.service.InteractionService interactions) {
+    public AiAuthorizedContextRepository(JdbcTemplate jdbc, AiProperties properties, com.example.medremind.repository.PlanHistoryRepository history, com.example.medremind.service.MedicationProfileService profilePermissions, com.example.medremind.service.InteractionService interactions, CryptoService crypto) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.history=history;this.profilePermissions=profilePermissions;this.interactions=interactions;
+        this.crypto=crypto;
     }
 
     public record ProfileView(String id, String displayName, String profileType) { }
@@ -40,6 +45,62 @@ public class AiAuthorizedContextRepository {
         public boolean hasData() { return digest != null && !digest.isBlank(); }
     }
 
+    /** 页面模式只使用固定字段说明，档案 ID 仅用于校验，绝不推断默认本人档案。 */
+    public AuthorizedContext pageHelp(User user, String id, AiDtos.HelpPage page) {
+        boolean selected = id != null && !id.isBlank();
+        if ((!selected && page == AiDtos.HelpPage.PROFILE) || (selected && !canAskAboutPage(user, id, page))) {
+            return new AuthorizedContext(null, "", List.of(), "NOT_AUTHORIZED");
+        }
+        String guide = switch (page) {
+            case HOME -> "页面：首页。首页展示本人档案与今日提醒，可从快捷入口查看服药记录、家庭照护、统计和消息。";
+            case REMINDERS -> "页面：用药提醒。按状态和日期查看提醒。添加入口用于录入计划，服药日历用于按日期查看。";
+            case REMINDER_DETAIL -> "页面：提醒详情。可核对计划时间和记录状态。只有用户在原页面确认操作才会写入记录。";
+            case RECORDS -> "页面：服药记录。记录按日期展示，包括记录时间和操作类型，未记录不等于实际未服用。";
+            case STATISTICS -> "页面：用药统计。选择起止日期查询统计和导出报告，起始日不能晚于结束日。";
+            case CALENDAR -> "页面：服药周期。按月份、计划和日期查看安排。可用的计划管理操作取决于授权。";
+            case CHANNELS -> "页面：提醒方式。可查看站内消息和日历订阅等渠道，外部渠道受设备与授权限制。";
+            case PLANS -> "页面：调整计划。按计划查看时间点和周期，修改后需要在原页面保存。";
+            case PLAN_LIST -> "页面：用药计划。可按状态筛选计划，展开查看详情。待核对草稿没有生效。库存补录时按药盒核对数量、单位和有效期。";
+            case PLAN_HISTORY -> "页面：过往计划。可按状态或关键词查询历史计划。历史记录不代表当前仍在执行。";
+            case PLAN_CODE -> "页面：核对用药计划。核对来源、目标档案和计划内容，确认接收后按所选设置处理提醒。";
+            case AI -> "页面：智能问答。可切换有权访问的问答档案，切换不会更改本人档案和提醒。计划录入助手在右侧标签。";
+            case ACCOUNT -> "页面：我的。可进入档案管理、消息中心、家庭与照护、设置和账号与安全。请勿在问答中输入密码或验证码。";
+            case NOTIFICATIONS -> "页面：消息中心。可查看站内通知，从待处理消息进入对应业务页面核对。";
+            case SETTINGS -> "页面：设置。预警设置需点保存。AI 问答悬浮球和自动播报是独立开关，立即生效。拖动悬浮球可调整位置。";
+            case PROFILES -> "页面：用药档案。选择档案可查看其资料、计划与药品。切换查看不会改变本人提醒。草稿不算正式档案。";
+            case PROFILE_CREATE -> "页面：新建用药档案。姓名必填，创建时自动生成标题。出生日期选填，填写时需完整。被照护型正式创建需要紧急联系人姓名和手机号，资料不全可先存草稿。";
+            case MEDICINE -> "页面：药品资料。核对当前档案、药品名称及包装资料，扫码匹配结果需人工核对后保存。";
+            case FAMILY -> "页面：家庭与照护。可发起或审批照护申请、选择档案和授权范围。代录和查看提醒需要相应授权。";
+            case IDENTITY -> "页面：实名认证。请在认证表单内提交信息。不要在问答中提供姓名、证件号、照片或验证码。";
+            case PLAN -> """
+                页面：计划录入助手。先选本人或为家人代录，并选择对应档案。提交资料后核对草稿，再确认保存或发送。
+                库存合计为每盒或每袋规格乘以盒数或袋数，按所选单位自动计算。例如每盒24片、2盒合计48片。
+                每种药分别填写规格、单位、包装数量和药品有效期。库存可以暂时留空保存草稿，正式保存需补全。
+                服药时间、间隔、起始日期和持续天数按已有资料填写。间隔1天表示每天，2天表示隔天。
+                在原照护档案保存不会发送给家人。选择发送给本人后，对方核对接收后按所选设置启用提醒。
+                """;
+            case PROFILE -> """
+                页面：用药档案详情。展示当前档案的信息。可用编辑入口和可修改字段取决于授权。
+                出生日期按年月日填写，选填时可全部留空。身高单位厘米，体重单位千克，均为正数，最多两位小数。
+                病史和过敏史按已知情况分别记录，留空表示尚未填写。紧急联系人仅用于联系，不是登录账号。
+                点击保存才会提交修改。窗口不会自动填表、保存或修改提醒。
+                """;
+        };
+        return new AuthorizedContext(null, guide, List.of(), null);
+    }
+
+    // 此处只决定能否查看静态操作说明。读取已保存资料仍使用原问答检索权限。
+    private boolean canAskAboutPage(User user, String id, AiDtos.HelpPage page) {
+        if (profilePermissions.hasPermission(user, id, "VIEW_PROFILE")) return true;
+        return switch (page) {
+            case PLAN -> profilePermissions.hasPermission(user, id, "ADD_OTC_REMINDER");
+            case PLAN_LIST, REMINDERS, REMINDER_DETAIL, PLANS, CALENDAR, PLAN_HISTORY ->
+                profilePermissions.hasPermission(user, id, "VIEW_REMINDERS");
+            case RECORDS -> profilePermissions.hasPermission(user, id, "VIEW_MEDICATION_RECORDS");
+            default -> false;
+        };
+    }
+
     public AuthorizedContext load(String userId, String requestedProfileId) {
         List<ProfileView> allowed = accessibleProfiles(userId);
 
@@ -48,8 +109,8 @@ public class AiAuthorizedContextRepository {
             target = allowed.stream().filter(p -> p.id().equals(requestedProfileId)).findFirst().orElse(null);
             // 明确点名了别人的档案：直接判定越权，不返回任何资料
             if (target == null) return new AuthorizedContext(null, "", List.of(), "NOT_AUTHORIZED");
-        } else if (!allowed.isEmpty()) {
-            target = allowed.get(0);
+        } else {
+            target = personalProfile(userId);
         }
         // 没有任何个人档案时仍然可以依据公共已审核资料（药品说明书）回答
         return collect(target);
@@ -61,7 +122,7 @@ public class AiAuthorizedContextRepository {
     }
     public AuthorizedContext loadHistorical(com.example.medremind.domain.User user,String requestedProfileId,String question) {
         var allowed=accessibleProfiles(user.getId());
-        ProfileView target=requestedProfileId==null || requestedProfileId.isBlank()?allowed.stream().findFirst().orElse(null):allowed.stream().filter(p->p.id().equals(requestedProfileId)).findFirst().orElse(null);
+        ProfileView target=requestedProfileId==null || requestedProfileId.isBlank()?personalProfile(user.getId()):allowed.stream().filter(p->p.id().equals(requestedProfileId)).findFirst().orElse(null);
         if(target==null)return new AuthorizedContext(null,"",List.of(),requestedProfileId==null?"NO_PROFILE":"NOT_AUTHORIZED");
         if(!profilePermissions.hasPermission(user,target.id(),"VIEW_PROFILE") || !profilePermissions.hasPermission(user,target.id(),"VIEW_REMINDERS"))return new AuthorizedContext(null,"",List.of(),"NOT_AUTHORIZED");
         boolean recordsAllowed=profilePermissions.hasPermission(user,target.id(),"VIEW_MEDICATION_RECORDS");
@@ -82,6 +143,18 @@ public class AiAuthorizedContextRepository {
             text.append(excerpt).append('\n');citations.add(new Citation("SYSTEM_NOTICE","历史用药计划 · "+p.get("medicineName"),p.get("statusLabel").toString(),Objects.toString(p.get("providerName"),""),Objects.toString(p.get("institutionName"),""),excerpt,id));
         }
         return citations.isEmpty()?new AuthorizedContext(target,"",List.of(),"NO_HISTORY"):new AuthorizedContext(target,text.toString(),citations,null);
+    }
+
+    private ProfileView personalProfile(String userId) {
+        return jdbc.query("""
+            SELECT id, display_name, profile_type FROM medication_profiles
+             WHERE owner_user_id = ? AND status = 'ACTIVE'
+             ORDER BY CASE WHEN profile_type='SELF' THEN 0 ELSE 1 END, id LIMIT 1
+            """, mapper(), userId).stream().findFirst().orElse(null);
+    }
+
+    boolean canConsult(String userId, String profileId) {
+        return accessibleProfiles(userId).stream().anyMatch(profile -> profile.id().equals(profileId));
     }
 
     private List<ProfileView> accessibleProfiles(String userId) {
@@ -121,7 +194,6 @@ public class AiAuthorizedContextRepository {
                   .append(switch (profile.profileType()) {
                       case "SELF" -> "本人型";
                       case "DEPENDENT" -> "被照护型";
-                      case "MIXED" -> "混合型";
                       default -> profile.profileType();
                   }).append("）\n");
         }
@@ -169,8 +241,8 @@ public class AiAuthorizedContextRepository {
         var rows = jdbc.queryForList(
             "SELECT medical_history, allergy_history FROM medication_profiles WHERE id = ?", profileId);
         if (rows.isEmpty()) return 0;
-        String medical = Objects.toString(rows.get(0).get("medical_history"), "").trim();
-        String allergy = Objects.toString(rows.get(0).get("allergy_history"), "").trim();
+        String medical = crypto.decrypt(Objects.toString(rows.get(0).get("medical_history"), "")).trim();
+        String allergy = crypto.decrypt(Objects.toString(rows.get(0).get("allergy_history"), "")).trim();
         if (medical.isEmpty() && allergy.isEmpty()) return 0;
         digest.append("【病史与过敏史（用户自填，需与医生核对）】病史：")
               .append(medical.isEmpty() ? "未填写" : medical)
@@ -185,7 +257,7 @@ public class AiAuthorizedContextRepository {
                    s.source_type,s.original_text,m.display_name
             FROM plan_origins o JOIN plan_imports s ON s.id=o.source_id
             JOIN medication_plans p ON p.id=o.plan_id JOIN medicines m ON m.id=p.medicine_id
-            WHERE p.profile_id=? AND p.status='ACTIVE' AND p.deleted_at IS NULL
+            WHERE p.care_pending=0 AND p.profile_id=? AND p.status='ACTIVE' AND p.deleted_at IS NULL
             ORDER BY o.confirmed_at DESC LIMIT 6
             """,profileId);
         for(var row:rows) {
@@ -193,7 +265,8 @@ public class AiAuthorizedContextRepository {
                 .map(op->Objects.toString(op.get("display_name"),"历史操作者")+" "+op.get("action")+" "+op.get("created_at")).collect(java.util.stream.Collectors.joining("；"));
             String text="【计划来源】药品："+row.get("display_name")+"；提供者："+row.get("provided_name")
                 +"；机构："+Objects.toString(row.get("institution_name"),"用户自主录入")+"；资料类型："+row.get("source_type")
-                +"；核对时间："+row.get("confirmed_at")+"；操作留痕："+operations+"；原始资料："+row.get("original_text");
+                +"；核对时间："+row.get("confirmed_at")+"；操作留痕："+operations
+                +"；原始资料："+crypto.decrypt(Objects.toString(row.get("original_text"),""));
             if(text.length()>700) text=text.substring(0,700);
             digest.append(text).append('\n');
             citations.add(new Citation("SYSTEM_NOTICE","用药计划来源 · "+row.get("display_name"),"人工核对记录",
@@ -224,13 +297,13 @@ public class AiAuthorizedContextRepository {
                      WHERE t.plan_id = pl.id AND t.status <> 'CANCELLED') AS times_text
               FROM medication_plans pl
               JOIN medicines m ON m.id = pl.medicine_id
-             WHERE pl.profile_id = ? AND pl.status = 'ACTIVE' AND pl.deleted_at IS NULL AND (pl.end_date IS NULL OR pl.end_date>=CURRENT_DATE)
+             WHERE pl.care_pending=0 AND pl.profile_id = ? AND pl.status = 'ACTIVE' AND pl.deleted_at IS NULL AND (pl.end_date IS NULL OR pl.end_date>=CURRENT_DATE)
              ORDER BY pl.start_date
              LIMIT 10
             """;
         List<String> lines = jdbc.query(sql, (rs, index) -> {
             StringBuilder line = new StringBuilder("- ").append(rs.getString("medicine_name"));
-            String dosage = rs.getString("dosage_text");
+            String dosage = crypto.decrypt(rs.getString("dosage_text"));
             String frequency = rs.getString("frequency_text");
             String times = timesText(rs.getString("times_text"), rs.getString("times_json"));
             if (dosage != null && !dosage.isBlank()) line.append("：").append(dosage.trim());
@@ -265,13 +338,13 @@ public class AiAuthorizedContextRepository {
               FROM reminder_tasks t
               JOIN medication_plans pl ON pl.id = t.plan_id
               JOIN medicines m ON m.id = pl.medicine_id
-             WHERE pl.profile_id = ? AND t.scheduled_at >= ? AND t.scheduled_at < ?
+             WHERE pl.care_pending=0 AND pl.profile_id = ? AND t.scheduled_at >= ? AND t.scheduled_at < ?
              ORDER BY t.scheduled_at
              LIMIT %d
             """.formatted(UPCOMING_MAX_LINES + 1);
         List<String> all = jdbc.query(sql, (rs, index) -> {
             LocalDateTime at = rs.getTimestamp("scheduled_at").toLocalDateTime();
-            String dosage = rs.getString("dosage_text");
+            String dosage = crypto.decrypt(rs.getString("dosage_text"));
             return "- " + at.toLocalDate() + dayLabel(today, at.toLocalDate()) + " "
                 + at.toLocalTime().toString().substring(0, 5) + " "
                 + rs.getString("medicine_name")
@@ -364,8 +437,8 @@ public class AiAuthorizedContextRepository {
         return switch (sourceType == null ? "" : sourceType) {
             case "DOCTOR_PRESCRIPTION" -> "医生医嘱";
             case "SPECIAL_PROOF" -> "特殊药品证明复核";
-            case "GUARDIAN_OTC" -> "亲友／照护人代录的 OTC 提醒";
-            case "SELF_OTC" -> "本人添加的 OTC 提醒";
+            case "GUARDIAN_OTC" -> "亲友／照护人代录的用药提醒";
+            case "SELF_OTC" -> "本人添加的用药提醒";
             default -> sourceType;
         };
     }

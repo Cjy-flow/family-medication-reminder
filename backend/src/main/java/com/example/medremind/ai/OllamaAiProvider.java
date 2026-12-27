@@ -31,15 +31,7 @@ public class OllamaAiProvider implements AiProvider {
 
     @Override public String complete(String systemPrompt, String userPrompt) {
         try {
-            JsonNode response = client.post()
-                .uri(config.getBaseUrl() + "/api/chat")
-                .body(Map.of(
-                    "model", config.getModel(),
-                    "stream", false,
-                    "options", Map.of("temperature", 0.2),
-                    "messages", List.of(
-                        Map.of("role", "system", "content", systemPrompt),
-                        Map.of("role", "user", "content", userPrompt))))
+            JsonNode response = request(systemPrompt,userPrompt,false)
                 .retrieve()
                 .body(JsonNode.class);
             String content = response == null ? null : response.path("message").path("content").asText(null);
@@ -50,6 +42,26 @@ public class OllamaAiProvider implements AiProvider {
         } catch (Exception e) {
             log.warn("调用本地 Ollama 失败 baseUrl={} model={} 原因={}", config.getBaseUrl(), config.getModel(), e.getMessage());
             throw new Unavailable("本地模型暂时不可用", e);
+        }
+    }
+
+    private RestClient.RequestBodySpec request(String systemPrompt, String userPrompt, boolean streaming) {
+        return client.post()
+                .uri(config.getBaseUrl() + "/api/chat")
+                .body(Map.of(
+                    "model", config.getModel(),
+                    "stream", streaming,
+                    "options", Map.of("temperature", 0.2),
+                    "messages", List.of(
+                        Map.of("role", "system", "content", systemPrompt),
+                        Map.of("role", "user", "content", userPrompt))));
+    }
+
+    @Override public String stream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> emit) {
+        try {
+            return AiStreamReader.read(request(systemPrompt,userPrompt,true),true,emit);
+        } catch (org.springframework.web.client.RestClientException e) {
+            throw new Unavailable("模型数据流异常");
         }
     }
 }

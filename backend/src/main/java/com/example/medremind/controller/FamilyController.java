@@ -79,6 +79,12 @@ public class FamilyController {
     }
 
     /** 整体替换授权：提交什么就是什么，未提交的会被撤销（写 revoked_at，不删行） */
+    @PutMapping("/relations/{relationId}/plan-permissions/{code}")
+    public FamilyDtos.RelationView planGrant(@AuthenticationPrincipal User user,@PathVariable String relationId,
+                                              @PathVariable String code,@RequestParam boolean enabled) {
+        return family.planGrant(user,relationId,code,enabled);
+    }
+
     @PutMapping("/relations/{relationId}/authorizations")
     public FamilyDtos.RelationView updateAuthorizations(@AuthenticationPrincipal User user,
                                                        @PathVariable String relationId,
@@ -90,5 +96,65 @@ public class FamilyController {
     @DeleteMapping("/relations/{relationId}")
     public FamilyDtos.RelationView revoke(@AuthenticationPrincipal User user, @PathVariable String relationId) {
         return family.revoke(user, relationId);
+    }
+
+    /* ------------------------------ 家属发起的照护申请 ------------------------------ */
+
+    /**
+     * 照护申请列表：发给我的（待我处理）+ 我发起的（等对方处理）。
+     *
+     * 与邀请列表并存而不是合并：两者方向相反，处置动作也不同，
+     * 混在一个数组里会让前端靠字段猜"这条该显示接受还是审批"。
+     */
+    @GetMapping("/care-requests")
+    public List<FamilyDtos.CareRequestView> careRequests(@AuthenticationPrincipal User user,
+                                                        @RequestParam(required = false) String status) {
+        return family.careRequests(user, status);
+    }
+
+    /** 家属发起申请：只知道对方的登录用户名；码由服务端生成并投递到对方消息中心 */
+    @PostMapping("/care-requests")
+    public FamilyDtos.CareRequestView createCareRequest(@AuthenticationPrincipal User user,
+                                                       @Valid @RequestBody FamilyDtos.CreateCareRequestRequest req) {
+        return family.createCareRequest(user, req);
+    }
+
+    @GetMapping("/transferable-plans")
+    public List<FamilyDtos.TransferPlan> transferable(@AuthenticationPrincipal User user, @RequestParam String profileId) {
+        return family.transferable(user, profileId);
+    }
+
+    @PostMapping("/care-requests/{id}/plans")
+    public FamilyDtos.CareRequestView sendPlans(@AuthenticationPrincipal User user, @PathVariable String id,
+                                               @RequestBody FamilyDtos.SendPlansRequest req) {
+        return family.sendPlans(user, id, req);
+    }
+
+    /** 凭申请码查看：只有被申请（档案主人）本人能读 */
+    @GetMapping("/care-requests/by-code/{code}")
+    public FamilyDtos.CareRequestView careRequestByCode(@AuthenticationPrincipal User user,
+                                                       @PathVariable String code) {
+        return family.careRequestByCode(user, code);
+    }
+
+    /** 审批通过：选择共享哪份档案，并决定是否授予「代为建立用药计划」 */
+    @PostMapping("/care-requests/{id}/approve")
+    public FamilyDtos.CareRequestView approveCareRequest(@AuthenticationPrincipal User user,
+                                                        @PathVariable String id,
+                                                        @Valid @RequestBody FamilyDtos.ApproveCareRequestRequest req) {
+        return family.approveCareRequest(user, id, req);
+    }
+
+    @PostMapping("/care-requests/{id}/reject")
+    public FamilyDtos.CareRequestView rejectCareRequest(@AuthenticationPrincipal User user,
+                                                       @PathVariable String id) {
+        return family.rejectCareRequest(user, id);
+    }
+
+    /** 申请人撤回尚未被处理的申请 */
+    @DeleteMapping("/care-requests/{id}")
+    public FamilyDtos.CareRequestView revokeCareRequest(@AuthenticationPrincipal User user,
+                                                       @PathVariable String id) {
+        return family.revokeCareRequest(user, id);
     }
 }

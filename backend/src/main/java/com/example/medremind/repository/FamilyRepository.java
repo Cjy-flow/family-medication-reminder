@@ -19,7 +19,9 @@ import java.util.UUID;
 public class FamilyRepository {
 
     public record RelationRow(String id, String profileId, String relatedUserId, String relatedUserName,
-                              String relationType, String status, String confirmedAt, String profileName) { }
+                              String relationType, String status, String confirmedAt, String profileName,
+                              String relatedUserPhoneMasked, String profilePersonName, String profileType,
+                              String profileDependentRelation, String profileGender) { }
 
     public record InvitationRow(String id, String inviterId, String inviterName, String inviteeId,
                                 String inviteeName, String profileId, String profileName,
@@ -52,20 +54,28 @@ public class FamilyRepository {
         String marks = String.join(",", profileIds.stream().map(id -> "?").toList());
         return jdbc.query("""
             SELECT r.id, r.profile_id, r.related_user_id, u.display_name AS related_user_name,
-                   r.relation_type, r.status, r.confirmed_at, pr.display_name AS profile_name
+                   u.phone_masked AS related_user_phone_masked,
+                   r.relation_type, r.status, r.confirmed_at,
+                   pr.display_name AS profile_name, pr.person_name AS profile_person_name,
+                   pr.profile_type, pr.dependent_relation, pr.gender
               FROM family_relations r
               JOIN users u ON u.id = r.related_user_id
               JOIN medication_profiles pr ON pr.id = r.profile_id
              WHERE r.profile_id IN (""" + marks + ") ORDER BY r.confirmed_at", (rs, index) -> new RelationRow(
             rs.getString("id"), rs.getString("profile_id"), rs.getString("related_user_id"),
             rs.getString("related_user_name"), rs.getString("relation_type"), rs.getString("status"),
-            iso(rs.getTimestamp("confirmed_at")), rs.getString("profile_name")), profileIds.toArray());
+            iso(rs.getTimestamp("confirmed_at")), rs.getString("profile_name"),
+            rs.getString("related_user_phone_masked"), rs.getString("profile_person_name"),
+            rs.getString("profile_type"), rs.getString("dependent_relation"), rs.getString("gender")), profileIds.toArray());
     }
 
     public RelationRow findRelation(String relationId) {
         return jdbc.query("""
             SELECT r.id, r.profile_id, r.related_user_id, u.display_name AS related_user_name,
-                   r.relation_type, r.status, r.confirmed_at, pr.display_name AS profile_name
+                   u.phone_masked AS related_user_phone_masked,
+                   r.relation_type, r.status, r.confirmed_at,
+                   pr.display_name AS profile_name, pr.person_name AS profile_person_name,
+                   pr.profile_type, pr.dependent_relation, pr.gender
               FROM family_relations r
               JOIN users u ON u.id = r.related_user_id
               JOIN medication_profiles pr ON pr.id = r.profile_id
@@ -73,7 +83,9 @@ public class FamilyRepository {
             """, (rs, index) -> new RelationRow(
             rs.getString("id"), rs.getString("profile_id"), rs.getString("related_user_id"),
             rs.getString("related_user_name"), rs.getString("relation_type"), rs.getString("status"),
-            iso(rs.getTimestamp("confirmed_at")), rs.getString("profile_name")), relationId)
+            iso(rs.getTimestamp("confirmed_at")), rs.getString("profile_name"),
+            rs.getString("related_user_phone_masked"), rs.getString("profile_person_name"),
+            rs.getString("profile_type"), rs.getString("dependent_relation"), rs.getString("gender")), relationId)
             .stream().findFirst().orElse(null);
     }
 
@@ -108,6 +120,21 @@ public class FamilyRepository {
     }
 
     /* -------------------------------- 照护授权 ------------------------------- */
+
+    public boolean lockActiveRelation(String id) {
+        return !jdbc.queryForList("SELECT id FROM family_relations WHERE id=? AND status='ACTIVE' FOR UPDATE",id).isEmpty();
+    }
+
+    public void setPlanGrant(String id,String code,boolean enabled,String grantor) {
+        if (!enabled) {
+            jdbc.update("UPDATE care_authorizations SET revoked_at=NOW() WHERE family_relation_id=? AND permission_code=? AND revoked_at IS NULL",id,code);
+        } else if (jdbc.queryForList("SELECT id FROM care_authorizations WHERE family_relation_id=? AND permission_code=? FOR UPDATE",id,code).isEmpty()) {
+            jdbc.update("INSERT INTO care_authorizations(id,family_relation_id,permission_code,granted_by) VALUES(?,?,?,?)",
+                UUID.randomUUID().toString(),id,code,grantor);
+        } else {
+            jdbc.update("UPDATE care_authorizations SET revoked_at=NULL,expires_at=NULL,granted_at=NOW(),granted_by=? WHERE family_relation_id=? AND permission_code=?",grantor,id,code);
+        }
+    }
 
     public List<String> findAuthorizationCodes(String relationId) {
         return jdbc.queryForList("""
@@ -264,5 +291,200 @@ public class FamilyRepository {
             rs.getString("profile_name"), rs.getString("proposed_relation"), rs.getString("invitation_code"),
             rs.getString("status"), iso(rs.getTimestamp("expires_at")), iso(rs.getTimestamp("created_at")),
             iso(rs.getTimestamp("accepted_at")));
+    }
+
+    /* ------------------------------ 照护申请（反方向） ------------------------------ */
+
+    /**
+     * 家属发起的照护申请。
+     *
+     * profile_id / profile_name 用 LEFT JOIN：申请提交时还不知道对方有哪些档案，
+     * 共享哪一份要等档案主人审批那一刻才确定。用内连接会让所有待处理申请直接查不出来。
+     */
+    public record CareRequestRow(String id, String requesterId, String requesterName,
+                                 String targetUserId, String targetName, String relationType, String note,
+                                 String requestCode, String status, String profileId, String profileName,
+                                 String offeredProfileId, String offeredProfileName,
+                                 String relationId, String expiresAt, String createdAt, String respondedAt,
+                                 String planBundle, boolean plansOnly, boolean startReminder) { }
+
+    /** 按登录用户名查可用账号：状态过滤写进 SQL，停用与已注销账号不参与任何授权 */
+    public record UserBrief(String id, String username, String displayName) { }
+
+    private static final String CARE_REQUEST_SQL = """
+        SELECT c.id, c.requester_id, rq.display_name AS requester_name,
+               c.target_user_id, tg.display_name AS target_name,
+               c.relation_type, c.note, c.request_code, c.status,
+               c.profile_id, pr.display_name AS profile_name,
+               c.offered_profile_id, op.display_name AS offered_profile_name, c.relation_id,
+               c.expires_at, c.created_at, c.responded_at, c.plan_bundle, c.plans_only, c.start_reminder
+          FROM care_requests c
+          JOIN users rq ON rq.id = c.requester_id
+          JOIN users tg ON tg.id = c.target_user_id
+          LEFT JOIN medication_profiles pr ON pr.id = c.profile_id
+          LEFT JOIN medication_profiles op ON op.id = c.offered_profile_id
+        """;
+
+    public UserBrief findActiveUserByUsername(String username) {
+        return jdbc.query("""
+            SELECT id, username, display_name FROM users
+             WHERE username = ? AND status = 'ACTIVE' AND closed_at IS NULL
+            """, (rs, index) -> new UserBrief(rs.getString("id"), rs.getString("username"),
+            rs.getString("display_name")), username)
+            .stream().findFirst().orElse(null);
+    }
+
+    /**
+     * 按手机号查找可用账号。
+     *
+     * 手机号账号的用户名是系统生成的，本人之外没人记得住；家属能提供的是手机号，
+     * 所以照护申请必须支持按手机号找人。phone_hash 是 HMAC 查找列，等值查询走唯一索引。
+     */
+    public UserBrief findActiveUserByPhoneHash(String phoneHash) {
+        return jdbc.query("""
+            SELECT id, username, display_name FROM users
+             WHERE phone_hash = ? AND status = 'ACTIVE' AND closed_at IS NULL
+            """, (rs, index) -> new UserBrief(rs.getString("id"), rs.getString("username"),
+            rs.getString("display_name")), phoneHash)
+            .stream().findFirst().orElse(null);
+    }
+
+    /** 与我有关的申请：我发起的，或发给我的 */
+    public List<CareRequestRow> findCareRequests(String userId, String status) {
+        StringBuilder sql = new StringBuilder(CARE_REQUEST_SQL)
+            .append(" WHERE (c.target_user_id = ? OR c.requester_id = ?)");
+        List<Object> args = new ArrayList<>(List.of(userId, userId));
+        if (status != null && !status.isBlank()) {
+            sql.append(" AND c.status = ?");
+            args.add(status);
+        }
+        sql.append(" ORDER BY c.created_at DESC LIMIT 50");
+        return jdbc.query(sql.toString(), this::mapCareRequest, args.toArray());
+    }
+
+    public CareRequestRow findCareRequest(String id) {
+        return jdbc.query(CARE_REQUEST_SQL + " WHERE c.id = ?", this::mapCareRequest, id)
+            .stream().findFirst().orElse(null);
+    }
+
+    /** 凭码查看——档案主人从消息中心点进来时唯一的入口 */
+    public CareRequestRow findCareRequestByCode(String code) {
+        return jdbc.query(CARE_REQUEST_SQL + " WHERE c.request_code = ?", this::mapCareRequest, code)
+            .stream().findFirst().orElse(null);
+    }
+
+    /** 同一对账号之间只保留一条待处理申请：重复提交应当回到原来那条，而不是刷出一串码 */
+    public CareRequestRow findPendingCareRequest(String requesterId, String targetUserId) {
+        return jdbc.query(CARE_REQUEST_SQL
+                + " WHERE c.requester_id = ? AND c.target_user_id = ? AND c.status = 'PENDING' AND c.expires_at > NOW()"
+                + " ORDER BY c.created_at DESC LIMIT 1 FOR UPDATE",
+            this::mapCareRequest, requesterId, targetUserId)
+            .stream().findFirst().orElse(null);
+    }
+
+    public String insertCareRequest(String requesterId, String targetUserId, String relationType, String note,
+                                    String offeredProfileId, String code, LocalDateTime expiresAt) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("""
+            INSERT INTO care_requests
+                (id, requester_id, target_user_id, relation_type, note, offered_profile_id,
+                 request_code, status, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+            """, id, requesterId, targetUserId, relationType, note, offeredProfileId, code,
+            Timestamp.valueOf(expiresAt));
+        return id;
+    }
+
+    public void lockRequest(String id) {
+        jdbc.queryForList("SELECT id FROM care_requests WHERE id=? FOR UPDATE", id);
+    }
+
+    public void lockSender(String id) {
+        jdbc.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", id);
+    }
+
+    public void attachPlans(String id, String bundle, CareRequestRow approved, boolean start) {
+        jdbc.update("""
+            UPDATE care_requests SET start_reminder=?, plan_bundle=?, plans_only=?, profile_id=?, relation_id=?
+             WHERE id=? AND status='PENDING'
+            """, start, bundle, approved == null ? 0 : 1, approved == null ? null : approved.profileId(),
+            approved == null ? null : approved.relationId(), id);
+    }
+
+    /** 已发出的待处理申请补附件：只改还没被处置的那条，已处理的记录保持原样 */
+    public int updatePendingOfferedProfile(String requestId, String offeredProfileId) {
+        return jdbc.update("""
+            UPDATE care_requests SET offered_profile_id = ?
+             WHERE id = ? AND status = 'PENDING'
+            """, offeredProfileId, requestId);
+    }
+
+    /**
+     * 审批结果落库。
+     *
+     * WHERE 带 status = 'PENDING'：并发下同一份申请只能被处置一次，
+     * 改到 0 行由服务层报"已处理"，而不是两边各自建出一条关系。
+     */
+    public int markCareRequestResponded(String id, String status, String profileId, String relationId) {
+        return jdbc.update("""
+            UPDATE care_requests
+               SET status = ?, profile_id = ?, relation_id = ?, responded_at = NOW()
+             WHERE id = ? AND status = 'PENDING'
+            """, status, profileId, relationId, id);
+    }
+
+    /** 申请人撤回：没被处理过的申请才允许收回 */
+    public int markCareRequestRevoked(String id) {
+        return jdbc.update("""
+            UPDATE care_requests SET status = 'REVOKED', responded_at = NOW()
+             WHERE id = ? AND status = 'PENDING'
+            """, id);
+    }
+
+    private CareRequestRow mapCareRequest(java.sql.ResultSet rs, int index) throws java.sql.SQLException {
+        return new CareRequestRow(rs.getString("id"), rs.getString("requester_id"), rs.getString("requester_name"),
+            rs.getString("target_user_id"), rs.getString("target_name"), rs.getString("relation_type"),
+            rs.getString("note"), rs.getString("request_code"), rs.getString("status"),
+            rs.getString("profile_id"), rs.getString("profile_name"),
+            rs.getString("offered_profile_id"), rs.getString("offered_profile_name"),
+            rs.getString("relation_id"),
+            iso(rs.getTimestamp("expires_at")), iso(rs.getTimestamp("created_at")),
+            iso(rs.getTimestamp("responded_at")), rs.getString("plan_bundle"), rs.getBoolean("plans_only"), rs.getBoolean("start_reminder"));
+    }
+
+    /* ------------------------------ 已发送的用药计划 ------------------------------ */
+
+    public record SentPlanRow(String id, String targetProfileId, String plansJson, boolean startReminder,
+                              String acceptedBy, String closedStatus, String expiresAt, String createdAt) { }
+
+    /**
+     * 我发给某份被照护人档案的计划（授权直发）。
+     *
+     * 只按 provider_user_id + target_profile_id 过滤，不按 relation 过滤：
+     * 同一份档案可能先后存在多条关系（撤销后重建），计划本身属于"我发给这份档案"，
+     * 不该因为关系行换了 id 就从视野里消失。
+     */
+    public List<SentPlanRow> findSentPlans(String providerUserId, String profileId, int limit) {
+        return jdbc.query("""
+            SELECT id, target_profile_id, plans_json, start_reminder, accepted_by, closed_status, expires_at, created_at
+              FROM plan_invitations
+             WHERE provider_user_id = ? AND target_profile_id = ? AND delivery = 'AUTHORIZATION'
+             ORDER BY created_at DESC
+             LIMIT ?
+            """, (rs, index) -> new SentPlanRow(
+                rs.getString("id"), rs.getString("target_profile_id"), rs.getString("plans_json"),
+                startReminderOf(rs.getObject("start_reminder")),
+                rs.getString("accepted_by"), rs.getString("closed_status"),
+                iso(rs.getTimestamp("expires_at")), iso(rs.getTimestamp("created_at"))),
+            providerUserId, profileId, limit);
+    }
+
+    /** V44 之前的行没有 start_reminder 列值，历史行为是"接收即开启" */
+    private static boolean startReminderOf(Object value) {
+        if (value == null) return true;
+        if (value instanceof Boolean bool) return bool;
+        if (value instanceof Number number) return number.intValue() != 0;
+        String text = String.valueOf(value);
+        return !"0".equals(text) && !"false".equalsIgnoreCase(text);
     }
 }

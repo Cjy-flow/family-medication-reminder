@@ -1,5 +1,6 @@
 package com.example.medremind.repository;
 
+import com.example.medremind.service.CryptoService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -24,9 +25,11 @@ public class InteractionRepository {
     public record AllergenRow(String medicineId, String term) { }
 
     private final JdbcTemplate jdbc;
+    private final CryptoService crypto;
 
-    public InteractionRepository(JdbcTemplate jdbc) {
+    public InteractionRepository(JdbcTemplate jdbc, CryptoService crypto) {
         this.jdbc = jdbc;
+        this.crypto = crypto;
     }
 
     public List<PlanMedicine> activePlanMedicines(String profileId) {
@@ -86,6 +89,7 @@ public class InteractionRepository {
     public String allergyHistory(String profileId) {
         List<String> rows = jdbc.queryForList(
             "SELECT allergy_history FROM medication_profiles WHERE id = ?", String.class, profileId);
-        return rows.isEmpty() ? null : rows.get(0);
+        // 过敏史在库里是 AES 密文， allergen 映射匹配必须用明文，否则永远命中不了
+        return rows.isEmpty() ? null : crypto.decrypt(rows.get(0));
     }
 }

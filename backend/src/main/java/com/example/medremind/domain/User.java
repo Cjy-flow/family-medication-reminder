@@ -13,6 +13,18 @@ public class User {
     private String id;
     @Column(nullable = false, unique = true) private String username;
     @Column(name = "password_hash", nullable = false) private String passwordHash;
+
+    /**
+     * 账号是否有一份「本人知道」的密码。
+     *
+     * 手机号验证码开户时也会写 password_hash，但内容是随机 UUID 的 BCrypt——
+     * 它的作用是让密码登录必然失败，而不是给用户一份密码。仅凭哈希无法区分这两种情况，
+     * 所以单独存一列：true 才能走密码登录与「修改密码」，false 只能走验证码，
+     * 并允许在验证手机号后「设置密码」。
+     *
+     * 默认 true 覆盖用户名注册与管理员创建；手机号开户在 PhoneAccountService 里显式置 false。
+     */
+    @Column(name = "password_set", nullable = false) private boolean passwordSet = true;
     @Column(name = "display_name", nullable = false) private String displayName;
     @Column(nullable = false) private String status = "ACTIVE";
 
@@ -54,6 +66,62 @@ public class User {
     public boolean isTestAccount() { return testAccount; }
     public void setTestAccount(boolean testAccount) { this.testAccount = testAccount; }
 
+    /*
+     * ---------- 小程序手机号 / 微信 / 实名认证（V37） ----------
+     *
+     * 手机号与身份证号不存明文：phone / id_card_no 是 AES-256-GCM 密文，
+     * phone_hash / id_card_hash 是 HMAC-SHA256 查找列，只用于唯一约束与等值查询。
+     * 页面展示一律用 *_masked，接口从不回传明文。
+     */
+    @Column(name = "phone") private String phone;
+    @Column(name = "phone_hash", unique = true, length = 64) private String phoneHash;
+    @Column(name = "phone_masked", length = 32) private String phoneMasked;
+    @Column(name = "wechat_openid", unique = true, length = 64) private String wechatOpenid;
+    @Column(name = "wechat_unionid", length = 64) private String wechatUnionid;
+
+    /** UNVERIFIED（未认证）/ PENDING（认证中）/ VERIFIED（已认证）/ FAILED（认证失败可重提） */
+    @Column(name = "real_name_status", nullable = false, length = 16) private String realNameStatus = "UNVERIFIED";
+    @Column(name = "real_name") private String realName;
+    @Column(name = "real_name_masked", length = 32) private String realNameMasked;
+    @Column(name = "id_card_no") private String idCardNo;
+    @Column(name = "id_card_masked", length = 32) private String idCardMasked;
+    @Column(name = "id_card_hash", unique = true, length = 64) private String idCardHash;
+    @Column(name = "real_name_verified_at") private LocalDateTime realNameVerifiedAt;
+    @Column(name = "real_name_pending_until") private LocalDateTime realNamePendingUntil;
+    @Column(name = "real_name_attempts", nullable = false) private int realNameAttempts;
+    @Column(name = "real_name_reason", length = 255) private String realNameReason;
+
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public String getPhoneHash() { return phoneHash; }
+    public void setPhoneHash(String phoneHash) { this.phoneHash = phoneHash; }
+    public String getPhoneMasked() { return phoneMasked; }
+    public void setPhoneMasked(String phoneMasked) { this.phoneMasked = phoneMasked; }
+    public String getWechatOpenid() { return wechatOpenid; }
+    public void setWechatOpenid(String wechatOpenid) { this.wechatOpenid = wechatOpenid; }
+    public String getWechatUnionid() { return wechatUnionid; }
+    public void setWechatUnionid(String wechatUnionid) { this.wechatUnionid = wechatUnionid; }
+    public String getRealNameStatus() { return realNameStatus; }
+    public void setRealNameStatus(String realNameStatus) { this.realNameStatus = realNameStatus; }
+    public String getRealName() { return realName; }
+    public void setRealName(String realName) { this.realName = realName; }
+    public String getRealNameMasked() { return realNameMasked; }
+    public void setRealNameMasked(String realNameMasked) { this.realNameMasked = realNameMasked; }
+    public String getIdCardNo() { return idCardNo; }
+    public void setIdCardNo(String idCardNo) { this.idCardNo = idCardNo; }
+    public String getIdCardMasked() { return idCardMasked; }
+    public void setIdCardMasked(String idCardMasked) { this.idCardMasked = idCardMasked; }
+    public String getIdCardHash() { return idCardHash; }
+    public void setIdCardHash(String idCardHash) { this.idCardHash = idCardHash; }
+    public LocalDateTime getRealNameVerifiedAt() { return realNameVerifiedAt; }
+    public void setRealNameVerifiedAt(LocalDateTime realNameVerifiedAt) { this.realNameVerifiedAt = realNameVerifiedAt; }
+    public LocalDateTime getRealNamePendingUntil() { return realNamePendingUntil; }
+    public void setRealNamePendingUntil(LocalDateTime realNamePendingUntil) { this.realNamePendingUntil = realNamePendingUntil; }
+    public int getRealNameAttempts() { return realNameAttempts; }
+    public void setRealNameAttempts(int realNameAttempts) { this.realNameAttempts = realNameAttempts; }
+    public String getRealNameReason() { return realNameReason; }
+    public void setRealNameReason(String realNameReason) { this.realNameReason = realNameReason; }
+
     @Column(name = "created_at", nullable = false) private LocalDateTime createdAt;
     @Column(name = "updated_at", nullable = false) private LocalDateTime updatedAt;
     @ManyToMany(fetch = FetchType.EAGER)
@@ -67,6 +135,8 @@ public class User {
     public String getId() { return id; }
     public String getUsername() { return username; }
     public String getPasswordHash() { return passwordHash; }
+    public boolean isPasswordSet() { return passwordSet; }
+    public void setPasswordSet(boolean passwordSet) { this.passwordSet = passwordSet; }
     public String getDisplayName() { return displayName; }
     public String getStatus() { return status; }
     public String getAvatar() { return avatar; }

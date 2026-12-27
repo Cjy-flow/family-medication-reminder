@@ -10,12 +10,22 @@ import java.util.List;
 /**
  * 用药档案的对外数据结构。
  *
- * 字段与前端 frontend/src/api/profiles.js 的约定保持一致；字段级契约的事实来源是
- * frontend/src/mock/services.js 的 demoListProfiles / demoCreateProfile / demoUpdateProfile
- * （docs/api-contract.md 只登记了方法+路径，没有字段定义）。
+ * 字段与小程序 miniprogram/utils/api.js 的调用约定保持一致。
+ * 注：Web 用户业务视图已下线，frontend/src/mock/services.js 不再是字段契约的事实来源；
+ * 新增字段以本文件与 docs/api-contract.md 为准。
  */
 public final class ProfileDtos {
     private ProfileDtos() { }
+
+    /** 性别码：图一只有男/女；列可空表示历史数据未填写，不需要第三个码。允许空串是为了更新接口的 ''=清空 */
+    public static final String GENDER_REGEX = "(MALE|FEMALE)?";
+
+    /** 被照护家属关系码（15 项），与 V39 的 CHECK 及小程序 format.js 保持一致；允许空串供更新清空 */
+    public static final String DEPENDENT_RELATION_REGEX =
+          "(FATHER|MOTHER|HUSBAND|WIFE|SON|DAUGHTER"
+        + "|OLDER_BROTHER|YOUNGER_BROTHER|OLDER_SISTER|YOUNGER_SISTER"
+        + "|PATERNAL_GRANDFATHER|PATERNAL_GRANDMOTHER"
+        + "|MATERNAL_GRANDFATHER|MATERNAL_GRANDMOTHER|OTHER)?";
 
     /**
      * 档案视图。
@@ -28,7 +38,14 @@ public final class ProfileDtos {
         String id,
         String profileType,
         String displayName,
+        // 档案对应人员的姓名，与档案名称（用于区分多份档案）是两个概念
+        String personName,
         String birthDate,
+        // 人口学字段：性别 / 身高（厘米，保留两位小数）/ 被照护家属关系码
+        String gender,
+        String heightCm,
+        String weightKg,
+        String dependentRelation,
         // 病史与过敏史只给"能看档案"的人；前端的相互作用与问答提示都依赖这两项
         String medicalHistory,
         String allergyHistory,
@@ -45,18 +62,39 @@ public final class ProfileDtos {
         @JsonProperty("isOwner") boolean isOwner,
 
         String relationLabel,
-        List<String> editableFields) { }
+        List<String> editableFields,
+        /**
+         * 当前账号在这份档案上仍有效的授权码；本人的档案返回空数组（本人天然拥有全部权限）。
+         *
+         * 下发它是为了让「为家人代录」能列出"我有代建计划权限的家人"，
+         * 而不是让前端去猜——权限判定只有服务端一处。
+         */
+        List<String> authorizations) { }
 
     public record CreateProfileRequest(
-        @NotBlank(message = "请填写档案名称")
-        @Size(max = 100, message = "档案名称不能超过 100 字")
-        String displayName,
+        // 姓名必填：档案要能对应到一个具体的人，而不是只有一个档案标题
+        @NotBlank(message = "请填写姓名")
+        @Size(max = 50, message = "姓名不能超过 50 字")
+        String personName,
 
-        // 不填按 SELF 处理，与前端行为一致
-        @Pattern(regexp = "SELF|DEPENDENT|MIXED", message = "档案类型不合法")
+        // 不填按 SELF 处理，与前端行为一致；只保留本人型与被照护型
+        @Pattern(regexp = "SELF|DEPENDENT", message = "档案类型不合法")
         String profileType,
 
         String birthDate,
+
+        // 性别必填；@Pattern 对 null 放行，但 @NotBlank 要求显式选择
+        @NotBlank(message = "请选择性别")
+        @Pattern(regexp = GENDER_REGEX, message = "性别不合法")
+        String gender,
+
+        // 选填，服务层校验小数位数和范围
+        String heightCm,
+        String weightKg,
+
+        // 家属关系：@Pattern 对 null 放行（SELF 不传）；DEPENDENT 必填由服务层条件校验
+        @Pattern(regexp = DEPENDENT_RELATION_REGEX, message = "家属关系不合法")
+        String dependentRelation,
 
         @Size(max = 2000, message = "病史不能超过 2000 字")
         String medicalHistory,
@@ -73,19 +111,39 @@ public final class ProfileDtos {
         // 创建原因必填并写入审计：档案归属与建立依据必须可追溯
         @NotBlank(message = "请填写创建原因，供审计留痕")
         @Size(max = 300, message = "创建原因不能超过 300 字")
-        String creationReason) { }
+        String creationReason,
+        @Size(max = 36) String draftId) { }
+
+    public record DraftForm(
+        @Size(max = 14) java.util.Map<String, @Size(max = 2000) String> form,
+        @Size(max = 5) List<@Size(max = 20) String> medicalTags,
+        @Size(max = 5) List<@Size(max = 20) String> allergyTags) { }
+    public record DraftSummary(String id, String displayName) { }
+    public record DraftResponse(String id, DraftForm data) { }
 
     /**
      * 修改请求。字段可缺省表示"本次不改这一项"，
      * 服务层逐字段比对后只更新真正变化的字段，并把「哪一项从什么改成什么」写入审计。
      */
     public record UpdateProfileRequest(
+        // null = 本次不改；只接受 SELF / DEPENDENT（null 放行，供不涉及类型的编辑）
+        @Pattern(regexp = "SELF|DEPENDENT", message = "档案类型不合法")
+        String profileType,
         String displayName,
+        @Size(max = 50, message = "姓名不能超过 50 字")
+        String personName,
         String birthDate,
         String medicalHistory,
         String allergyHistory,
         String emergencyContactName,
-        String emergencyContactPhoneMasked) { }
+        String emergencyContactPhoneMasked,
+        // null = 本次不改；'' = 清空（性别/关系除外：DEPENDENT 的关系不允许清空）
+        @Pattern(regexp = GENDER_REGEX, message = "性别不合法")
+        String gender,
+        String heightCm,
+        String weightKg,
+        @Pattern(regexp = DEPENDENT_RELATION_REGEX, message = "家属关系不合法")
+        String dependentRelation) { }
 
     /**
      * 修改结果。
@@ -97,7 +155,12 @@ public final class ProfileDtos {
         String id,
         String profileType,
         String displayName,
+        String personName,
         String birthDate,
+        String gender,
+        String heightCm,
+        String weightKg,
+        String dependentRelation,
         String medicalHistory,
         String allergyHistory,
         String ownerUserId,
@@ -110,6 +173,7 @@ public final class ProfileDtos {
         @JsonProperty("isOwner") boolean isOwner,
         String relationLabel,
         List<String> editableFields,
+        List<String> authorizations,
         boolean changed,
         List<String> changes) { }
 

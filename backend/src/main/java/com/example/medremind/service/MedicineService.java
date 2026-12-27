@@ -13,8 +13,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 药品目录业务。只读，不需要审计。
+ * 药品目录业务。面向普通用户的查询是只读的，不需要审计。
  *
+ * 药品目录的写操作（新建、修改、上下架）统一走 AdminService，由管理端专用接口承载，
+ * 并逐笔记录审计；这里只负责"已发布药品"的检索与展示，不提供任何写入口。
  * 药品目录是所有登录用户共享的公共资料（不是某个人的数据），所以这里不做档案级权限过滤；
  * 与说明书同源的逻辑见 ai/AiAuthorizedContextRepository 的 appendLeaflets——
  * 那边取的是同样的"已发布药品 + 已发布说明书"，两处条件必须一致，
@@ -76,6 +78,7 @@ public class MedicineService {
 
         return new MedicineDtos.MedicineResponse(
             row.id(), row.displayName(), row.genericName(), row.barcode(), row.categoryType(), row.categoryName(),
-            row.categoryVersion(), row.status(), row.special(), row.specialBasis(), leaflet);
+            row.categoryVersion(), row.status(), row.spec(), row.batchNo(), row.applicablePopulation(),
+            row.special(), row.specialBasis(), leaflet);
     }
 }

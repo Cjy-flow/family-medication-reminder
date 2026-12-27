@@ -2,6 +2,8 @@ package com.example.medremind.service;
 
 import com.example.medremind.domain.User;
 import com.example.medremind.dto.ReminderDtos;
+import com.example.medremind.repository.ProfileMedicineRepository;
+import com.example.medremind.repository.ProfileMedicineRepository.ProfileMedicineRow;
 import com.example.medremind.repository.ReminderRepository;
 import com.example.medremind.repository.ReminderRepository.PlanInventory;
 import com.example.medremind.repository.ReminderRepository.TaskRow;
@@ -35,21 +37,19 @@ import java.util.Set;
 @Service
 public class StatisticsService {
 
-    private static final int MIN_MISSED_WINDOW_MINUTES = 5;
-    private static final int MAX_MISSED_WINDOW_MINUTES = 1440;
     private static final int DEFAULT_EXPIRY_DAYS = 30;
     private static final String DISCLAIMER =
         "统计来自已登记的服药记录与计划排期；未登记不代表未服药。剩余量与耗尽天数为估算值，请以实际药盒为准。";
 
     private final ReminderRepository reminders;
     private final MedicationProfileService profiles;
-    private final ReminderPreferenceService prefs;
+    private final ProfileMedicineRepository profileMedicines;
 
     public StatisticsService(ReminderRepository reminders, MedicationProfileService profiles,
-                             ReminderPreferenceService prefs) {
+                             ProfileMedicineRepository profileMedicines) {
         this.reminders = reminders;
         this.profiles = profiles;
-        this.prefs = prefs;
+        this.profileMedicines = profileMedicines;
     }
 
     /* ------------------------------ 有效期预警 ------------------------------ */
@@ -67,16 +67,35 @@ public class StatisticsService {
         LocalDate today = LocalDate.now();
         LocalDate limit = today.plusDays(days);
         List<ReminderDtos.ExpiringPlan> items = new ArrayList<>();
+        var byPlan = reminders.expiryBoxes(target).stream().collect(java.util.stream.Collectors.groupingBy(
+            com.example.medremind.repository.ReminderRepository.ExpiryBox::planId));
         for (PlanInventory inventory : reminders.planInventories(target)) {
-            if (inventory.expiryDate() == null || inventory.remainingQuantity() != null
-                && inventory.remainingQuantity().signum() <= 0) continue;
-            LocalDate expiry = LocalDate.parse(inventory.expiryDate());
-            if (expiry.isAfter(limit)) continue;
+            var boxes = byPlan.get(inventory.planId());
+            if (boxes == null) {
+                if (inventory.expiryDate()==null) continue;
+                boxes = List.of(new com.example.medremind.repository.ReminderRepository.ExpiryBox(
+                    inventory.planId(),inventory.planId(),inventory.expiryDate(),inventory.remainingQuantity(),inventory.quantityUnit()));
+            }
+            for (var box : boxes) {
+                if (box.quantity()!=null && box.quantity().signum()<=0) continue;
+                LocalDate expiry = LocalDate.parse(box.date());
+                if (expiry.isAfter(limit)) continue;
+                items.add(new ReminderDtos.ExpiringPlan(
+                    inventory.planId(), target, profileName, inventory.medicineId(), inventory.medicineName(),
+                    inventory.dosageText(), box.date(), (int) ChronoUnit.DAYS.between(today, expiry),
+                    box.quantity(),box.unit(),"PLAN",box.recordId()));
+            }
+        }
+        // 档案内药品资料（V38）：没有用药计划也能维护药品与有效期，同样进入 30 天预警。
+        // planId 用 "pm-"+id 保证前端 wx:key 唯一；无库存语义，remaining/unit 留空。
+        for (ProfileMedicineRow row : profileMedicines.findExpiringByProfile(target, days)) {
+            LocalDate expiry = LocalDate.parse(row.expiryDate());
             items.add(new ReminderDtos.ExpiringPlan(
-                inventory.planId(), target, profileName, inventory.medicineId(), inventory.medicineName(),
-                inventory.dosageText(), inventory.expiryDate(),
+                "pm-" + row.id(), target, profileName, row.medicineId(), row.displayName(),
+                null, row.expiryDate(),
                 (int) ChronoUnit.DAYS.between(today, expiry),
-                inventory.remainingQuantity(), inventory.quantityUnit()));
+                null, null,
+                "MEDICINE", row.id()));
         }
         items.sort(Comparator.comparingInt(ReminderDtos.ExpiringPlan::daysToExpiry));
         return new ReminderDtos.ExpiringResponse(items, days);
@@ -103,11 +122,8 @@ public class StatisticsService {
         }
         String profileName = profiles.list(user).stream()
             .filter(p -> p.id().equals(target)).map(p -> p.displayName()).findFirst().orElse("");
-        // 与日历、延后窗口、扫描任务共用档案有效负责人的阈值；请求字段仅为兼容旧客户端保留
-        int window = clamp(prefs.autoMinutesForProfile(target),
-            MIN_MISSED_WINDOW_MINUTES, MAX_MISSED_WINDOW_MINUTES);
-
-        Tally tally = tally(target, start, end, window);
+        // 以任务实际状态为准。扫描延迟时，预警后的 30 分钟内仍属待确认。
+        Tally tally = tally(target, start, end);
         List<PlanInventory> inventories = reminders.planInventories(target);
         Map<String, int[]> byPlan = tally.byPlan();
 
@@ -165,7 +181,7 @@ public class StatisticsService {
     private record Tally(int expected, int taken, int missed, int skipped, int pending, int activeDays,
                          Double rate, Map<String, int[]> byPlan, Map<String, TaskRow> samples) { }
 
-    private Tally tally(String profileId, LocalDate from, LocalDate to, int window) {
+    private Tally tally(String profileId, LocalDate from, LocalDate to) {
         List<TaskRow> range = reminders.findTasksBetween(profileId, from.atStartOfDay(),
             to.plusDays(1).atStartOfDay());
         if (range.isEmpty()) {
@@ -183,7 +199,6 @@ public class StatisticsService {
             chains.computeIfAbsent(rootId, key -> new ArrayList<>()).add(task);
         }
 
-        LocalDateTime now = LocalDateTime.now();
         Map<String, List<TaskRow>> doses = new LinkedHashMap<>();
         for (TaskRow task : range) {
             String rootId = rootId(task, byId);
@@ -205,12 +220,6 @@ public class StatisticsService {
 
             String status = doseStatus(chain);
             if (status == null) continue;
-            LocalDateTime scheduled = LocalDateTime.parse(root.scheduledAt());
-            if (("PENDING".equals(status) || "POSTPONED".equals(status))
-                && now.isAfter(scheduled.plusMinutes(window))) {
-                status = "MISSED";
-            }
-
             int[] counts = byPlan.computeIfAbsent(root.planId(), key -> new int[4]);
             samples.putIfAbsent(root.planId(), root);
             switch (status) {
@@ -236,11 +245,14 @@ public class StatisticsService {
         BigDecimal dose = inventory.doseAmount() == null ? BigDecimal.ONE : inventory.doseAmount();
         BigDecimal consumed = dose.multiply(BigDecimal.valueOf(taken)).setScale(2, RoundingMode.HALF_UP);
         BigDecimal remaining = inventory.remainingQuantity();
+        if (remaining!=null && inventory.expiryDate()!=null && LocalDate.parse(inventory.expiryDate()).isBefore(today))
+            remaining=BigDecimal.ZERO;
 
         BigDecimal daily = dose.multiply(BigDecimal.valueOf(inventory.timesPerDay()))
             .divide(BigDecimal.valueOf(inventory.intervalDays()), 4, RoundingMode.HALF_UP);
         Integer daysRemaining = null;
-        if (remaining != null && daily.signum() > 0) {
+        if (remaining != null && inventory.doseAmount()!=null && daily.signum() > 0
+            && PlanInventoryService.same(inventory.quantityUnit(),inventory.doseUnit())) {
             daysRemaining = remaining.divide(daily, 0, RoundingMode.FLOOR).intValue();
         }
 

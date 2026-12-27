@@ -38,7 +38,7 @@ public class ReminderController {
     }
 
     /**
-     * 创建 OTC 提醒。
+     * 创建用药提醒（处方药与非处方药均可）。
      *
      * 同一档案同一药品在同一时间段已有计划时返回 409 且 code=PLAN_CONFLICT——
      * 前端按 code 分支（而不是匹配文案），因为它要据此把"该怎么改"的说明常驻在表单里。
@@ -59,6 +59,31 @@ public class ReminderController {
                                         @PathVariable String id,
                                         @Valid @RequestBody ReminderDtos.ActionRequest req) {
         return reminders.act(user, id, req);
+    }
+
+    @PutMapping("/{id}/intake")
+    public ReminderDtos.ReminderItem correctIntake(@AuthenticationPrincipal User user, @PathVariable String id,
+                                                   @RequestBody ReminderDtos.CorrectIntakeRequest req) {
+        return reminders.correctIntake(user, id, req);
+    }
+
+    @GetMapping("/plans/{id}/inventory")
+    public java.util.Map<String,Object> inventory(@AuthenticationPrincipal User user, @PathVariable String id,
+            @RequestParam String profileId, @RequestParam String medicineId) {
+        return reminders.inventory(user,id,profileId,medicineId,null);
+    }
+
+    @PutMapping("/plans/{id}/inventory")
+    public java.util.Map<String,Object> saveInventory(@AuthenticationPrincipal User user, @PathVariable String id,
+            @RequestParam String profileId, @RequestParam String medicineId,
+            @RequestBody com.example.medremind.service.PlanInventoryService.Edit edit) {
+        return reminders.inventory(user,id,profileId,medicineId,edit);
+    }
+
+    @PostMapping("/plans/{id}/stock")
+    @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    public void refill(@AuthenticationPrincipal User user, @PathVariable String id, @RequestBody ReminderDtos.RefillRequest req) {
+        reminders.refill(user, id, req);
     }
 
     /**
@@ -99,8 +124,8 @@ public class ReminderController {
     /**
      * 服药日历聚合。
      *
-     * 路径 /calendar 必须放在 /{id} 之类的路径变量之前实现——这里没有 GET /{id}，
-     * 所以不存在被吃掉的问题；记下来是因为将来若补上详情接口，顺序就重要了。
+     * 路径 /calendar 必须放在 GET /{id} 之前实现，否则会被路径变量吃掉；
+     * 新增 GET 映射时都要遵守这个顺序。
      *
      * @param month 'YYYY-MM'，不合法时返回空日历（而不是偷偷换成当前月）
      * @param missedMinutes 漏服判定时长（用户本机偏好，5~1440 分钟）。
@@ -115,6 +140,17 @@ public class ReminderController {
         return reminders.calendar(user, profileId, month, missedMinutes);
     }
 
+    /**
+     * 按任务 id 取单条提醒详情——消息中心的 /reminders/{taskId} 链接指向这里。
+     *
+     * 与列表接口不同，这里不做日期/状态过滤：被自动记为漏服的剂次时间已过去，
+     * 用"今日待办"列表是找不到的。权限仍按任务所属档案校验，无权限按 404 处理。
+     */
+    @GetMapping("/{id}")
+    public ReminderDtos.ReminderItem detail(@AuthenticationPrincipal User user, @PathVariable String id) {
+        return reminders.detail(user, id);
+    }
+
     /** 换药：只改计划上的药品，历史服药记录的药名快照不受影响 */
     @PutMapping("/plans/{planId}/medicine")
     public ReminderDtos.UpdatePlanMedicineResponse updatePlanMedicine(
@@ -127,16 +163,18 @@ public class ReminderController {
      * 暂停计划：保留提醒配置，作废未来的待服剂次；已过期未确认的剂次照常走漏服逻辑。
      */
     @PostMapping("/plans/{planId}/pause")
-    public ReminderDtos.PausePlanResult pausePlan(@AuthenticationPrincipal User user, @PathVariable String planId) {
-        return reminders.pausePlan(user, planId);
+    public ReminderDtos.PausePlanResult pausePlan(@AuthenticationPrincipal User user, @PathVariable String planId,
+            @RequestParam(required=false) String profileId) {
+        return reminders.pausePlan(user, planId, profileId);
     }
 
     /**
      * 恢复已暂停的计划：按排期规则重算；暂停期间错过的剂次记为跳过（不算漏服）。
      */
     @PostMapping("/plans/{planId}/resume")
-    public ReminderDtos.ResumePlanResult resumePlan(@AuthenticationPrincipal User user, @PathVariable String planId) {
-        return reminders.resumePlan(user, planId);
+    public ReminderDtos.ResumePlanResult resumePlan(@AuthenticationPrincipal User user, @PathVariable String planId,
+            @RequestParam(required=false) String profileId) {
+        return reminders.resumePlan(user, planId, profileId);
     }
 
     /**
@@ -144,8 +182,9 @@ public class ReminderController {
      * 与 /resume 分开，是因为"未启用"与"已暂停"是两种状态，前端需要不同的操作入口与文案。
      */
     @PostMapping("/plans/{planId}/enable")
-    public ReminderDtos.ResumePlanResult enablePlan(@AuthenticationPrincipal User user, @PathVariable String planId) {
-        return reminders.enablePlan(user, planId);
+    public ReminderDtos.ResumePlanResult enablePlan(@AuthenticationPrincipal User user, @PathVariable String planId,
+            @RequestParam(required=false) String profileId) {
+        return reminders.enablePlan(user, planId, profileId);
     }
 
     /**

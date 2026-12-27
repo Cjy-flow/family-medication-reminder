@@ -2,6 +2,7 @@ package com.example.medremind.controller;
 
 import com.example.medremind.domain.User;
 import com.example.medremind.service.ReminderChannelService;
+import com.example.medremind.service.ReminderDispatch;
 import com.example.medremind.service.ReminderPreferenceService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -16,20 +17,29 @@ import java.util.*;
 public class ReminderChannelController {
     private final ReminderChannelService service;
     private final ReminderPreferenceService prefs;
-    public ReminderChannelController(ReminderChannelService service, ReminderPreferenceService prefs) {
+    private final ReminderDispatch dispatch;
+    public ReminderChannelController(ReminderChannelService service, ReminderPreferenceService prefs, ReminderDispatch dispatch) {
+        this.dispatch=dispatch;
         this.service=service;
         this.prefs=prefs;
     }
+    public record Subscription(@NotBlank @Size(max=256) String code, @NotBlank @Size(max=128) String templateId) { }
+    @PostMapping("/wechat") public void subscribe(@AuthenticationPrincipal User user, @Valid @RequestBody Subscription req) {
+        dispatch.subscribe(user,req.code(),req.templateId());
+    }
+    @DeleteMapping("/wechat") public void cancel(@AuthenticationPrincipal User user) { dispatch.cancel(user); }
     public record PhoneRequest(@NotBlank @Size(max=24) String phone) { }
     public record CodeRequest(@NotBlank @Size(max=6) String code) { }
     public record SmsRequest(boolean enabled) { }
-    public record PreferencesRequest(Integer warningMinutes, Integer autoMissedMinutes) { }
+    public record PreferencesRequest(Integer warningMinutes, Integer autoMissedMinutes,
+        Boolean doseWarningEnabled, Boolean careAlertsEnabled, Boolean snoozeEnabled,
+        Integer snoozeMinutes, Integer snoozeCount) { }
     @GetMapping public Map<String,Object> settings(@AuthenticationPrincipal User user) {return service.settings(user);}
     @GetMapping("/preferences") public Map<String,Object> preferences(@AuthenticationPrincipal User user) {return prefs.current(user);}
     @PutMapping("/preferences") public void updatePreferences(@AuthenticationPrincipal User user,
                                                               @RequestBody PreferencesRequest req) {
-        prefs.update(user, req.warningMinutes() == null ? 0 : req.warningMinutes(),
-            req.autoMissedMinutes() == null ? 0 : req.autoMissedMinutes());
+        prefs.updateRules(user, req.warningMinutes(), req.autoMissedMinutes(), req.doseWarningEnabled(),
+            req.careAlertsEnabled(), req.snoozeEnabled(), req.snoozeMinutes(), req.snoozeCount());
     }
     @PostMapping("/phone-code") public void code(@AuthenticationPrincipal User user,@Valid @RequestBody PhoneRequest req) {service.requestCode(user,req.phone());}
     @PostMapping("/verify-phone") public void verify(@AuthenticationPrincipal User user,@Valid @RequestBody CodeRequest req) {service.verify(user,req.code());}

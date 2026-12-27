@@ -558,4 +558,417 @@ public class AdminService {
             return null;
         }
     }
+
+    /* ============================== 管理端药品目录 ============================== */
+
+    /** 与 medicines.status 的 CHECK 约束一致 */
+    private static final Set<String> MEDICINE_STATUSES = Set.of("DRAFT", "PUBLISHED", "RETIRED");
+    /** 与 medicine_categories 的 CHECK 约束一致 */
+    private static final Set<String> CATEGORY_STATUSES = Set.of("ACTIVE", "INACTIVE");
+    private static final Set<String> CATEGORY_TYPES = Set.of("OTC", "PRESCRIPTION", "SPECIAL", "CONTROLLED");
+    /** 与 medicine_interactions 的 CHECK 约束一致 */
+    private static final Set<String> INTERACTION_RISKS = Set.of("HIGH", "MEDIUM", "LOW");
+    private static final Set<String> INTERACTION_STATUSES = Set.of("ACTIVE", "INACTIVE");
+    /** 复核动作与筛选值分开：PENDING 不是可写入的动作 */
+    private static final Set<String> REVIEW_ACTIONS = Set.of("REVIEWED", "FLAGGED");
+    private static final Set<String> REVIEW_FILTERS = Set.of("PENDING", "REVIEWED", "FLAGGED");
+    private static final Set<String> CONVERSATION_STATUSES = Set.of("ACTIVE", "CLOSED");
+
+    @Transactional(readOnly = true)
+    public List<AdminDtos.MedicineAdminItem> adminMedicines(String status, String keyword) {
+        String statusFilter = requireEnum(status, MEDICINE_STATUSES, "药品状态");
+        return repository.findAdminMedicines(statusFilter, blankToNull(keyword)).stream()
+            .map(AdminService::toMedicineAdminItem)
+            .toList();
+    }
+
+    @Transactional
+    public AdminDtos.MedicineAdminItem createMedicine(User operator, AdminDtos.MedicineAdminRequest request) {
+        String name = requireText(request.name(), "药品通用名", 160);
+        String displayName = requireText(request.displayName(), "药品展示名", 160);
+        String categoryId = requireText(request.categoryId(), "药品分类", 36);
+        AdminRepository.CategoryRow category = repository.findCategoryById(categoryId)
+            .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", "药品分类不存在", HttpStatus.BAD_REQUEST));
+        String status = requireEnum(request.status() == null ? "DRAFT" : request.status(),
+            MEDICINE_STATUSES, "药品状态");
+        String barcode = normalizeBarcode(request.barcode());
+        if (barcode != null) checkBarcode(barcode, null);
+
+        String id = UUID.randomUUID().toString();
+        try {
+            repository.insertMedicine(id, name, displayName, categoryId, category.activeVersion(),
+                barcode, optionalText(request.spec(), 120, "规格"),
+                optionalText(request.batchNo(), 64, "批号"),
+                optionalText(request.applicablePopulation(), 200, "适用人群"),
+                normalizeExpiryDate(request.expiryDate()), status, operator.getId());
+        } catch (DataIntegrityViolationException exception) {
+            // 先查后写在并发下仍可能撞唯一键；这里把数据库冲突翻译成稳定的业务码
+            if (barcode != null) throw barcodeExists();
+            throw exception;
+        }
+        audit.record(operator, "ADMIN_MEDICINE_CREATE", "药品目录", id, "SUCCESS",
+            Map.of("targetName", displayName, "detail", "管理员新建药品：" + name));
+        return loadMedicine(id);
+    }
+
+    /**
+     * 编辑药品。状态不走这里：上下架有独立接口并单独记审计，
+     * 否则一次"改个错别字"的编辑也会被算成上下架，审计就失去区分能力。
+     */
+    @Transactional
+    public AdminDtos.MedicineAdminItem updateMedicine(User operator, String id,
+                                                      AdminDtos.MedicineAdminRequest request) {
+        AdminRepository.MedicineAdminRow current = repository.findAdminMedicineById(id)
+            .orElseThrow(() -> new BusinessException("MEDICINE_NOT_FOUND", "药品不存在", HttpStatus.NOT_FOUND));
+        String name = requireText(request.name(), "药品通用名", 160);
+        String displayName = requireText(request.displayName(), "药品展示名", 160);
+        String categoryId = requireText(request.categoryId(), "药品分类", 36);
+        AdminRepository.CategoryRow category = repository.findCategoryById(categoryId)
+            .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", "药品分类不存在", HttpStatus.BAD_REQUEST));
+        String barcode = normalizeBarcode(request.barcode());
+        if (barcode != null) checkBarcode(barcode, id);
+
+        try {
+            if (repository.updateMedicine(id, name, displayName, categoryId, category.activeVersion(),
+                barcode, optionalText(request.spec(), 120, "规格"),
+                optionalText(request.batchNo(), 64, "批号"),
+                optionalText(request.applicablePopulation(), 200, "适用人群"),
+                normalizeExpiryDate(request.expiryDate())) == 0) {
+                throw new BusinessException("MEDICINE_NOT_FOUND", "药品不存在", HttpStatus.NOT_FOUND);
+            }
+        } catch (DataIntegrityViolationException exception) {
+            if (barcode != null) throw barcodeExists();
+            throw exception;
+        }
+        audit.record(operator, "ADMIN_MEDICINE_UPDATE", "药品目录", id, "SUCCESS",
+            Map.of("targetName", displayName, "detail", "管理员编辑药品：" + current.name() + " → " + name));
+        return loadMedicine(id);
+    }
+
+    @Transactional
+    public AdminDtos.MedicineAdminItem changeMedicineStatus(User operator, String id,
+                                                            AdminDtos.MedicineStatusRequest request) {
+        String status = requireEnum(request.status(), MEDICINE_STATUSES, "药品状态");
+        AdminRepository.MedicineAdminRow current = repository.findAdminMedicineById(id)
+            .orElseThrow(() -> new BusinessException("MEDICINE_NOT_FOUND", "药品不存在", HttpStatus.NOT_FOUND));
+        if (status.equals(current.status())) return toMedicineAdminItem(current);
+        if (repository.updateMedicineStatus(id, status) == 0) {
+            throw new BusinessException("MEDICINE_NOT_FOUND", "药品不存在", HttpStatus.NOT_FOUND);
+        }
+        audit.record(operator, "ADMIN_MEDICINE_STATUS", "药品目录", id, "SUCCESS",
+            Map.of("targetName", current.displayName(),
+                "detail", "药品状态：" + current.status() + " → " + status));
+        return loadMedicine(id);
+    }
+
+    private AdminDtos.MedicineAdminItem loadMedicine(String id) {
+        return repository.findAdminMedicineById(id)
+            .map(AdminService::toMedicineAdminItem)
+            .orElseThrow(() -> new BusinessException("MEDICINE_NOT_FOUND", "药品不存在", HttpStatus.NOT_FOUND));
+    }
+
+    private static AdminDtos.MedicineAdminItem toMedicineAdminItem(AdminRepository.MedicineAdminRow row) {
+        return new AdminDtos.MedicineAdminItem(
+            row.id(), row.name(), row.displayName(), row.categoryId(), row.categoryType(), row.categoryName(),
+            row.barcode(), row.spec(), row.batchNo(), row.applicablePopulation(), row.expiryDate(), row.status());
+    }
+
+    /** 目录有效期是可选资料，但一旦填了就必须是可解析的日期；否则库里的 DATE 列会收到脏字符串。 */
+    private static String normalizeExpiryDate(String value) {
+        String text = blankToNull(value);
+        if (text == null) return null;
+        try {
+            return LocalDate.parse(text).toString();
+        } catch (Exception invalid) {
+            throw new BusinessException("INVALID_EXPIRY_DATE", "有效期格式应为 YYYY-MM-DD", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private static String normalizeBarcode(String barcode) {
+        return blankToNull(barcode);
+    }
+
+    private void checkBarcode(String barcode, String excludeId) {
+        if (repository.countMedicinesByBarcode(barcode, excludeId) > 0) throw barcodeExists();
+    }
+
+    private static BusinessException barcodeExists() {
+        return new BusinessException("BARCODE_EXISTS", "药品条码已存在", HttpStatus.CONFLICT);
+    }
+
+    /* ------------------------------ 分类版本维护 ------------------------------ */
+
+    @Transactional(readOnly = true)
+    public List<AdminDtos.CategoryItem> medicineCategories() {
+        return repository.findCategories().stream().map(AdminService::toCategoryItem).toList();
+    }
+
+    @Transactional
+    public AdminDtos.CategoryItem saveCategory(User operator, AdminDtos.CategoryRequest request) {
+        String name = requireText(request.name(), "分类名称", 100);
+        int version = request.activeVersion();
+        if (version < 1) {
+            throw new BusinessException("INVALID_PARAMETER", "活跃版本须为正整数", HttpStatus.BAD_REQUEST);
+        }
+        String status = requireEnum(request.status() == null ? "ACTIVE" : request.status(),
+            CATEGORY_STATUSES, "分类状态");
+        String categoryType = requireEnum(request.categoryType() == null ? "OTC" : request.categoryType(),
+            CATEGORY_TYPES, "分类类型");
+
+        String id = blankToNull(request.id());
+        if (id == null) {
+            String code = optionalText(request.code(), 64, "分类编码");
+            if (code == null) code = "CAT-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            String newId = UUID.randomUUID().toString();
+            try {
+                repository.insertCategory(newId, code, name, categoryType, version, status, operator.getId());
+            } catch (DataIntegrityViolationException exception) {
+                throw new BusinessException("CATEGORY_CODE_EXISTS", "分类编码已存在", HttpStatus.CONFLICT);
+            }
+            if (version > 1) insertCategoryVersionIfAbsent(newId, version, operator.getId());
+            audit.record(operator, "ADMIN_CATEGORY_CREATE", "药品分类", newId, "SUCCESS",
+                Map.of("targetName", name, "detail", "新建分类，活跃版本 v" + version));
+            return loadCategory(newId);
+        }
+
+        AdminRepository.CategoryRow current = repository.findCategoryById(id)
+            .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", "分类不存在", HttpStatus.NOT_FOUND));
+        if (repository.updateCategory(id, name, version, status) == 0) {
+            throw new BusinessException("CATEGORY_NOT_FOUND", "分类不存在", HttpStatus.NOT_FOUND);
+        }
+        if (version != current.activeVersion()) insertCategoryVersionIfAbsent(id, version, operator.getId());
+        audit.record(operator, "ADMIN_CATEGORY_UPDATE", "药品分类", id, "SUCCESS",
+            Map.of("targetName", name, "detail", "分类活跃版本 v" + current.activeVersion() + " → v" + version));
+        return loadCategory(id);
+    }
+
+    private void insertCategoryVersionIfAbsent(String categoryId, int version, String operatorId) {
+        if (repository.countCategoryVersion(categoryId, version) == 0) {
+            repository.insertCategoryVersion(UUID.randomUUID().toString(), categoryId, version, operatorId);
+        }
+    }
+
+    private AdminDtos.CategoryItem loadCategory(String id) {
+        return repository.findCategoryById(id)
+            .map(AdminService::toCategoryItem)
+            .orElseThrow(() -> new BusinessException("CATEGORY_NOT_FOUND", "分类不存在", HttpStatus.NOT_FOUND));
+    }
+
+    private static AdminDtos.CategoryItem toCategoryItem(AdminRepository.CategoryRow row) {
+        return new AdminDtos.CategoryItem(row.id(), row.name(), row.code(), row.categoryType(),
+            row.activeVersion(), row.status());
+    }
+
+    /* ------------------------------ 相互作用维护 ------------------------------ */
+
+    @Transactional(readOnly = true)
+    public List<AdminDtos.InteractionItem> interactions() {
+        return repository.findInteractions().stream().map(AdminService::toInteractionItem).toList();
+    }
+
+    @Transactional
+    public AdminDtos.InteractionItem createInteraction(User operator, AdminDtos.InteractionRequest request) {
+        String medicineId = requireDrugA(request.drugA());
+        String drugB = requireText(request.drugB(), "相互作用药品B", 160);
+        String risk = requireEnum(request.risk(), INTERACTION_RISKS, "风险等级");
+        String sourceTitle = requireText(request.sourceTitle(), "来源标题", 200);
+        String sourceVersion = requireText(request.sourceVersion(), "来源版本", 64);
+        String status = requireEnum(request.status() == null ? "ACTIVE" : request.status(),
+            INTERACTION_STATUSES, "相互作用状态");
+        // 库里 summary/advice 是 NOT NULL；接口允许省略，落库为空串而不是让数据库异常变成 500
+        String summary = optionalText(request.summary(), 500, "摘要");
+        String advice = optionalText(request.advice(), 500, "建议");
+        String id = UUID.randomUUID().toString();
+        repository.insertInteraction(id, medicineId, drugB, risk,
+            summary == null ? "" : summary, advice == null ? "" : advice,
+            sourceTitle, sourceVersion, status);
+        audit.record(operator, "ADMIN_INTERACTION_CREATE", "相互作用", id, "SUCCESS",
+            Map.of("targetName", drugB, "detail", "新增相互作用：" + risk + "，来源 " + sourceTitle + " " + sourceVersion));
+        return loadInteraction(id);
+    }
+
+    @Transactional
+    public AdminDtos.InteractionItem updateInteraction(User operator, String id,
+                                                       AdminDtos.InteractionRequest request) {
+        repository.findInteractionById(id)
+            .orElseThrow(() -> new BusinessException("INTERACTION_NOT_FOUND", "相互作用不存在", HttpStatus.NOT_FOUND));
+        String medicineId = requireDrugA(request.drugA());
+        String drugB = requireText(request.drugB(), "相互作用药品B", 160);
+        String risk = requireEnum(request.risk(), INTERACTION_RISKS, "风险等级");
+        String sourceTitle = requireText(request.sourceTitle(), "来源标题", 200);
+        String sourceVersion = requireText(request.sourceVersion(), "来源版本", 64);
+        String summary = optionalText(request.summary(), 500, "摘要");
+        String advice = optionalText(request.advice(), 500, "建议");
+        if (repository.updateInteraction(id, medicineId, drugB, risk,
+            summary == null ? "" : summary, advice == null ? "" : advice, sourceTitle, sourceVersion) == 0) {
+            throw new BusinessException("INTERACTION_NOT_FOUND", "相互作用不存在", HttpStatus.NOT_FOUND);
+        }
+        audit.record(operator, "ADMIN_INTERACTION_UPDATE", "相互作用", id, "SUCCESS",
+            Map.of("targetName", drugB, "detail", "编辑相互作用：" + sourceTitle + " " + sourceVersion));
+        return loadInteraction(id);
+    }
+
+    @Transactional
+    public AdminDtos.InteractionItem changeInteractionStatus(User operator, String id,
+                                                             AdminDtos.InteractionStatusRequest request) {
+        String status = requireEnum(request.status(), INTERACTION_STATUSES, "相互作用状态");
+        AdminRepository.InteractionAdminRow current = repository.findInteractionById(id)
+            .orElseThrow(() -> new BusinessException("INTERACTION_NOT_FOUND", "相互作用不存在", HttpStatus.NOT_FOUND));
+        if (repository.updateInteractionStatus(id, status) == 0) {
+            throw new BusinessException("INTERACTION_NOT_FOUND", "相互作用不存在", HttpStatus.NOT_FOUND);
+        }
+        audit.record(operator, "ADMIN_INTERACTION_STATUS", "相互作用", id, "SUCCESS",
+            Map.of("targetName", current.drugB(), "detail", "相互作用状态：" + current.status() + " → " + status));
+        return loadInteraction(id);
+    }
+
+    private String requireDrugA(String drugA) {
+        String value = requireText(drugA, "相互作用药品A", 160);
+        String medicineId = repository.resolveMedicineId(value);
+        if (medicineId == null) {
+            throw new BusinessException("MEDICINE_NOT_FOUND", "药品A不在目录中", HttpStatus.BAD_REQUEST);
+        }
+        return medicineId;
+    }
+
+    private AdminDtos.InteractionItem loadInteraction(String id) {
+        return repository.findInteractionById(id)
+            .map(AdminService::toInteractionItem)
+            .orElseThrow(() -> new BusinessException("INTERACTION_NOT_FOUND", "相互作用不存在", HttpStatus.NOT_FOUND));
+    }
+
+    private static AdminDtos.InteractionItem toInteractionItem(AdminRepository.InteractionAdminRow row) {
+        return new AdminDtos.InteractionItem(row.id(), row.drugA(), row.drugB(), row.risk(),
+            row.summary(), row.advice(), row.sourceTitle(), row.sourceVersion(), row.status());
+    }
+
+    /* -------------------------------- 站点公告 -------------------------------- */
+
+    @Transactional(readOnly = true)
+    public List<AdminDtos.AnnouncementItem> announcements() {
+        return repository.findAnnouncements().stream().map(AdminService::toAnnouncementItem).toList();
+    }
+
+    @Transactional
+    public AdminDtos.AnnouncementItem publishAnnouncement(User operator, AdminDtos.AnnouncementRequest request) {
+        String title = requireText(request.title(), "公告标题", 200);
+        String content = requireText(request.content(), "公告内容", 20000);
+        String id = UUID.randomUUID().toString();
+        repository.insertAnnouncement(id, title, content, operator.getId());
+        audit.record(operator, "ADMIN_ANNOUNCEMENT_PUBLISH", "站点公告", id, "SUCCESS",
+            Map.of("targetName", title, "detail", "管理员发布公告"));
+        return loadAnnouncement(id);
+    }
+
+    @Transactional
+    public AdminDtos.AnnouncementItem offlineAnnouncement(User operator, String id) {
+        AdminRepository.AnnouncementRow current = repository.findAnnouncementById(id)
+            .orElseThrow(() -> new BusinessException("ANNOUNCEMENT_NOT_FOUND", "公告不存在", HttpStatus.NOT_FOUND));
+        if ("OFFLINE".equals(current.status())) return toAnnouncementItem(current);
+        if (repository.offlineAnnouncement(id) == 0) {
+            throw new BusinessException("ANNOUNCEMENT_NOT_FOUND", "公告不存在", HttpStatus.NOT_FOUND);
+        }
+        audit.record(operator, "ADMIN_ANNOUNCEMENT_OFFLINE", "站点公告", id, "SUCCESS",
+            Map.of("targetName", current.title(), "detail", "管理员下架公告"));
+        return loadAnnouncement(id);
+    }
+
+    private AdminDtos.AnnouncementItem loadAnnouncement(String id) {
+        return repository.findAnnouncementById(id)
+            .map(AdminService::toAnnouncementItem)
+            .orElseThrow(() -> new BusinessException("ANNOUNCEMENT_NOT_FOUND", "公告不存在", HttpStatus.NOT_FOUND));
+    }
+
+    private static AdminDtos.AnnouncementItem toAnnouncementItem(AdminRepository.AnnouncementRow row) {
+        return new AdminDtos.AnnouncementItem(row.id(), row.title(), row.content(), row.status(),
+            row.publishedBy(), row.publishedAt(), row.createdAt(), row.updatedAt());
+    }
+
+    /* ------------------------------ 问答审核 ------------------------------ */
+
+    @Transactional(readOnly = true)
+    public AdminDtos.AiConversationPage aiConversations(String status, String userId, int page, int pageSize) {
+        String reviewFilter = null;
+        String conversationFilter = null;
+        String statusFilter = blankToNull(status);
+        if (statusFilter != null) {
+            if (REVIEW_FILTERS.contains(statusFilter)) reviewFilter = statusFilter;
+            else if (CONVERSATION_STATUSES.contains(statusFilter)) conversationFilter = statusFilter;
+            else throw new BusinessException("INVALID_PARAMETER", "问答状态取值不合法", HttpStatus.BAD_REQUEST);
+        }
+        String userFilter = blankToNull(userId);
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, pageSize), MAX_PAGE_SIZE);
+
+        long total = repository.countAiConversations(reviewFilter, conversationFilter, userFilter);
+        List<AdminDtos.AiConversationItem> items = repository
+            .findAiConversations(reviewFilter, conversationFilter, userFilter, safeSize, (safePage - 1) * safeSize)
+            .stream().map(AdminService::toAiConversationItem).toList();
+        return new AdminDtos.AiConversationPage(total, safePage, safeSize, items);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminDtos.AiMessageItem> aiMessages(String conversationId) {
+        repository.findAiConversationById(conversationId)
+            .orElseThrow(() -> new BusinessException("CONVERSATION_NOT_FOUND", "问答不存在", HttpStatus.NOT_FOUND));
+        return repository.findAiMessages(conversationId).stream()
+            .map(row -> new AdminDtos.AiMessageItem(row.id(), row.role(), row.content(),
+                row.refusalReason(), row.imageId(), row.createdAt()))
+            .toList();
+    }
+
+    @Transactional
+    public AdminDtos.AiConversationItem reviewAiConversation(User operator, String id,
+                                                             AdminDtos.AiConversationReviewRequest request) {
+        String status = requireEnum(request.status(), REVIEW_ACTIONS, "复核状态");
+        String note = blankToNull(request.note());
+        if (note != null && note.length() > 500) {
+            throw new BusinessException("INVALID_PARAMETER", "复核备注不能超过 500 个字符", HttpStatus.BAD_REQUEST);
+        }
+        repository.findAiConversationById(id)
+            .orElseThrow(() -> new BusinessException("CONVERSATION_NOT_FOUND", "问答不存在", HttpStatus.NOT_FOUND));
+        if (repository.updateAiReview(id, status, operator.getId(), note) == 0) {
+            throw new BusinessException("CONVERSATION_NOT_FOUND", "问答不存在", HttpStatus.NOT_FOUND);
+        }
+        // 审计只记动作与管理员自己的备注，不记问答正文——正文属于用户隐私
+        audit.record(operator, "ADMIN_AI_REVIEW", "AI问答", id, "SUCCESS",
+            Map.of("detail", "复核状态：" + status + (note == null ? "" : "，备注：" + note)));
+        return loadAiConversation(id);
+    }
+
+    @Transactional
+    public void deleteAiConversation(User operator, String id) {
+        repository.findAiConversationById(id)
+            .orElseThrow(() -> new BusinessException("CONVERSATION_NOT_FOUND", "问答不存在", HttpStatus.NOT_FOUND));
+        if (repository.deleteAiConversationCascade(id) == 0) {
+            throw new BusinessException("CONVERSATION_NOT_FOUND", "问答不存在", HttpStatus.NOT_FOUND);
+        }
+        // 审计在级联删除之后写：actor 是管理员本人，不会被删掉；正文不进审计
+        audit.record(operator, "ADMIN_AI_CONVERSATION_DELETE", "AI问答", id, "SUCCESS",
+            Map.of("detail", "管理员删除问答及其消息、图片与不再被引用的来源"));
+    }
+
+    private AdminDtos.AiConversationItem loadAiConversation(String id) {
+        return repository.findAiConversationById(id)
+            .map(AdminService::toAiConversationItem)
+            .orElseThrow(() -> new BusinessException("CONVERSATION_NOT_FOUND", "问答不存在", HttpStatus.NOT_FOUND));
+    }
+
+    private static AdminDtos.AiConversationItem toAiConversationItem(AdminRepository.AiConversationRow row) {
+        return new AdminDtos.AiConversationItem(row.id(), row.userId(), row.userName(), row.profileId(),
+            row.profileName(), row.title(), row.status(), row.reviewStatus(), row.reviewedBy(),
+            row.reviewedAt(), row.reviewNote(), row.createdAt(), row.messageCount(), row.lastUserQuestion());
+    }
+
+    /* ------------------------------ 新增辅助 ------------------------------ */
+
+    /** 可选文本：空白视为未提供，超长直接 400，避免把参数错误伪装成数据库故障。 */
+    private static String optionalText(String value, int maxLength, String fieldLabel) {
+        String trimmed = blankToNull(value);
+        if (trimmed != null && trimmed.length() > maxLength) {
+            throw new BusinessException("INVALID_PARAMETER",
+                fieldLabel + "不能超过 " + maxLength + " 个字符", HttpStatus.BAD_REQUEST);
+        }
+        return trimmed;
+    }
 }

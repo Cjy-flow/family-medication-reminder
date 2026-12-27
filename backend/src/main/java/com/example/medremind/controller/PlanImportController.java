@@ -31,6 +31,9 @@ public class PlanImportController {
     }
     @PostMapping("/plan-imports/{id}/confirm")
     public ConfirmResult confirm(@AuthenticationPrincipal User user,@PathVariable String id,@Valid @RequestBody ConfirmRequest req) { return service.confirm(user,id,req); }
+    /** 保存草稿：把核对后的候选内容与收件设置写回 PENDING 草稿，不创建计划 */
+    @PutMapping("/plan-imports/{id}")
+    public Draft updateDraft(@AuthenticationPrincipal User user,@PathVariable String id,@Valid @RequestBody UpdateDraftRequest req) { return service.updateDraft(user,id,req); }
     /** 我的待核对草稿：离开录入助手后回来继续编辑的入口 */
     @GetMapping("/plan-imports")
     public List<DraftSummary> listDrafts(@AuthenticationPrincipal User user) { return service.listDrafts(user); }
@@ -45,10 +48,23 @@ public class PlanImportController {
         var value=service.image(user,id);
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(value.mime())).cacheControl(CacheControl.noStore()).header("X-Content-Type-Options","nosniff").body(value.bytes());
     }
+    @PostMapping("/reminders/plans/{id}/revision")
+    public Map<String,Object> revise(@AuthenticationPrincipal User user,@PathVariable String id,
+                                     @Valid @RequestBody ChangeRequest req) { return service.revise(user,id,req); }
+    @PostMapping("/reminders/plans/{id}/stop")
+    public Map<String,Object> stop(@AuthenticationPrincipal User user,@PathVariable String id,
+                                   @Valid @RequestBody EndRequest req) { return service.end(user,id,req,false); }
+    @PostMapping("/reminders/plans/{id}/withdraw")
+    public Map<String,Object> withdraw(@AuthenticationPrincipal User user,@PathVariable String id,
+                                       @Valid @RequestBody EndRequest req) { return service.end(user,id,req,true); }
     @GetMapping("/plan-codes")
     public List<Map<String,Object>> planCodes(@AuthenticationPrincipal User user) { return service.planCodes(user); }
     @GetMapping("/plan-invitations/{code}")
     public Map<String,Object> preview(@AuthenticationPrincipal User user,@PathVariable String code) { return service.preview(user,code); }
+    @PostMapping("/plan-invitations/{code}/reject")
+    public void reject(@AuthenticationPrincipal User user,@PathVariable String code) { service.closeInvitation(user,code,false); }
+    @PostMapping("/plan-invitations/{id}/withdraw")
+    public void withdraw(@AuthenticationPrincipal User user,@PathVariable String id) { service.closeInvitation(user,id,true); }
     @PostMapping("/plan-invitations/{code}/accept")
     public ConfirmResult accept(@AuthenticationPrincipal User user,@PathVariable String code,@Valid @RequestBody AcceptRequest req) { return service.accept(user,code,req); }
     @GetMapping("/plans/{id}/origin")

@@ -39,6 +39,11 @@ public final class MedicineDtos {
         int categoryVersion,
         String status,
 
+        // V34 新增的三个可选字段：未登记时整项省略，避免前端渲染出空行
+        @JsonInclude(JsonInclude.Include.NON_NULL) String spec,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String batchNo,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String applicablePopulation,
+
         // 冠以 @JsonProperty 是必须的：Jackson 处理 record 的布尔成员时，
         // 访问器 isSpecial() 会被当成 getter，属性名有被推断成 special 的可能。
         // 那样前端读 findings.isSpecial 会拿到 undefined，而且不会报错——静默失效最难查。

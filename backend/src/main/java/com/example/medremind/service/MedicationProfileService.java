@@ -5,6 +5,8 @@ import com.example.medremind.domain.User;
 import com.example.medremind.dto.ProfileDtos;
 import com.example.medremind.exception.BusinessException;
 import com.example.medremind.repository.MedicationProfileRepository;
+import com.example.medremind.repository.ProfileMedicineRepository;
+import com.example.medremind.repository.ProfileMedicineRepository.ProfileMedicineRow;
 import com.example.medremind.repository.UserRepository;
 import com.example.medremind.repository.MedicationProfileRepository.ProfileRow;
 import org.springframework.http.HttpStatus;
@@ -12,6 +14,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.math.BigDecimal;
+import java.util.regex.Pattern;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,35 +39,49 @@ import java.util.UUID;
 public class MedicationProfileService {
 
     private static final List<String> OWNER_EDITABLE =
-        List.of("displayName", "birthDate", "medicalHistory", "allergyHistory",
-            "emergencyContactName", "emergencyContactPhoneMasked");
+        List.of("displayName", "personName", "birthDate", "medicalHistory", "allergyHistory",
+            "emergencyContactName", "emergencyContactPhoneMasked",
+            "gender", "heightCm", "weightKg", "dependentRelation");
+    // 被授权家属仍只能改紧急联系人，性别/身高/家属关系不在此列
     private static final List<String> CONTACT_EDITABLE =
         List.of("emergencyContactName", "emergencyContactPhoneMasked");
 
     private static final Map<String, String> FIELD_LABELS = new LinkedHashMap<>() {{
+        put("profileType", "档案类型");
         put("displayName", "档案名称");
+        put("personName", "姓名");
         put("birthDate", "出生日期");
         put("medicalHistory", "病史");
         put("allergyHistory", "过敏史");
         put("emergencyContactName", "紧急联系人");
         put("emergencyContactPhoneMasked", "联系方式");
+        put("gender", "性别");
+        put("heightCm", "身高");
+        put("weightKg", "体重");
+        put("dependentRelation", "家属关系");
     }};
 
     private final MedicationProfileRepository profiles;
+    private final ProfileMedicineRepository medicines;
     private final AuditService audit;
     private final UserRepository users;
 
-    public MedicationProfileService(MedicationProfileRepository profiles, AuditService audit, UserRepository users) {
+    private final MedicationProfileDraftService drafts;
+
+    public MedicationProfileService(MedicationProfileRepository profiles, ProfileMedicineRepository medicines,
+                                    AuditService audit, UserRepository users, MedicationProfileDraftService drafts) {
         this.profiles = profiles;
+        this.medicines = medicines;
         this.audit = audit;
         this.users = users;
+        this.drafts = drafts;
     }
 
     /* --------------------------------- 查询 --------------------------------- */
 
     @Transactional(readOnly = true)
     public List<ProfileDtos.ProfileResponse> list(User user) {
-        List<ProfileRow> rows = accessible(user);
+        List<ProfileRow> rows = visible(user);
         List<ProfileDtos.ProfileResponse> result = new ArrayList<>(rows.size());
         for (ProfileRow row : rows) {
             result.add(toResponse(row, user));
@@ -80,6 +99,12 @@ public class MedicationProfileService {
     private List<ProfileRow> accessible(User user) {
         // 管理员身份不自动获得个人医疗数据；管理操作走专用管理接口。
         return profiles.findAccessibleByUser(user.getId());
+    }
+
+    private List<ProfileRow> visible(User user) {
+        var unique = new java.util.LinkedHashMap<String, ProfileRow>();
+        accessible(user).forEach(row -> unique.putIfAbsent(row.id(), row));
+        return List.copyOf(unique.values());
     }
 
     public boolean hasPermission(User user, String profileId, String permission) {
@@ -134,23 +159,69 @@ public class MedicationProfileService {
             && (user.getId().equals(profile.ownerUserId()) || user.getId().equals(profile.primaryContactUserId()));
     }
 
-    /* ------------------------------ 当前用药档案 ------------------------------ */
+    public boolean isPersonalProfile(User user, String profileId) {
+        return isPersonalProfile(user, profiles.findById(profileId));
+    }
+
+    private boolean isPersonalProfile(User user, ProfileRow profile) {
+        return profile != null && "ACTIVE".equals(profile.status())
+            && user.getId().equals(profile.ownerUserId());
+    }
+
+    public boolean isMaintainedDependent(User user, String profileId) {
+        ProfileRow profile = profiles.findById(profileId);
+        return profile != null && "ACTIVE".equals(profile.status()) && "DEPENDENT".equals(profile.profileType())
+            && profile.ownerUserId() == null && user.getId().equals(profile.primaryContactUserId());
+    }
+
+    /* ------------------------- 家属代写档案的转交 ------------------------- */
 
     /**
-     * 解析账号当前的用药档案 id，供登录响应与 /me 使用。
+     * 校验「申请照护时附带的档案」。
      *
-     * 每次读取都重新校验是否仍在可访问范围内，而不是直接返回库里存的那个 id：
-     * 照护授权被撤销、档案被归档之后，存下来的 id 会变成一个"看不见却仍指向它"的悬空选择。
-     * 前端拿它去拉提醒只会得到一片空白——用户看到的是"数据不见了"而不是"权限变了"，
-     * 排查方向会被彻底带偏。失效时回退到第一条可访问档案；一条都没有则返回 null。
+     * 只允许附带由当前用户作为主要联系人维护的被照护型档案。
      */
+    public ProfileRow requireOfferedProfile(User user, String profileId) {
+        ProfileRow profile = profiles.findById(profileId);
+        if (profile == null || !"ACTIVE".equals(profile.status())) {
+            throw new BusinessException("OFFERED_PROFILE_NOT_FOUND", "要附带的用药档案不存在或已归档", HttpStatus.NOT_FOUND);
+        }
+        if (!isMaintainedDependent(user, profileId) || profiles.wasTransferred(profileId)) {
+            throw new BusinessException("OFFERED_PROFILE_FORBIDDEN", "请选择自己维护且尚未交接的照护档案", HttpStatus.FORBIDDEN);
+        }
+        return profile;
+    }
+
+    @Transactional
+    public String receiveOfferedProfile(User target, String id, String requesterId) {
+        if (profiles.wasTransferred(id) || !profiles.claimDependent(id, requesterId, target.getId())) {
+            throw new BusinessException("OFFERED_PROFILE_INVALID", "档案已交接或归属已变化，请刷新后核对", HttpStatus.CONFLICT);
+        }
+        audit.record(target, "PROFILE_RECEIVE_OFFERED", "用药档案", id, "SUCCESS", Map.of("requesterId", requesterId));
+        return id;
+    }
+
+    /**
+     * 该账号能否维护指定档案下的药品资料。
+     *
+     * 只有档案所有者或主要联系人可写；被授权家属只读（与"不把 id 是否存在变成可探测信息"一致，
+     * 越权按 404 处理）。不复用 requireAccessible：那个方法允许授权家属访问，权限口径不同。
+     * 不新增权限码，避免改 care_authorizations.permission_code 的 CHECK 约束。
+     */
+    public void requireManageMedicines(User user, String profileId) {
+        if (!isOwnProfile(user, profileId)) {
+            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+        }
+    }
+
+    /* ------------------------------ 当前用药档案 ------------------------------ */
+
     @Transactional(readOnly = true)
     public String resolveCurrentProfileId(User user) {
-        List<ProfileRow> rows = accessible(user);
-        if (rows.isEmpty()) return null;
-        String stored = user.getCurrentProfileId();
-        boolean stillAccessible = stored != null && rows.stream().anyMatch(row -> stored.equals(row.id()));
-        return stillAccessible ? stored : rows.get(0).id();
+        return accessible(user).stream().filter(row -> isPersonalProfile(user, row))
+            .sorted(java.util.Comparator.comparingInt(row -> row.id().equals(user.getCurrentProfileId()) ? 0
+                : "SELF".equals(row.profileType()) ? 1 : 2))
+            .findFirst().map(ProfileRow::id).orElse(null);
     }
 
     /**
@@ -161,13 +232,17 @@ public class MedicationProfileService {
      */
     @Transactional
     public ProfileDtos.SwitchProfileResponse switchCurrentProfile(User user, String profileId) {
-        ProfileRow target = accessible(user).stream()
+        ProfileRow target = visible(user).stream()
             .filter(row -> row.id().equals(profileId))
             .findFirst()
             // 与 update 保持一致：不区分"不存在"与"无权限"，避免这个接口被用来探测档案是否存在
             .orElseThrow(() -> new BusinessException("PROFILE_NOT_FOUND",
                 "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND));
 
+        if (!isPersonalProfile(user, target)) {
+            throw new BusinessException("PROFILE_NOT_PERSONAL", "照护档案不能设为本人档案，请在档案管理中查看",
+                HttpStatus.FORBIDDEN);
+        }
         users.updateCurrentProfile(user.getId(), target.id());
 
         // 切换会改变之后所有操作的归属对象，处于权限边界上，必须留痕
@@ -182,20 +257,53 @@ public class MedicationProfileService {
     @Transactional
     public ProfileDtos.ProfileResponse create(User user, ProfileDtos.CreateProfileRequest req) {
         String profileType = (req.profileType() == null || req.profileType().isBlank()) ? "SELF" : req.profileType();
-        String displayName = req.displayName().trim();
+        // 一个账号只能有一份本人型档案：否则「当前档案」「计划归属」「统计口径」都会分叉。
+        // 为家人/老人建档必须选被照护型，这条约束在更新接口里同样生效。
+        if ("SELF".equals(profileType) && profiles.countActiveSelfProfiles(user.getId()) > 0) {
+            throw new BusinessException("SELF_PROFILE_EXISTS", "你已有本人型档案；为家人建档请选择被照护型",
+                HttpStatus.CONFLICT);
+        }
+        String personName = blankToNull(req.personName());
+        if (personName == null) throw new BusinessException("INVALID_PERSON_NAME", "请填写姓名", HttpStatus.BAD_REQUEST);
+        String displayName = personName + "的用药档案";
         String creationReason = req.creationReason().trim();
+
+        // 家属关系：仅被照护型必填；本人型强制置 null，忽略前端误传
+        String dependentRelation;
+        if ("DEPENDENT".equals(profileType)) {
+            dependentRelation = blankToNull(req.dependentRelation());
+            if (dependentRelation == null) {
+                throw new BusinessException("DEPENDENT_RELATION_REQUIRED", "请选择被照护家属关系", HttpStatus.BAD_REQUEST);
+            }
+        } else {
+            dependentRelation = null;
+        }
+        String contactName = blankToNull(req.emergencyContactName());
+        String contactPhone = blankToNull(req.emergencyContactPhoneMasked());
+        if ("DEPENDENT".equals(profileType) && (contactName == null || contactPhone == null)) {
+            throw new BusinessException("EMERGENCY_CONTACT_REQUIRED", "请填写紧急联系人姓名和手机号", HttpStatus.BAD_REQUEST);
+        }
+        if (contactPhone != null) contactPhone = PhoneNumbers.normalize(contactPhone);
+        String birthDate = normalizeBirthDate(req.birthDate());
+        BigDecimal height = normalizeMeasurement(req.heightCm(), "身高", "INVALID_HEIGHT");
+        BigDecimal weight = normalizeMeasurement(req.weightKg(), "体重", "INVALID_WEIGHT");
+        String draftId = blankToNull(req.draftId());
+        if (draftId != null) drafts.lockForPromotion(user, draftId);
 
         String id = UUID.randomUUID().toString();
         // 只有"本人档案"才把所有权记在自己名下；被照护档案归属为空，靠主要联系人建立关联
         String ownerUserId = "SELF".equals(profileType) ? user.getId() : null;
 
-        profiles.insert(id, ownerUserId, profileType, displayName, normalizeBirthDate(req.birthDate()),
+        profiles.insert(id, ownerUserId, profileType, displayName, personName, birthDate,
+            blankToNull(req.gender()), height, weight, dependentRelation,
             blankToNull(req.medicalHistory()), blankToNull(req.allergyHistory()),
-            user.getId(), blankToNull(req.emergencyContactName()), blankToNull(req.emergencyContactPhoneMasked()),
-            user.getId(), creationReason);
+            user.getId(), contactName, contactPhone,
+            user.getId(), creationReason, null);
 
+        if (draftId != null) drafts.removePromoted(user, draftId);
         audit.record(user, "PROFILE_CREATE", "用药档案", id, "SUCCESS",
-            Map.of("displayName", displayName, "profileType", profileType, "creationReason", creationReason));
+            Map.of("displayName", displayName, "personName", personName,
+                "profileType", profileType, "creationReason", creationReason));
 
         return toResponse(profiles.findById(id), user);
     }
@@ -226,41 +334,93 @@ public class MedicationProfileService {
             throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
         }
 
+        String targetType = blankToNull(req.profileType()) == null ? profile.profileType() : req.profileType();
+        if (!targetType.equals(profile.profileType())) {
+            throw new BusinessException("PROFILE_TYPE_IMMUTABLE", "档案创建后不能更改归属类型，请单独建立对应档案",
+                HttpStatus.CONFLICT);
+        }
+
         Map<String, String> submitted = new LinkedHashMap<>();
+        submitted.put("profileType", req.profileType());
         submitted.put("displayName", req.displayName());
+        submitted.put("personName", req.personName());
         submitted.put("birthDate", req.birthDate());
         submitted.put("medicalHistory", req.medicalHistory());
         submitted.put("allergyHistory", req.allergyHistory());
         submitted.put("emergencyContactName", req.emergencyContactName());
         submitted.put("emergencyContactPhoneMasked", req.emergencyContactPhoneMasked());
+        submitted.put("gender", req.gender());
+        submitted.put("heightCm", req.heightCm());
+        submitted.put("weightKg", req.weightKg());
+        submitted.put("dependentRelation", req.dependentRelation());
 
         Map<String, String> current = new LinkedHashMap<>();
+        current.put("profileType", profile.profileType());
         current.put("displayName", profile.displayName());
+        current.put("personName", profile.personName());
         current.put("birthDate", profile.birthDate());
         current.put("medicalHistory", profile.medicalHistory());
         current.put("allergyHistory", profile.allergyHistory());
         current.put("emergencyContactName", profile.emergencyContactName());
         current.put("emergencyContactPhoneMasked", profile.emergencyContactPhoneMasked());
+        current.put("gender", profile.gender());
+        current.put("heightCm", formatMeasurement(profile.heightCm()));
+        current.put("weightKg", formatMeasurement(profile.weightKg()));
+        current.put("dependentRelation", profile.dependentRelation());
 
         List<String> changes = new ArrayList<>();
         Map<String, String> next = new LinkedHashMap<>(current);
         for (String field : allowed) {
             String raw = submitted.get(field);
+            // 本人型恒无家属关系：即使请求没带 dependentRelation，也要把旧关系清空，
+            // 否则 SELF 档案会残留一个"家属关系"，展示与导出都会自相矛盾。
+            if ("dependentRelation".equals(field) && "SELF".equals(targetType)) {
+                if (current.get(field) != null) {
+                    next.put(field, null);
+                    changes.add(FIELD_LABELS.get(field) + "：" + orUnset(current.get(field)) + " → 未填写");
+                }
+                continue;
+            }
             if (raw == null) continue; // 未提交该字段表示本次不改
-            String value = "birthDate".equals(field) ? normalizeBirthDate(raw) : blankToNull(raw);
+            String value;
+            if ("birthDate".equals(field)) {
+                value = normalizeBirthDate(raw);
+            } else if ("heightCm".equals(field)) {
+                value = formatMeasurement(normalizeMeasurement(raw, "身高", "INVALID_HEIGHT"));
+            } else if ("weightKg".equals(field)) {
+                value = formatMeasurement(normalizeMeasurement(raw, "体重", "INVALID_WEIGHT"));
+            } else if ("emergencyContactPhoneMasked".equals(field)) {
+                value = blankToNull(raw);
+                if (value != null && !value.equals(current.get(field))) value = PhoneNumbers.normalize(value);
+            } else {
+                value = blankToNull(raw);
+            }
             if ("displayName".equals(field) && value == null) {
                 throw new BusinessException("INVALID_DISPLAY_NAME", "档案名称不能为空", HttpStatus.BAD_REQUEST);
             }
+            // 姓名不允许清空：编辑时可以把旧档案缺的姓名补上，但不能把它删掉
+            if ("personName".equals(field) && value == null) {
+                throw new BusinessException("INVALID_PERSON_NAME", "姓名不能为空", HttpStatus.BAD_REQUEST);
+            }
+            // 被照护型不允许传空串清空家属关系（null 才是"不改"）
+            if ("dependentRelation".equals(field) && raw.isBlank()) {
+                throw new BusinessException("DEPENDENT_RELATION_REQUIRED", "请选择被照护家属关系", HttpStatus.BAD_REQUEST);
+            }
             if (String.valueOf(current.get(field)).equals(String.valueOf(value))) continue;
             next.put(field, value);
-            changes.add(FIELD_LABELS.get(field) + "：" + orUnset(current.get(field)) + " → " + orUnset(value));
+            if ("emergencyContactPhoneMasked".equals(field)) {
+                changes.add("紧急联系人手机号已更新");
+            } else {
+                changes.add(FIELD_LABELS.get(field) + "：" + orUnset(current.get(field)) + " → " + orUnset(value));
+            }
         }
 
         if (changes.isEmpty()) {
             return toUpdateResponse(profile, user, false, List.of());
         }
 
-        profiles.updateEditableFields(profileId, next.get("displayName"), next.get("birthDate"),
+        profiles.updateEditableFields(profileId, next.get("displayName"), next.get("personName"), next.get("birthDate"),
+            next.get("gender"), decimal(next.get("heightCm")), decimal(next.get("weightKg")), next.get("dependentRelation"),
             next.get("medicalHistory"), next.get("allergyHistory"),
             next.get("emergencyContactName"), next.get("emergencyContactPhoneMasked"));
 
@@ -268,6 +428,35 @@ public class MedicationProfileService {
             Map.of("targetName", profile.displayName(), "changes", changes));
 
         return toUpdateResponse(profiles.findById(profileId), user, true, changes);
+    }
+
+    /* --------------------------------- 删除 --------------------------------- */
+
+    /**
+     * 删除档案（软删除）。只允许所有者或主要联系人操作：
+     * 被授权家属即使能改紧急联系人，也不能让整份档案从患者账号里消失。
+     *
+     * 历史服药记录、计划与审计保留；档案状态置为 ARCHIVED 后，
+     * 列表、提醒调度、AI 上下文都会按 ACTIVE 过滤，等同于用户视角的"删除"。
+     */
+    @Transactional
+    public void delete(User user, String profileId) {
+        ProfileRow profile = profiles.findById(profileId);
+        boolean own = profile != null && "ACTIVE".equals(profile.status())
+            && (user.getId().equals(profile.ownerUserId()) || user.getId().equals(profile.primaryContactUserId()));
+        if (!own) {
+            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+        }
+
+        profiles.archive(profileId);
+
+        // 删的正好是当前档案时，顺手把选择落到剩下的第一份；一份都不剩则置空。
+        if (profileId.equals(user.getCurrentProfileId())) {
+            users.updateCurrentProfile(user.getId(), resolveCurrentProfileId(user));
+        }
+
+        audit.record(user, "PROFILE_DELETE", "用药档案", profileId, "SUCCESS",
+            Map.of("displayName", profile.displayName(), "profileType", profile.profileType()));
     }
 
     /* ------------------------------ 编辑权限范围 ------------------------------ */
@@ -287,33 +476,42 @@ public class MedicationProfileService {
 
     private ProfileDtos.ProfileResponse toResponse(ProfileRow profile, User user) {
         boolean isOwner = user.getId().equals(profile.ownerUserId());
+        // 主要联系人不是"被授权"：被照护型档案由他建立并维护，文案要能区分这两种身份
         boolean full = hasPermission(user, profile.id(), "VIEW_PROFILE");
         boolean contact = full || hasPermission(user, profile.id(), "MANAGE_EMERGENCY_CONTACT");
+        // 本人档案不给授权码数组：本人天然拥有全部权限，返回一份"看起来像被授权"的清单只会误导前端
+        List<String> authorizations = isOwner ? List.of()
+            : profiles.activePermissionCodes(profile.id(), user.getId());
+        String relationLabel = !isOwner ? "照护型" : "SELF".equals(profile.profileType()) ? "本人型" : "被照护型";
         return new ProfileDtos.ProfileResponse(
-            profile.id(), profile.profileType(), profile.displayName(), full ? profile.birthDate() : null,
+            profile.id(), profile.profileType(), profile.displayName(), profile.personName(),
+            full ? profile.birthDate() : null,
+            profile.gender(), formatMeasurement(profile.heightCm()), full ? formatMeasurement(profile.weightKg()) : null,
+            profile.dependentRelation(),
             full ? profile.medicalHistory() : null, full ? profile.allergyHistory() : null,
             full ? profile.ownerUserId() : null, full ? profile.primaryContactUserId() : null,
             contact ? profile.emergencyContactName() : null, contact ? profile.emergencyContactPhoneMasked() : null,
             full ? profile.creationReason() : null, profile.status(),
-            isOwner, isOwner ? "本人档案" : "被授权档案", editableFields(profile, user));
+            isOwner, relationLabel, editableFields(profile, user), authorizations);
     }
 
     private ProfileDtos.UpdateProfileResponse toUpdateResponse(ProfileRow profile, User user,
                                                                boolean changed, List<String> changes) {
         ProfileDtos.ProfileResponse base = toResponse(profile, user);
         return new ProfileDtos.UpdateProfileResponse(
-            base.id(), base.profileType(), base.displayName(), base.birthDate(),
+            base.id(), base.profileType(), base.displayName(), base.personName(), base.birthDate(),
+            base.gender(), base.heightCm(), base.weightKg(), base.dependentRelation(),
             base.medicalHistory(), base.allergyHistory(),
             base.ownerUserId(), base.primaryContactUserId(),
             base.emergencyContactName(), base.emergencyContactPhoneMasked(),
             base.creationReason(), base.status(),
-            base.isOwner(), base.relationLabel(), base.editableFields(),
+            base.isOwner(), base.relationLabel(), base.editableFields(), base.authorizations(),
             changed, changes);
     }
 
     private static String blankToNull(String value) {
         if (value == null) return null;
-        String trimmed = value.trim();
+        String trimmed = value.strip();
         return trimmed.isEmpty() ? null : trimmed;
     }
 
@@ -321,17 +519,39 @@ public class MedicationProfileService {
         return (value == null || value.isBlank()) ? "未填写" : value;
     }
 
-    /**
-     * 出生日期：入库前校验并归一化。
-     * 不校验的话脏值会直接撞 DATE 列，结果是从"400 参数错误"变成"500 服务器错误"，误导排查方向。
-     */
+    private static BigDecimal decimal(String value) {
+        return value == null ? null : new BigDecimal(value);
+    }
+
+    private static String formatMeasurement(BigDecimal value) {
+        return value == null ? null : value.setScale(2).toPlainString();
+    }
+
+    private static BigDecimal normalizeMeasurement(String value, String label, String code) {
+        String input = blankToNull(value);
+        if (input == null) return null;
+        if (input.matches("[0-9]+(?:\\.[0-9]{1,2})?") && input.length() <= 32) {
+            BigDecimal number = new BigDecimal(input);
+            if (number.signum() > 0 && number.compareTo(new BigDecimal("100000000")) < 0) {
+                return number.setScale(2);
+            }
+        }
+        throw new BusinessException(code, label + "须大于 0，最多两位小数且整数部分最多 8 位", HttpStatus.BAD_REQUEST);
+    }
+
+    private static final Pattern BIRTH_DATE = Pattern.compile("([0-9]{4})-([0-9]{1,2})-([0-9]{1,2})");
+
     private static String normalizeBirthDate(String value) {
         String trimmed = blankToNull(value);
         if (trimmed == null) return null;
-        try {
-            return LocalDate.parse(trimmed).toString();
-        } catch (Exception e) {
-            throw new BusinessException("INVALID_BIRTH_DATE", "出生日期格式应为 YYYY-MM-DD", HttpStatus.BAD_REQUEST);
+        var parts = BIRTH_DATE.matcher(trimmed);
+        if (parts.matches()) {
+            try {
+                int year = Integer.parseInt(parts.group(1));
+                LocalDate date = LocalDate.of(year, Integer.parseInt(parts.group(2)), Integer.parseInt(parts.group(3)));
+                if (year > 0 && !date.isAfter(LocalDate.now(ZoneId.of("Asia/Shanghai")))) return date.toString();
+            } catch (java.time.DateTimeException ignored) { }
         }
+        throw new BusinessException("INVALID_BIRTH_DATE", "请输入真实且不晚于今天的出生日期", HttpStatus.BAD_REQUEST);
     }
 }

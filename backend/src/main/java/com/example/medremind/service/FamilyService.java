@@ -4,8 +4,12 @@ import com.example.medremind.domain.User;
 import com.example.medremind.dto.FamilyDtos;
 import com.example.medremind.exception.BusinessException;
 import com.example.medremind.repository.FamilyRepository;
+import com.example.medremind.repository.FamilyRepository.CareRequestRow;
 import com.example.medremind.repository.FamilyRepository.InvitationRow;
 import com.example.medremind.repository.FamilyRepository.RelationRow;
+import com.example.medremind.repository.MedicationProfileRepository.ProfileRow;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,18 +46,29 @@ public class FamilyService {
     /** 邀请有效期 7 天（mock 行为）。库表没有默认值，必须由服务端写入 */
     private static final int INVITATION_VALID_DAYS = 7;
 
+    /** 照护申请同样 7 天：时间窗与邀请码一致，过期后必须由申请人重新发起 */
+    private static final int CARE_REQUEST_VALID_DAYS = 7;
+
+    private final CarePlanHandoff handoff;
     private final FamilyRepository family;
     private final MedicationProfileService profiles;
     private final AuditService audit;
     /** 邀请被接受/拒绝时通知发起人：他等的是一个结果，不该靠反复刷新家庭页去猜 */
     private final NotificationService notifications;
+    /** 手机号只以 HMAC 查找列存在，按手机号找账号必须走它，不能明文比对 */
+    private final CryptoService crypto;
+    /** 已发送计划里的药名存在 plans_json；只读取展示字段，不在这里反序列化成完整 Candidate */
+    private final ObjectMapper json;
 
     public FamilyService(FamilyRepository family, MedicationProfileService profiles, AuditService audit,
-                         NotificationService notifications) {
+                         NotificationService notifications, CryptoService crypto, ObjectMapper json, CarePlanHandoff handoff) {
+        this.handoff = handoff;
         this.family = family;
         this.profiles = profiles;
         this.audit = audit;
         this.notifications = notifications;
+        this.crypto = crypto;
+        this.json = json;
     }
 
     /* --------------------------------- 关系 --------------------------------- */
@@ -79,7 +94,7 @@ public class FamilyService {
             .forEach(pair -> codes.computeIfAbsent(pair[0], key -> new ArrayList<>()).add(pair[1]));
 
         return rows.stream()
-            .map(row -> toRelation(row, codes.getOrDefault(row.id(), List.of())))
+            .map(row -> toRelation(row, codes.getOrDefault(row.id(), List.of()), user))
             .toList();
     }
 
@@ -262,7 +277,303 @@ public class FamilyService {
         return toInvitation(family.findInvitation(invitationId), user);
     }
 
+    /* ------------------------------ 照护申请（反方向） ------------------------------ */
+
+    /**
+     * 家属发起照护申请：申请人是家属，处置人是档案主人。
+     *
+     * 与 createInvitation 的分工要说清：
+     * - 邀请是"档案主人主动把档案开放给某人"，发起时就知道共享哪一份档案；
+     * - 申请是"家属主动提出要照顾某人"，此时他还看不到对方的档案列表，
+     *   所以 profileId 留空，由档案主人在审批时选定——这也是照护申请单独建表的原因。
+     *
+     * 申请不要求任何人抄码：服务端生成一个内部处置标识随机串，仅用于消息链接定位这条申请，
+     * 家属不必念给老人听，老人也不必去别处粘贴——点开消息就进审批。
+     */
+    @Transactional
+    public FamilyDtos.CareRequestView createCareRequest(User user, FamilyDtos.CreateCareRequestRequest req) {
+        String username = blankToNull(req == null ? null : req.targetUsername());
+        String phone = blankToNull(req == null ? null : req.targetPhone());
+        if (username == null && phone == null) {
+            throw new BusinessException("INVALID_TARGET", "请填写对方的手机号或登录用户名", HttpStatus.BAD_REQUEST);
+        }
+        family.lockSender(user.getId());
+        FamilyRepository.UserBrief target = phone != null
+            ? family.findActiveUserByPhoneHash(crypto.lookupHash(PhoneNumbers.normalize(phone)))
+            : family.findActiveUserByUsername(username);
+        if (target == null) {
+            throw new BusinessException("TARGET_NOT_FOUND", "该账号不存在或不可用，请核对手机号或登录用户名",
+                HttpStatus.NOT_FOUND);
+        }
+        if (user.getId().equals(target.id())) {
+            throw new BusinessException("CARE_REQUEST_SELF", "不能向自己发起照护申请", HttpStatus.BAD_REQUEST);
+        }
+
+        String relation = blankToNull(req.relationType());
+        if (relation == null) relation = "RELATIVE";
+        if (!RELATION_TYPES.contains(relation)) {
+            throw new BusinessException("INVALID_RELATION_TYPE", "关系类型不合法", HttpStatus.BAD_REQUEST);
+        }
+
+        String note = blankToNull(req.note());
+        String offeredProfileId = blankToNull(req.offeredProfileId());
+        // 附带档案必须是自己维护的被照护型档案：接收后双方共用档案，不能拿别人的档案送人情
+        ProfileRow offered = offeredProfileId == null ? null : profiles.requireOfferedProfile(user, offeredProfileId);
+
+        if (offered == null && req.planTokens() != null && !req.planTokens().isEmpty())
+            throw new BusinessException("INVALID_PROFILE", "请先选择所附计划的照护档案", HttpStatus.BAD_REQUEST);
+        String bundle = req.planTokens() == null || req.planTokens().isEmpty() ? null
+            : handoff.select(user, offeredProfileId, req.planTokens());
+
+        // 重复提交回到原来那条：申请人反复点"生成"不该刷出一串待处理申请
+        CareRequestRow pending = family.findPendingCareRequest(user.getId(), target.id());
+        if (pending != null) {
+            if (pending.plansOnly() || (bundle != null && pending.startReminder() != Boolean.TRUE.equals(req.startReminder())) || !Objects.equals(bundle, pending.planBundle())
+                || (pending.offeredProfileId() != null && !pending.offeredProfileId().equals(offeredProfileId))) {
+                throw pendingConflict();
+            }
+            // 先发过一条没带档案的申请、再补上附件：更新那条待处理申请，不另刷一条
+            if (offeredProfileId != null && pending.offeredProfileId() == null) {
+                family.updatePendingOfferedProfile(pending.id(), offeredProfileId);
+                return toCareRequest(family.findCareRequest(pending.id()), user);
+            }
+            return toCareRequest(pending, user);
+        }
+
+        String code = careRequestCode();
+        LocalDateTime expiresAt = LocalDate.now().plusDays(CARE_REQUEST_VALID_DAYS).atTime(23, 59);
+        String id = family.insertCareRequest(user.getId(), target.id(), relation, note, offeredProfileId, code, expiresAt);
+
+        // 消息本身就是入口：点开直达审批，不再让家属把码念给老人、也不让老人去别处粘贴
+        String body;
+        if (offered == null) {
+            body = "打开本消息，选择要共享的用药档案并同意即可授权，无需输入任何码（7 天内有效）。";
+        } else {
+            body = "打开本消息即可查看并同意：对方附上了代写的用药档案「" + offered.displayName()
+                + "」，同意后共用该档案并授权对方查看档案与提醒（7 天内有效）。";
+        }
+        if (bundle != null) {
+            family.attachPlans(id, bundle, null, Boolean.TRUE.equals(req.startReminder()));
+            body += "另附 " + req.planTokens().size() + " 个计划，" + arrangement(req.startReminder());;
+        }
+        body = body + (note == null ? "" : "对方说明：" + note);
+        notifications.notify(target.id(), "FAMILY", user.getDisplayName() + " 申请照护你", body,
+            "/pages/family/family?code=" + code);
+
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("targetUserId", target.id());
+        detail.put("relationType", relation);
+        detail.put("requestCode", code);
+        detail.put("offeredProfileId", offeredProfileId == null ? "" : offeredProfileId);
+        audit.record(user, "CARE_REQUEST_CREATE", "照护申请", id, "SUCCESS", detail);
+
+        return toCareRequest(family.findCareRequest(id), user);
+    }
+
+    private String arrangement(Boolean start) {
+        return Boolean.TRUE.equals(start) ? "确认后开启提醒。" : "暂不开启提醒。";
+    }
+
+    private BusinessException pendingConflict() {
+        return new BusinessException("CARE_REQUEST_PENDING", "已有待处理的申请，请先撤回或等待对方处理", HttpStatus.CONFLICT);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FamilyDtos.TransferPlan> transferable(User user, String profileId) {
+        if (!profiles.isMaintainedDependent(user, profileId)) profiles.requirePermission(user, profileId, "ADD_OTC_REMINDER");
+        else profiles.requireOfferedProfile(user, profileId);
+        return handoff.choices(user, profileId);
+    }
+
+    /** 已接收档案的家庭只补发计划，复用原申请的双方身份和档案，不能重新授予权限。 */
+    @Transactional
+    public FamilyDtos.CareRequestView sendPlans(User user, String id, FamilyDtos.SendPlansRequest req) {
+        family.lockSender(user.getId());
+        CareRequestRow prior = requireCareRequest(id);
+        if (!user.getId().equals(prior.requesterId()) || !"APPROVED".equals(prior.status())
+            || prior.plansOnly() || prior.offeredProfileId() == null) {
+            throw new BusinessException("PLAN_SHARE_FORBIDDEN", "请选择本人已获授权的照护档案", HttpStatus.FORBIDDEN);
+        }
+        handoff.requireAuthorized(prior);
+        String bundle = handoff.select(user, prior.offeredProfileId(), req.planTokens());
+        CareRequestRow pending = family.findPendingCareRequest(user.getId(), prior.targetUserId());
+        if (pending != null) {
+            if (pending.plansOnly() && prior.profileId().equals(pending.profileId())
+                && pending.startReminder() == Boolean.TRUE.equals(req.startReminder()) && bundle.equals(pending.planBundle())) return toCareRequest(pending, user);
+            throw pendingConflict();
+        }
+        String code = careRequestCode();
+        String requestId = family.insertCareRequest(user.getId(), prior.targetUserId(), prior.relationType(),
+            null, prior.offeredProfileId(), code, LocalDateTime.now().plusDays(CARE_REQUEST_VALID_DAYS));
+        family.attachPlans(requestId, bundle, prior, Boolean.TRUE.equals(req.startReminder()));
+        notifications.notify(prior.targetUserId(), "FAMILY", user.getDisplayName() + " 发来用药计划",
+            "请核对 " + req.planTokens().size() + " 个用药计划，" + arrangement(req.startReminder()) + "7 天内有效。",
+            "/pages/family/family?code=" + code);
+        audit.record(user, "CARE_PLAN_SEND", "照护申请", requestId, "SUCCESS", Map.of("originalRequest", id));
+        return toCareRequest(family.findCareRequest(requestId), user);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FamilyDtos.CareRequestView> careRequests(User user, String status) {
+        return family.findCareRequests(user.getId(), blankToNull(status))
+            .stream().map(row -> toCareRequest(row, user)).toList();
+    }
+
+    /**
+     * 凭申请码查看：只有被申请（档案主人）本人能看。
+     *
+     * 不放开给码的持有者：码是发给档案主人的，若任何人都能凭码读到申请人信息，
+     * 码一旦被转发就等于泄露了"谁在申请照护谁"。
+     */
+    @Transactional(readOnly = true)
+    public FamilyDtos.CareRequestView careRequestByCode(User user, String code) {
+        String normalized = blankToNull(code) == null ? null : code.trim().toUpperCase();
+        CareRequestRow row = normalized == null ? null : family.findCareRequestByCode(normalized);
+        if (row == null) {
+            throw new BusinessException("CARE_REQUEST_NOT_FOUND", "照护申请码无效", HttpStatus.NOT_FOUND);
+        }
+        if (!user.getId().equals(row.targetUserId())) {
+            throw new BusinessException("CARE_REQUEST_NOT_YOURS", "这条照护申请不是发给你的", HttpStatus.FORBIDDEN);
+        }
+        return toCareRequest(row, user);
+    }
+
+    /**
+     * 审批通过：建关系 + 写授权，与本人在邀请里接受的动作完全同源。
+     *
+     * allowPlanCreation 决定是否额外授予 ADD_OTC_REMINDER（代为建立用药计划，处方药与非处方药均可）。
+     * 只有显式勾选才给——这是写权限，不能因为字段缺省就默认放开。
+     */
+    @Transactional
+    public FamilyDtos.CareRequestView approveCareRequest(User user, String requestId,
+                                                         FamilyDtos.ApproveCareRequestRequest req) {
+        family.lockRequest(requestId);
+        CareRequestRow request = requireCareRequest(requestId);
+        requireTarget(user, request);
+        if ("APPROVED".equals(request.status())) return toCareRequest(request, user);
+        requirePending(request);
+        if (request.planBundle() != null && request.startReminder() != Boolean.TRUE.equals(req.startReminder()))
+            throw new BusinessException("PLAN_CONFIRM_REQUIRED", "请核对提醒安排后重新确认", HttpStatus.CONFLICT);
+
+        handoff.requireActiveSender(request.requesterId());
+        if (request.plansOnly()) {
+            handoff.apply(user, request, request.profileId(), req.confirmedPlanTokens());
+            if (family.markCareRequestResponded(requestId, "APPROVED", request.profileId(), request.relationId()) == 0)
+                throw new BusinessException("CARE_REQUEST_HANDLED", "该计划已处理", HttpStatus.CONFLICT);
+            notifications.notify(request.requesterId(), "FAMILY", "用药计划已接收",
+                request.startReminder() ? "对方已确认开启提醒。" : "对方已接收计划，暂未开启提醒。", "/family");
+            return toCareRequest(family.findCareRequest(requestId), user);
+        }
+        String profileId;
+        String offeredProfileId = request.offeredProfileId();
+        if (offeredProfileId != null) {
+            profileId = profiles.receiveOfferedProfile(user, offeredProfileId,
+                request.requesterId());
+            handoff.prepare(profileId);
+        } else {
+            profileId = blankToNull(req == null ? null : req.profileId());
+            if (profileId == null) {
+                throw new BusinessException("INVALID_PROFILE", "请选择要共享的用药档案", HttpStatus.BAD_REQUEST);
+            }
+            // 先确认档案在用且可访问，再确认当前账号对它有管理权：
+            // 授权只能由档案本人或主要联系人给出，被授权家属不能把档案再转授出去
+            profiles.requireAccessible(user, profileId);
+            requireProfileManager(user, profileId);
+        }
+
+        handoff.apply(user, request, profileId, req.confirmedPlanTokens());
+        RelationRow existing = family.findRelationByProfileAndUser(profileId, request.requesterId());
+        String relationId;
+        if (existing != null) {
+            family.reactivateRelation(existing.id(), request.relationType(), user.getId());
+            relationId = existing.id();
+        } else {
+            relationId = family.insertRelation(profileId, request.requesterId(),
+                request.relationType(), user.getId());
+        }
+
+        List<String> codes = new ArrayList<>(DEFAULT_CODES);
+        boolean allowPlanCreation = Boolean.TRUE.equals(req.allowPlanCreation());
+        if (allowPlanCreation) codes.add("ADD_OTC_REMINDER");
+        if (Boolean.TRUE.equals(req.allowConfirmMedication())) codes.add("CONFIRM_MEDICATION");
+        family.replaceAuthorizations(relationId, codes, user.getId());
+
+        if (family.markCareRequestResponded(requestId, "APPROVED", profileId, relationId) == 0) {
+            throw new BusinessException("CARE_REQUEST_HANDLED", "该申请已处理", HttpStatus.CONFLICT);
+        }
+
+        CareRequestRow approved = family.findCareRequest(requestId);
+        String profileName = approved == null || approved.profileName() == null ? "用药档案" : approved.profileName();
+        String approvedBody = offeredProfileId != null
+            ? "「" + profileName + "」已由对方接收；对方已授权你查看这份档案与用药提醒。"
+            : "「" + profileName + "」已授权给你，可在「家庭与照护」查看。";
+        if (request.planBundle() != null) approvedBody += request.startReminder() ? "所附计划已开启提醒。" : "所附计划已接收，暂未开启提醒。";
+        notifications.notify(request.requesterId(), "FAMILY", "照护申请已通过",
+            approvedBody + (allowPlanCreation ? "你也可以为这位家人建立用药计划并直接发送。" : ""),
+            "/family");
+
+        Map<String, Object> detail = new HashMap<>();
+        detail.put("profileId", profileId);
+        detail.put("relationId", relationId);
+        detail.put("authorizations", codes);
+        detail.put("offeredProfileId", offeredProfileId == null ? "" : offeredProfileId);
+        audit.record(user, "CARE_REQUEST_APPROVE", "照护申请", requestId, "SUCCESS", detail);
+
+        return toCareRequest(approved, user);
+    }
+
+    @Transactional
+    public FamilyDtos.CareRequestView rejectCareRequest(User user, String requestId) {
+        family.lockRequest(requestId);
+        CareRequestRow request = requireCareRequest(requestId);
+        requireTarget(user, request);
+        requirePending(request);
+
+        if (family.markCareRequestResponded(requestId, "REJECTED", null, null) == 0) {
+            throw new BusinessException("CARE_REQUEST_HANDLED", "该申请已处理", HttpStatus.CONFLICT);
+        }
+        String targetName = request.targetName() == null ? "对方" : request.targetName();
+        notifications.notify(request.requesterId(), "FAMILY", request.plansOnly() ? "对方未接收计划" : "照护申请未通过",
+            request.plansOnly() ? "原档案提醒保持不变。" : "「" + targetName + "」没有同意这次照护申请。", "/family");
+        audit.record(user, "CARE_REQUEST_REJECT", "照护申请", requestId, "SUCCESS",
+            Map.of("requesterId", request.requesterId()));
+
+        return toCareRequest(family.findCareRequest(requestId), user);
+    }
+
+    /** 申请人撤回：与撤销邀请对称，只有发起人能收回自己那条 */
+    @Transactional
+    public FamilyDtos.CareRequestView revokeCareRequest(User user, String requestId) {
+        family.lockRequest(requestId);
+        CareRequestRow request = requireCareRequest(requestId);
+        if (!user.getId().equals(request.requesterId())) {
+            throw new BusinessException("CARE_REQUEST_NOT_YOURS", "只有申请人可以撤回这条照护申请",
+                HttpStatus.FORBIDDEN);
+        }
+        requirePending(request);
+
+        if (family.markCareRequestRevoked(requestId) == 0) {
+            throw new BusinessException("CARE_REQUEST_HANDLED", "该申请已处理", HttpStatus.CONFLICT);
+        }
+        audit.record(user, "CARE_REQUEST_REVOKE", "照护申请", requestId, "SUCCESS",
+            Map.of("targetUserId", request.targetUserId()));
+
+        return toCareRequest(family.findCareRequest(requestId), user);
+    }
+
     /* -------------------------------- 授权调整 ------------------------------- */
+
+    @Transactional
+    public FamilyDtos.RelationView planGrant(User user,String id,String code,boolean enabled) {
+        if (!Set.of("EDIT_OWN_REMINDER","DELETE_OWN_REMINDER","CONFIRM_MEDICATION").contains(code))
+            throw new BusinessException("INVALID_PERMISSION_CODE","权限项不匹配",HttpStatus.BAD_REQUEST);
+        var relation=requireRelation(id);
+        requireProfileManager(user,relation.profileId());
+        if (!family.lockActiveRelation(id)) throw new BusinessException("RELATION_INACTIVE","授权关系已失效",HttpStatus.CONFLICT);
+        family.setPlanGrant(id,code,enabled,user.getId());
+        audit.record(user,"PLAN_AUTHORIZATION","照护授权",id,"SUCCESS",Map.of("code",code,"enabled",enabled));
+        return toRelation(relation,family.findAuthorizationCodes(id),user);
+    }
 
     @Transactional
     public FamilyDtos.RelationView updateAuthorizations(User user, String relationId,
@@ -290,7 +601,7 @@ public class FamilyService {
             Map.of("profileId", relation.profileId(), "relatedUserName", relation.relatedUserName(),
                 "authorizations", codes));
 
-        return toRelation(family.findRelation(relationId), family.findAuthorizationCodes(relationId));
+        return toRelation(family.findRelation(relationId), family.findAuthorizationCodes(relationId), user);
     }
 
     /**
@@ -314,7 +625,7 @@ public class FamilyService {
         audit.record(user, "FAMILY_RELATION_REVOKE", "家庭关系", relationId, "SUCCESS",
             Map.of("profileId", relation.profileId(), "relatedUserName", relation.relatedUserName()));
 
-        return toRelation(family.findRelation(relationId), List.of());
+        return toRelation(family.findRelation(relationId), List.of(), user);
     }
 
     /* --------------------------------- 工具 --------------------------------- */
@@ -342,6 +653,31 @@ public class FamilyService {
         return relation;
     }
 
+    private CareRequestRow requireCareRequest(String requestId) {
+        CareRequestRow request = family.findCareRequest(requestId);
+        if (request == null) {
+            throw new BusinessException("CARE_REQUEST_NOT_FOUND", "该照护申请不存在", HttpStatus.NOT_FOUND);
+        }
+        return request;
+    }
+
+    /** 审批与拒绝只有被申请人能点：申请人是"提出方"，不是"处置方" */
+    private void requireTarget(User user, CareRequestRow request) {
+        if (!user.getId().equals(request.targetUserId())) {
+            throw new BusinessException("CARE_REQUEST_NOT_YOURS", "这条照护申请不是发给你的", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    private void requirePending(CareRequestRow request) {
+        if (!"PENDING".equals(request.status())) {
+            throw new BusinessException("CARE_REQUEST_HANDLED", "该申请已处理", HttpStatus.CONFLICT);
+        }
+        LocalDateTime expiresAt = parse(request.expiresAt());
+        if (expiresAt != null && LocalDateTime.now().isAfter(expiresAt)) {
+            throw new BusinessException("CARE_REQUEST_EXPIRED", "该申请已过期，请让对方重新发起", HttpStatus.CONFLICT);
+        }
+    }
+
     /** 只有档案本人或主要联系人可以发起邀请、调整授权：被照护者不能把别人也拉进来 */
     private void requireProfileManager(User user, String profileId) {
         if (!profiles.isOwnProfile(user, profileId)) {
@@ -350,10 +686,53 @@ public class FamilyService {
         }
     }
 
-    private FamilyDtos.RelationView toRelation(RelationRow row, List<String> codes) {
+    private FamilyDtos.RelationView toRelation(RelationRow row, List<String> codes, User user) {
         if (row == null) return null;
+        // 关系行的 related_user 恒为照护人：同一行在照护人眼里是"我照护别人"，
+        // 在被照护人眼里是"别人照护我"，两侧要展示的字段完全不同。
+        String myRole = user.getId().equals(row.relatedUserId()) ? "CAREGIVER" : "CARED";
+        /*
+         * 已发送计划只对「照护人」有意义：被照护人看到的是照护人姓名与联系方式，
+         * 没有"我发给谁"这层关系。最近 5 份足够覆盖家庭场景，也避免关系列表被历史数据撑大。
+         */
+        List<FamilyDtos.SentPlanView> sentPlans = "CAREGIVER".equals(myRole) && row.profileId() != null
+            ? family.findSentPlans(user.getId(), row.profileId(), 5).stream().map(this::toSentPlan).toList()
+            : List.of();
         return new FamilyDtos.RelationView(row.id(), row.profileId(), row.relatedUserId(), row.relatedUserName(),
-            row.relationType(), row.status(), row.confirmedAt(), codes, row.profileName());
+            row.relationType(), row.status(), row.confirmedAt(), codes, row.profileName(),
+            myRole, row.relatedUserPhoneMasked(), row.profilePersonName(), row.profileType(),
+            row.profileDependentRelation(), row.profileGender(), sentPlans);
+    }
+
+    /** 把一份邀请行转成关系卡上的计划条目；只取药名与状态，不下发完整候选 */
+    private FamilyDtos.SentPlanView toSentPlan(FamilyRepository.SentPlanRow row) {
+        List<String> names = new ArrayList<>();
+        int count = 0;
+        try {
+            List<Map<String, Object>> plans = json.readValue(row.plansJson(),
+                new TypeReference<List<Map<String, Object>>>() { });
+            count = plans == null ? 0 : plans.size();
+            if (plans != null) {
+                for (Map<String, Object> plan : plans) {
+                    Object name = plan.get("medicineName");
+                    if (name != null && !String.valueOf(name).isBlank()) names.add(String.valueOf(name));
+                }
+            }
+        } catch (Exception ignored) {
+            // 历史数据里的异常 JSON 不该让整张关系卡渲染失败，退回「N 个药品」即可
+        }
+        String status = row.closedStatus() != null ? row.closedStatus() : row.acceptedBy() != null ? "ACCEPTED"
+            : (expired(row.expiresAt()) ? "EXPIRED" : "PENDING");
+        return new FamilyDtos.SentPlanView(row.id(), names, count, row.createdAt(), status, row.startReminder());
+    }
+
+    private static boolean expired(String iso) {
+        if (iso == null || iso.isBlank()) return false;
+        try {
+            return LocalDateTime.parse(iso).isBefore(LocalDateTime.now());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private FamilyDtos.InvitationView toInvitation(InvitationRow row, User user) {
@@ -362,6 +741,24 @@ public class FamilyService {
             row.profileName(), row.proposedRelation(), row.invitationCode(), row.status(),
             identityOf(user, row),
             row.expiresAt(), row.createdAt(), row.acceptedAt());
+    }
+
+    /**
+     * 我在一条照护申请里的身份：REQUESTER / TARGET。
+     *
+     * 与邀请里的 identityOf 同一思路：页面能显示的按钮必须来自服务端判定，
+     * 不能让前端拿 requesterId 自己比对——那样两边的规则会各写一份。
+     */
+    private FamilyDtos.CareRequestView toCareRequest(CareRequestRow row, User user) {
+        if (row == null) return null;
+        String role = user.getId().equals(row.requesterId()) ? "REQUESTER"
+            : (user.getId().equals(row.targetUserId()) ? "TARGET" : null);
+        return new FamilyDtos.CareRequestView(row.id(), row.requesterId(), row.requesterName(),
+            row.targetUserId(), row.targetName(), row.relationType(), row.note(), row.requestCode(),
+            row.status(), row.profileId(), row.profileName(),
+            row.offeredProfileId(), row.offeredProfileName(), row.relationId(), role,
+            row.plansOnly(), row.planBundle() != null && row.startReminder(), row.planBundle() != null, handoff.preview(row),
+            row.expiresAt(), row.createdAt(), row.respondedAt());
     }
 
     /**
@@ -383,6 +780,11 @@ public class FamilyService {
     /** 邀请码：给人念得出、也猜不到。用随机 UUID 前 8 位而不是序号 */
     private static String invitationCode() {
         return "FAM-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
+    }
+
+    /** 照护申请码用 CARE- 前缀：输入框里一眼能分清是"我要被授权"还是"我在授权别人" */
+    private static String careRequestCode() {
+        return "CARE-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase();
     }
 
     private static String blankToNull(String value) {

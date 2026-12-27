@@ -185,13 +185,14 @@ public class AdminRepository {
     /**
      * 重置密码：换哈希，并标记"必须先改密"。
      *
-     * 两列一起写，和 UserRepository.resetPassword 是同一条语义；
+     * 和 UserRepository.resetPassword 一样，同时标记账号已持有临时密码。
      * 这里用 JdbcTemplate 是因为 AdminService 整体走这一层，
      * 混用 JPA 的批量更新会让"这次到底写了哪几列"在不同模块里说法不一。
      */
     public int resetPassword(String userId, String passwordHash) {
         return jdbc.update("""
-            UPDATE users SET password_hash = ?, must_change_password = TRUE, session_version = session_version + 1, updated_at = NOW()
+            UPDATE users SET password_hash = ?, password_set = TRUE, must_change_password = TRUE,
+              session_version = session_version + 1, updated_at = NOW()
             WHERE id = ? AND closed_at IS NULL
             """, passwordHash, userId);
     }
@@ -319,4 +320,372 @@ public class AdminRepository {
         LocalDateTime value = timestamp.toLocalDateTime();
         return value.format(ISO);
     }
+
+    /* ============================== 管理端目录维护 ============================== */
+
+    public record MedicineAdminRow(String id, String name, String displayName, String categoryId,
+                                   String categoryType, String categoryName, String barcode,
+                                   String spec, String batchNo, String applicablePopulation,
+                                   String expiryDate, String status) { }
+
+    public record CategoryRow(String id, String name, String code, String categoryType,
+                              int activeVersion, String status) { }
+
+    public record InteractionAdminRow(String id, String drugA, String drugB, String risk,
+                                      String summary, String advice, String sourceTitle,
+                                      String sourceVersion, String status) { }
+
+    public record AnnouncementRow(String id, String title, String content, String status,
+                                  String publishedBy, String publishedAt,
+                                  String createdAt, String updatedAt) { }
+
+    public record AiConversationRow(String id, String userId, String userName, String profileId,
+                                    String profileName, String title, String status,
+                                    String reviewStatus, String reviewedBy, String reviewedAt,
+                                    String reviewNote, String createdAt, int messageCount,
+                                    String lastUserQuestion) { }
+
+    public record AiMessageRow(String id, String role, String content, String refusalReason,
+                               String imageId, String createdAt) { }
+
+    /**
+     * 管理端药品查询的公共列。
+     *
+     * 分类用 LEFT JOIN：历史上可能因清理而缺分类，此时条目仍要出现在管理页，
+     * 否则管理员无法把坏数据修好。普通用户侧只查已发布药品，这里不过滤状态。
+     */
+    private static final String MEDICINE_ADMIN_SELECT = """
+        SELECT m.id, m.generic_name AS name, m.display_name, m.category_id, m.barcode,
+               m.spec, m.batch_no, m.applicable_population, m.expiry_date, m.status,
+               c.category_type, c.name AS category_name
+          FROM medicines m
+          LEFT JOIN medicine_categories c ON c.id = m.category_id
+        """;
+
+    private static final String INTERACTION_SELECT = """
+        SELECT i.id, i.medicine_id AS drug_a, i.interacting_generic AS drug_b, i.risk_level AS risk,
+               i.summary, i.advice, i.source_title, i.source_version, i.status
+          FROM medicine_interactions i
+        """;
+
+    private static final String ANNOUNCEMENT_SELECT =
+        "SELECT id, title, content, status, published_by, published_at, created_at, updated_at FROM announcements";
+
+    private static final String AI_CONVERSATION_SELECT = """
+        SELECT c.id, c.requester_id AS user_id, c.profile_id, c.title, c.status,
+               c.review_status, c.reviewed_by, c.reviewed_at, c.review_note, c.created_at,
+               u.display_name AS user_name, p.display_name AS profile_name,
+               (SELECT COUNT(*) FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count,
+               (SELECT LEFT(m2.content, 40) FROM ai_messages m2
+                 WHERE m2.conversation_id = c.id AND m2.role = 'USER'
+                 ORDER BY m2.created_at, m2.id LIMIT 1) AS last_user_question
+          FROM ai_conversations c
+          LEFT JOIN users u ON u.id = c.requester_id
+          LEFT JOIN medication_profiles p ON p.id = c.profile_id
+        """;
+
+    /* -------------------------------- 药品 -------------------------------- */
+
+    public List<MedicineAdminRow> findAdminMedicines(String status, String keyword) {
+        StringBuilder sql = new StringBuilder(MEDICINE_ADMIN_SELECT).append(" WHERE 1 = 1");
+        List<Object> args = new ArrayList<>();
+        if (status != null) {
+            sql.append(" AND m.status = ?");
+            args.add(status);
+        }
+        if (keyword != null) {
+            String like = "%" + escapeLike(keyword) + "%";
+            sql.append(" AND (m.generic_name LIKE ? OR m.display_name LIKE ? OR m.barcode LIKE ?)");
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        sql.append(" ORDER BY m.display_name, m.id");
+        return jdbc.query(sql.toString(), MEDICINE_ADMIN_MAPPER, args.toArray());
+    }
+
+    public Optional<MedicineAdminRow> findAdminMedicineById(String id) {
+        return jdbc.query(MEDICINE_ADMIN_SELECT + " WHERE m.id = ?", MEDICINE_ADMIN_MAPPER, id)
+            .stream().findFirst();
+    }
+
+    /** excludeId 用于编辑时排除自身；新建时传 null。 */
+    public int countMedicinesByBarcode(String barcode, String excludeId) {
+        if (excludeId == null) {
+            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM medicines WHERE barcode = ?", Long.class, barcode);
+            return n == null ? 0 : n.intValue();
+        }
+        Long n = jdbc.queryForObject("SELECT COUNT(*) FROM medicines WHERE barcode = ? AND id <> ?",
+            Long.class, barcode, excludeId);
+        return n == null ? 0 : n.intValue();
+    }
+
+    /**
+     * 插入药品。created_at / updated_at 不在 INSERT 列里：线上两列都有 DEFAULT CURRENT_TIMESTAMP，
+     * H2 测试库的 medicines 表也没有这两列， omit 才能在两边都跑通。
+     */
+    public void insertMedicine(String id, String name, String displayName, String categoryId, int categoryVersion,
+                               String barcode, String spec, String batchNo, String applicablePopulation,
+                               String expiryDate, String status, String operatorId) {
+        jdbc.update("""
+            INSERT INTO medicines (id, generic_name, display_name, category_id, category_version,
+                                   barcode, spec, batch_no, applicable_population, expiry_date, status, created_by)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """, id, name, displayName, categoryId, categoryVersion,
+            barcode, spec, batchNo, applicablePopulation, expiryDate, status, operatorId);
+    }
+
+    /** updated_at 同上：线上由 ON UPDATE CURRENT_TIMESTAMP 自动维护，不在此显式赋值。 */
+    public int updateMedicine(String id, String name, String displayName, String categoryId, int categoryVersion,
+                              String barcode, String spec, String batchNo, String applicablePopulation,
+                              String expiryDate) {
+        return jdbc.update("""
+            UPDATE medicines SET generic_name = ?, display_name = ?, category_id = ?, category_version = ?,
+                                 barcode = ?, spec = ?, batch_no = ?, applicable_population = ?, expiry_date = ?
+             WHERE id = ?
+            """, name, displayName, categoryId, categoryVersion,
+            barcode, spec, batchNo, applicablePopulation, expiryDate, id);
+    }
+
+    public int updateMedicineStatus(String id, String status) {
+        return jdbc.update("UPDATE medicines SET status = ? WHERE id = ?", status, id);
+    }
+
+    /* -------------------------------- 分类 -------------------------------- */
+
+    public List<CategoryRow> findCategories() {
+        return jdbc.query("SELECT id, name, code, category_type, active_version, status "
+            + "FROM medicine_categories ORDER BY name, id", CATEGORY_MAPPER);
+    }
+
+    public Optional<CategoryRow> findCategoryById(String id) {
+        return jdbc.query("SELECT id, name, code, category_type, active_version, status "
+            + "FROM medicine_categories WHERE id = ?", CATEGORY_MAPPER, id).stream().findFirst();
+    }
+
+    public int insertCategory(String id, String code, String name, String categoryType,
+                              int activeVersion, String status, String operatorId) {
+        return jdbc.update("""
+            INSERT INTO medicine_categories (id, code, name, category_type, active_version, status, created_by)
+            VALUES (?,?,?,?,?,?,?)
+            """, id, code, name, categoryType, activeVersion, status, operatorId);
+    }
+
+    public int updateCategory(String id, String name, int activeVersion, String status) {
+        return jdbc.update("UPDATE medicine_categories SET name = ?, active_version = ?, status = ? WHERE id = ?",
+            name, activeVersion, status, id);
+    }
+
+    public int countCategoryVersion(String categoryId, int version) {
+        Long n = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM medicine_category_versions WHERE category_id = ? AND version_number = ?",
+            Long.class, categoryId, version);
+        return n == null ? 0 : n.intValue();
+    }
+
+    /** active_version 变化时写一条留痕；basis 是必填列，写清楚来源而不是塞空串。 */
+    public void insertCategoryVersion(String id, String categoryId, int version, String operatorId) {
+        jdbc.update("""
+            INSERT INTO medicine_category_versions (id, category_id, version_number, basis, effective_from, created_by)
+            VALUES (?,?,?,?,NOW(),?)
+            """, id, categoryId, version, "管理员维护分类版本", operatorId);
+    }
+
+    /* ------------------------------ 相互作用 ------------------------------ */
+
+    public List<InteractionAdminRow> findInteractions() {
+        return jdbc.query(INTERACTION_SELECT + " ORDER BY i.source_title, i.id", INTERACTION_MAPPER);
+    }
+
+    public Optional<InteractionAdminRow> findInteractionById(String id) {
+        return jdbc.query(INTERACTION_SELECT + " WHERE i.id = ?", INTERACTION_MAPPER, id)
+            .stream().findFirst();
+    }
+
+    /**
+     * drugA 既接受药品 id，也接受通用名/展示名：管理端录入时手边未必有 id，
+     * 但库里 medicine_id 是外键，必须先解析成真实 id 才能落库。
+     */
+    public String resolveMedicineId(String drug) {
+        List<String> byId = jdbc.queryForList("SELECT id FROM medicines WHERE id = ?", String.class, drug);
+        if (!byId.isEmpty()) return byId.get(0);
+        List<String> byName = jdbc.queryForList(
+            "SELECT id FROM medicines WHERE generic_name = ? OR display_name = ? ORDER BY id LIMIT 1",
+            String.class, drug, drug);
+        return byName.isEmpty() ? null : byName.get(0);
+    }
+
+    public void insertInteraction(String id, String medicineId, String interactingGeneric, String risk,
+                                  String summary, String advice, String sourceTitle, String sourceVersion,
+                                  String status) {
+        jdbc.update("""
+            INSERT INTO medicine_interactions
+              (id, medicine_id, interacting_generic, risk_level, summary, advice, source_title, source_version, status, created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,NOW())
+            """, id, medicineId, interactingGeneric, risk, summary, advice, sourceTitle, sourceVersion, status);
+    }
+
+    public int updateInteraction(String id, String medicineId, String interactingGeneric, String risk,
+                                 String summary, String advice, String sourceTitle, String sourceVersion) {
+        return jdbc.update("""
+            UPDATE medicine_interactions SET medicine_id = ?, interacting_generic = ?, risk_level = ?,
+                                             summary = ?, advice = ?, source_title = ?, source_version = ?
+             WHERE id = ?
+            """, medicineId, interactingGeneric, risk, summary, advice, sourceTitle, sourceVersion, id);
+    }
+
+    public int updateInteractionStatus(String id, String status) {
+        return jdbc.update("UPDATE medicine_interactions SET status = ? WHERE id = ?", status, id);
+    }
+
+    /* -------------------------------- 公告 -------------------------------- */
+
+    public List<AnnouncementRow> findAnnouncements() {
+        return jdbc.query(ANNOUNCEMENT_SELECT + " ORDER BY created_at DESC, id", ANNOUNCEMENT_MAPPER);
+    }
+
+    public Optional<AnnouncementRow> findAnnouncementById(String id) {
+        return jdbc.query(ANNOUNCEMENT_SELECT + " WHERE id = ?", ANNOUNCEMENT_MAPPER, id)
+            .stream().findFirst();
+    }
+
+    public void insertAnnouncement(String id, String title, String content, String operatorId) {
+        jdbc.update("""
+            INSERT INTO announcements (id, title, content, status, published_by, published_at, created_at, updated_at)
+            VALUES (?,?,?,'PUBLISHED',?,NOW(),NOW(),NOW())
+            """, id, title, content, operatorId);
+    }
+
+    public int offlineAnnouncement(String id) {
+        return jdbc.update("UPDATE announcements SET status = 'OFFLINE', updated_at = NOW() WHERE id = ?", id);
+    }
+
+    /* ------------------------------ 问答审核 ------------------------------ */
+
+    /**
+     * reviewStatus 匹配 review_status（审核进度），conversationStatus 匹配 status（对话生命周期）。
+     * 两者是不同维度，允许同时传入。
+     */
+    private String aiConversationWhere(String reviewStatus, String conversationStatus, String userId,
+                                       List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (reviewStatus != null) {
+            where.append(" AND c.review_status = ?");
+            args.add(reviewStatus);
+        }
+        if (conversationStatus != null) {
+            where.append(" AND c.status = ?");
+            args.add(conversationStatus);
+        }
+        if (userId != null) {
+            where.append(" AND c.requester_id = ?");
+            args.add(userId);
+        }
+        return where.toString();
+    }
+
+    public long countAiConversations(String reviewStatus, String conversationStatus, String userId) {
+        List<Object> args = new ArrayList<>();
+        String where = aiConversationWhere(reviewStatus, conversationStatus, userId, args);
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM ai_conversations c" + where, Long.class, args.toArray());
+        return total == null ? 0L : total;
+    }
+
+    public List<AiConversationRow> findAiConversations(String reviewStatus, String conversationStatus,
+                                                       String userId, int limit, int offset) {
+        List<Object> args = new ArrayList<>();
+        String where = aiConversationWhere(reviewStatus, conversationStatus, userId, args);
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query(AI_CONVERSATION_SELECT + where
+            + " ORDER BY c.created_at DESC, c.id LIMIT ? OFFSET ?", AI_CONVERSATION_MAPPER, args.toArray());
+    }
+
+    public Optional<AiConversationRow> findAiConversationById(String id) {
+        return jdbc.query(AI_CONVERSATION_SELECT + " WHERE c.id = ?", AI_CONVERSATION_MAPPER, id)
+            .stream().findFirst();
+    }
+
+    public List<AiMessageRow> findAiMessages(String conversationId) {
+        return jdbc.query("""
+            SELECT id, role, content, refusal_reason, image_id, created_at
+              FROM ai_messages WHERE conversation_id = ?
+             ORDER BY created_at, CASE WHEN role = 'USER' THEN 0 ELSE 1 END
+            """, AI_MESSAGE_MAPPER, conversationId);
+    }
+
+    public int updateAiReview(String id, String reviewStatus, String reviewerId, String note) {
+        return jdbc.update("""
+            UPDATE ai_conversations SET review_status = ?, reviewed_by = ?, reviewed_at = NOW(), review_note = ?
+             WHERE id = ?
+            """, reviewStatus, reviewerId, note, id);
+    }
+
+    /**
+     * 物理删除一段对话及其派生数据。
+     *
+     * 顺序不能改：引用 → 消息 → 图片 → 对话 → 来源。引用挂在消息上，
+     * 来源又被其他消息引用，先删对话会让"哪些来源没人用了"再也查不出来。
+     * 返回对话删除行数，0 表示调用方读到的 id 已经消失。
+     */
+    public int deleteAiConversationCascade(String id) {
+        List<String> sourceIds = jdbc.queryForList("""
+            SELECT c.source_id FROM ai_citations c
+              JOIN ai_messages m ON m.id = c.ai_message_id WHERE m.conversation_id = ?
+            """, String.class, id);
+        List<String> imageIds = jdbc.queryForList(
+            "SELECT DISTINCT image_id FROM ai_messages WHERE conversation_id = ? AND image_id IS NOT NULL",
+            String.class, id);
+
+        jdbc.update("DELETE FROM ai_citations WHERE ai_message_id IN (SELECT id FROM ai_messages WHERE conversation_id = ?)", id);
+        jdbc.update("DELETE FROM ai_messages WHERE conversation_id = ?", id);
+        if (!imageIds.isEmpty()) {
+            jdbc.update("DELETE FROM ai_images WHERE id IN (" + placeholders(imageIds.size()) + ")"
+                + " AND NOT EXISTS (SELECT 1 FROM ai_messages m WHERE m.image_id = ai_images.id)", imageIds.toArray());
+        }
+        int deleted = jdbc.update("DELETE FROM ai_conversations WHERE id = ?", id);
+        if (!sourceIds.isEmpty()) {
+            jdbc.update("DELETE FROM ai_sources WHERE id IN (" + placeholders(sourceIds.size()) + ")"
+                + " AND id NOT IN (SELECT source_id FROM ai_citations)", sourceIds.toArray());
+        }
+        return deleted;
+    }
+
+    private static String placeholders(int count) {
+        return String.join(",", java.util.Collections.nCopies(count, "?"));
+    }
+
+    /* ------------------------------ 新增映射 ------------------------------ */
+
+    private static final RowMapper<MedicineAdminRow> MEDICINE_ADMIN_MAPPER = (rs, i) -> new MedicineAdminRow(
+        rs.getString("id"), rs.getString("name"), rs.getString("display_name"), rs.getString("category_id"),
+        rs.getString("category_type"), rs.getString("category_name"), rs.getString("barcode"),
+        rs.getString("spec"), rs.getString("batch_no"), rs.getString("applicable_population"),
+        rs.getString("expiry_date"), rs.getString("status"));
+
+    private static final RowMapper<CategoryRow> CATEGORY_MAPPER = (rs, i) -> new CategoryRow(
+        rs.getString("id"), rs.getString("name"), rs.getString("code"), rs.getString("category_type"),
+        rs.getInt("active_version"), rs.getString("status"));
+
+    private static final RowMapper<InteractionAdminRow> INTERACTION_MAPPER = (rs, i) -> new InteractionAdminRow(
+        rs.getString("id"), rs.getString("drug_a"), rs.getString("drug_b"), rs.getString("risk"),
+        rs.getString("summary"), rs.getString("advice"), rs.getString("source_title"),
+        rs.getString("source_version"), rs.getString("status"));
+
+    private static final RowMapper<AnnouncementRow> ANNOUNCEMENT_MAPPER = (rs, i) -> new AnnouncementRow(
+        rs.getString("id"), rs.getString("title"), rs.getString("content"), rs.getString("status"),
+        rs.getString("published_by"), iso(rs.getTimestamp("published_at")),
+        iso(rs.getTimestamp("created_at")), iso(rs.getTimestamp("updated_at")));
+
+    private static final RowMapper<AiConversationRow> AI_CONVERSATION_MAPPER = (rs, i) -> new AiConversationRow(
+        rs.getString("id"), rs.getString("user_id"), rs.getString("user_name"),
+        rs.getString("profile_id"), rs.getString("profile_name"), rs.getString("title"),
+        rs.getString("status"), rs.getString("review_status"), rs.getString("reviewed_by"),
+        iso(rs.getTimestamp("reviewed_at")), rs.getString("review_note"),
+        iso(rs.getTimestamp("created_at")), rs.getInt("message_count"),
+        rs.getString("last_user_question"));
+
+    private static final RowMapper<AiMessageRow> AI_MESSAGE_MAPPER = (rs, i) -> new AiMessageRow(
+        rs.getString("id"), rs.getString("role"), rs.getString("content"), rs.getString("refusal_reason"),
+        rs.getString("image_id"), iso(rs.getTimestamp("created_at")));
 }

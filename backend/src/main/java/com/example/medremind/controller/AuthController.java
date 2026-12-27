@@ -9,6 +9,8 @@ import com.example.medremind.service.PasswordResetService;
 import jakarta.validation.Valid;
 import org.springframework.http.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.Authentication;
+import com.example.medremind.security.JwtAuthenticationFilter.SessionDetails;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -21,8 +23,92 @@ public class AuthController {
     public AuthController(AuthService auth, MedicationProfileService profiles, PasswordResetService passwordResets) {
         this.auth = auth; this.profiles = profiles; this.passwordResets = passwordResets;
     }
-    @PostMapping("/auth/register") public ResponseEntity<TokenResponse> register(@Valid @RequestBody RegisterRequest req) { return ResponseEntity.status(HttpStatus.CREATED).body(auth.register(req)); }
-    @PostMapping("/auth/login") public TokenResponse login(@Valid @RequestBody LoginRequest req) { return auth.login(req); }
+    @PostMapping("/auth/admin/login") public TokenResponse adminLogin(@Valid @RequestBody AdminLoginRequest req) { return auth.adminLogin(req); }
+
+    @PostMapping("/auth/login/phone/password")
+    public TokenResponse loginByPhonePassword(@Valid @RequestBody PhonePasswordLoginRequest req) {
+        return auth.loginByPhonePassword(req);
+    }
+
+    /* ---------------- 小程序：手机号 + 短信验证码 / 微信登录 ---------------- */
+
+    /**
+     * 发送短信验证码（匿名）。
+     *
+     * 演示环境返回 demoCode 供前端自动填入；生产环境 DemoModeGuard 会拒绝以 mock 通道启动，
+     * 因此这条响应里不会出现"验证码明文"这种东西。
+     */
+    @PostMapping("/auth/sms/send")
+    public SmsSendResponse sendSmsCode(@Valid @RequestBody SmsSendRequest req) {
+        return auth.sendSmsCode(req);
+    }
+
+    /** 手机号 + 验证码登录；号码未注册时自动创建账号 */
+    @PostMapping("/auth/login/phone")
+    public TokenResponse loginByPhone(@Valid @RequestBody PhoneLoginRequest req) {
+        return auth.loginBySms(req);
+    }
+
+    /** 手机号 + 验证码注册；已注册返回 409，引导用户直接登录 */
+    @PostMapping("/auth/register/phone")
+    public ResponseEntity<TokenResponse> registerByPhone(@Valid @RequestBody PhoneRegisterRequest req) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(auth.registerBySms(req));
+    }
+
+    /**
+     * 微信登录：已绑定手机号直接返回令牌；未绑定返回 bindTicket。
+     * 个人主体小程序拿不到 getPhoneNumber 的读号权限，因此采用"微信登录 → 绑定手机号"流程。
+     */
+    @PostMapping("/auth/wechat/login")
+    public WechatLoginResponse wechatLogin(@Valid @RequestBody WechatLoginRequest req) {
+        return auth.wechatLogin(req);
+    }
+
+    /** 微信登录后绑定手机号并登录 */
+    @PostMapping("/auth/wechat/bind-phone")
+    public TokenResponse bindWechatPhone(@Valid @RequestBody WechatBindPhoneRequest req) {
+        return auth.bindWechatPhone(req);
+    }
+
+    @PostMapping("/me/wechat/bind/code")
+    public ResponseEntity<SmsSendResponse> sendWechatAccountCode(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.sendWechatAccountCode(user));
+    }
+
+    @PostMapping("/me/wechat/bind")
+    public WechatAccountLinkResponse linkCurrentWechat(@AuthenticationPrincipal User user,
+        Authentication authentication, @Valid @RequestBody WechatAccountLinkRequest request) {
+        boolean recent = authentication.getDetails() instanceof SessionDetails details
+            && details.recentPhoneVerification();
+        return auth.linkCurrentWechat(user, recent, request);
+    }
+
+    /** 解绑前先给绑定手机号发短信验证码；场景与绑定隔离，未绑定微信时拒绝 */
+    @PostMapping("/me/wechat/unbind/code")
+    public ResponseEntity<SmsSendResponse> sendWechatUnbindCode(@AuthenticationPrincipal User user) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.sendWechatUnbindCode(user));
+    }
+
+    /** 解绑微信：验短信码 + 已绑定手机号（解绑后仍有兜底登录方式） */
+    @PostMapping("/me/wechat/unbind")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void unbindWechat(@AuthenticationPrincipal User user, @Valid @RequestBody WechatUnbindRequest req) {
+        auth.unbindWechat(user, req);
+    }
+
+    /** 实名认证状态：未认证 / 认证中 / 已认证 / 认证失败 */
+    @GetMapping("/me/real-name")
+    public RealNameStatusResponse realNameStatus(@AuthenticationPrincipal User user) {
+        return auth.realNameStatus(user);
+    }
+
+    /** 提交实名认证：本地做 GB 11643 校验，核验由 RealNameProvider 完成 */
+    @PostMapping("/me/real-name")
+    public RealNameStatusResponse submitRealName(@AuthenticationPrincipal User user,
+                                                 @Valid @RequestBody RealNameSubmitRequest req) {
+        return auth.submitRealName(user, req);
+    }
+
     @PostMapping("/auth/logout") @ResponseStatus(HttpStatus.NO_CONTENT) public void logout() { /* 第二阶段刷新令牌撤销表启用后实现 */ }
     @GetMapping("/me") public CurrentUserResponse me(@AuthenticationPrincipal User user) { return auth.current(user); }
 
@@ -85,6 +171,23 @@ public class AuthController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void changePassword(@AuthenticationPrincipal User user, @Valid @RequestBody ChangePasswordRequest req) {
         auth.changePassword(user, req);
+    }
+
+    /**
+     * 手机号账号首次设置密码：先给绑定手机号发验证码。
+     *
+     * 请求体为空：号码只能来自当前账号，不能让客户端指定发给谁。
+     */
+    @PostMapping("/me/password/code")
+    public SmsSendResponse sendPasswordCode(@AuthenticationPrincipal User user) {
+        return auth.sendPasswordCode(user);
+    }
+
+    /** 手机号账号首次设置密码：验证短信验证码后写入新密码 */
+    @PostMapping("/me/password/set")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void setPassword(@AuthenticationPrincipal User user, @Valid @RequestBody SetPasswordRequest req) {
+        auth.setPassword(user, req);
     }
 
     /**

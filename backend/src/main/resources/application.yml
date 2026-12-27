@@ -78,18 +78,18 @@ logging:
     console: UTF-8
     file: UTF-8
 app:
+  # 运行环境：dev/test/staging/prod。
+  # prod 时 DemoModeGuard 会强制要求真实短信、真实实名、微信 AppID/AppSecret，
+  # 只要还留着 mock 通道就直接启动失败，避免演示后门被带上线。
+  env: ${APP_ENV:dev}
   reminder:
     delivery-enabled: ${REMINDER_DELIVERY_ENABLED:true}
-    # 自动标记漏服总开关：false 时只发预警、不改任务状态
-    auto-missed-enabled: ${REMINDER_AUTO_MISSED_ENABLED:true}
     # 服务端默认预警值：超过原定时间这么久仍未确认，先发预警（不改状态）
-    missed-warning-minutes: ${REMINDER_MISSED_WARNING_MINUTES:30}
-    # 服务端默认自动标记值（沿用旧键兜底）：超过则落 MISSED 并追加服药记录
-    missed-window-minutes: ${REMINDER_MISSED_WINDOW_MINUTES:60}
-    # 扫描只覆盖最近这么多小时到点的剂次，不回填更早的历史
-    auto-missed-lookback-hours: ${REMINDER_AUTO_MISSED_LOOKBACK_HOURS:25}
-    # 有效期预警提前天数（开题要求 30 天）
-    expiry-alert-days: ${REMINDER_EXPIRY_ALERT_DAYS:30}
+    missed-warning-minutes: ${REMINDER_MISSED_WARNING_MINUTES:90}
+    # 预警发出后至少等 30 分钟，实际扫描延迟时自动顺延。
+    wechat-template: ${WECHAT_REMINDER_TEMPLATE:}
+    wechat-title-field: ${WECHAT_REMINDER_TITLE_FIELD:thing1}
+    wechat-time-field: ${WECHAT_REMINDER_TIME_FIELD:time2}
     sms-url: ${SMS_GATEWAY_URL:}
     sms-token: ${SMS_GATEWAY_TOKEN:}
   crypto:
@@ -99,7 +99,37 @@ app:
   jwt:
     # 开发环境仅作占位；部署前必须通过 JWT_SECRET 环境变量覆盖。
     secret: ${JWT_SECRET:change-this-development-secret-at-least-32-chars}
-    expiration-seconds: ${JWT_EXPIRATION_SECONDS:7200}
+    # 毕设演示要求登录态保持 7 天（604800 秒）。改密会递增 session_version，
+    # 旧令牌立即失效，因此"长效令牌"不等于"改密后还能继续用"。
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:604800}
+  # ---------------- 小程序手机号 / 短信验证码 ----------------
+  sms:
+    # mock    ：不调用短信服务，随机生成六位验证码，仅用于毕设演示
+    # gateway ：转发到 SMS_GATEWAY_URL 指向的真实短信网关
+    provider: ${SMS_PROVIDER:mock}
+    code-ttl-seconds: ${SMS_CODE_TTL_SECONDS:300}
+    cooldown-seconds: ${SMS_COOLDOWN_SECONDS:60}
+    max-per-hour: ${SMS_MAX_PER_HOUR:10}
+    # 是否把演示验证码回传给前端（前端据此自动填入并显示"演示环境验证码"）
+    expose-demo-code: ${SMS_EXPOSE_DEMO_CODE:true}
+  # ---------------- 微信小程序登录 ----------------
+  wechat:
+    # 小程序后台 -> 开发管理 -> 开发设置。AppSecret 不写进仓库，只从环境变量读取。
+    app-id: ${WECHAT_APP_ID:}
+    app-secret: ${WECHAT_APP_SECRET:}
+    # 未配置 AppSecret 时允许用稳定 deviceId 派生模拟 openid（仅开发/答辩）
+    mock-enabled: ${WECHAT_MOCK_ENABLED:true}
+    timeout-seconds: ${WECHAT_TIMEOUT_SECONDS:5}
+  # ---------------- 实名认证 ----------------
+  realname:
+    # mock    ：按约定数据返回 PASS/PENDING/FAIL，不联网、不核验真实公民信息
+    # gateway ：转发到 REALNAME_GATEWAY_URL 指向的真实实名核验服务
+    provider: ${REALNAME_PROVIDER:mock}
+    mock-pending-seconds: ${REALNAME_PENDING_SECONDS:3}
+    max-attempts: ${REALNAME_MAX_ATTEMPTS:5}
+    url: ${REALNAME_GATEWAY_URL:}
+    token: ${REALNAME_GATEWAY_TOKEN:}
+    timeout-seconds: ${REALNAME_TIMEOUT_SECONDS:8}
   upload:
     # 头像图片的落盘目录。相对路径按后端进程的工作目录解析（即 backend/）。
     # 不放进 src/main/resources：那是构建产物，jar 重打包会把用户上传的图一起冲掉。
@@ -110,6 +140,8 @@ app:
     # 语音转写是独立接口（不是对话模型的一种输入）：
     # DeepSeek 为 POST {base-url}/v1/tools/asr，multipart 的 file 字段。
     # 换服务商时若路径不同，改 AI_SPEECH_PATH 即可。
+    local-tts-executable: ${AI_LOCAL_TTS_EXECUTABLE:}
+    local-mp3-executable: ${AI_LOCAL_MP3_EXECUTABLE:ffmpeg}
     speech-path: ${AI_SPEECH_PATH:/v1/tools/asr}
     # none     未配置模型：问答接口直接返回"暂时无法回答"，不会使用模型常识编造
     # ollama   本地模型，数据不出本机（推荐，可离线演示）

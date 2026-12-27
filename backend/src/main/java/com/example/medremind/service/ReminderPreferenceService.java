@@ -11,14 +11,7 @@ import org.springframework.stereotype.Service;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-/**
- * 漏服判定的用户级阈值。
- *
- * 两个阈值共用 user_reminder_channels 的 1:1 配置行：
- * - missed_warning_minutes：预警按**每个收件人自己**的设置发送；
- * - auto_missed_minutes：状态落库只按**档案有效负责人**（owner → 主要联系人 → 创建者）的设置执行，
- *   扫描任务、延后窗口、日历与统计都从这里取同一个值。
- */
+// 同一剂次按执行人的时间规则计算。各收件人独立选择是否接收。
 @Service
 public class ReminderPreferenceService {
 
@@ -27,70 +20,96 @@ public class ReminderPreferenceService {
 
     private final JdbcTemplate jdbc;
     private final int defaultWarningMinutes;
-    private final int defaultAutoMinutes;
+    public static final int AFTER_WARNING = 30;
+    public static final int MAX_SNOOZE = 2;
+    // 未交接的照护档案才由主要联系人执行，不回退到任意联系人或创建者。
+    static final String EXECUTOR = "COALESCE(pr.owner_user_id, CASE WHEN pr.profile_type='DEPENDENT' THEN pr.primary_contact_user_id END)";
 
     public ReminderPreferenceService(JdbcTemplate jdbc,
-                                     @Value("${app.reminder.missed-warning-minutes:30}") int defaultWarningMinutes,
-                                     @Value("${app.reminder.missed-window-minutes:60}") int defaultAutoMinutes) {
+                                     @Value("${app.reminder.missed-warning-minutes:90}") int defaultWarningMinutes) {
         this.jdbc = jdbc;
         this.defaultWarningMinutes = clampWarning(defaultWarningMinutes);
-        this.defaultAutoMinutes = clampAuto(defaultAutoMinutes);
     }
 
     /** 当前用户自己的两项设置，供设置页回显 */
     public Map<String, Object> current(User user) {
         ensure(user.getId());
-        Integer warning = query("SELECT missed_warning_minutes FROM user_reminder_channels WHERE user_id = ?",
-            user.getId(), defaultWarningMinutes);
-        Integer auto = query("SELECT auto_missed_minutes FROM user_reminder_channels WHERE user_id = ?",
-            user.getId(), defaultAutoMinutes);
+        int warning = warningMinutesForUser(user.getId());
         Map<String, Object> result = new LinkedHashMap<>();
-        result.put("warningMinutes", clampWarning(warning));
-        result.put("autoMissedMinutes", clampAuto(auto));
+        result.put("warningMinutes", warning);
+        result.put("autoMissedMinutes", warning + AFTER_WARNING);
+        Readiness settings = alertsFor(user.getId());
+        result.put("doseWarningEnabled", settings.doseWarning());
+        result.put("careAlertsEnabled", settings.careAlerts());
+        result.put("snoozeEnabled", settings.snooze());
+        result.put("snoozeMinutes", settings.interval());
+        result.put("snoozeCount", settings.count());
         result.put("minMinutes", MIN_MINUTES);
-        result.put("maxMinutes", MAX_MINUTES);
+        result.put("maxMinutes", MAX_MINUTES - AFTER_WARNING);
         return result;
     }
 
-    /** 更新当前用户的阈值：范围 5~1440，且自动标记必须晚于预警 */
-    public void update(User user, int warningMinutes, int autoMissedMinutes) {
-        if (warningMinutes < MIN_MINUTES || warningMinutes > MAX_MINUTES
-            || autoMissedMinutes < MIN_MINUTES || autoMissedMinutes > MAX_MINUTES
-            || autoMissedMinutes <= warningMinutes) {
+    public record Readiness(boolean doseWarning, boolean careAlerts, boolean snooze, int interval, int count) { }
+
+    public Readiness alertsFor(String userId) {
+        return jdbc.query("""
+            SELECT dose_warning_enabled, care_alerts_enabled, snooze_enabled, snooze_minutes, snooze_count
+              FROM user_reminder_channels WHERE user_id=?
+            """, (rs, index) -> new Readiness(rs.getBoolean(1), rs.getBoolean(2), rs.getBoolean(3),
+                Math.max(1, rs.getInt(4)), Math.min(MAX_SNOOZE, Math.max(1, rs.getInt(5)))), userId).stream().findFirst()
+            .orElseGet(() -> new Readiness(true, false, false, 10, 1));
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    public void updateRules(User user, Integer warning, Integer auto, Boolean doseWarning, Boolean careAlerts,
+                            Boolean snooze, Integer interval, Integer count) {
+        if (warning == null || auto == null || warning < MIN_MINUTES || warning > MAX_MINUTES - AFTER_WARNING || auto != warning + AFTER_WARNING) {
             throw new BusinessException("INVALID_REMINDER_PREFERENCES",
-                "自动标记漏服时间必须晚于预警时间", HttpStatus.BAD_REQUEST);
+                "漏服预警应为 5 至 1410 分钟，自动标记时间应为预警时间加 30 分钟", HttpStatus.BAD_REQUEST);
         }
         ensure(user.getId());
-        jdbc.update("UPDATE user_reminder_channels SET missed_warning_minutes = ?, auto_missed_minutes = ? WHERE user_id = ?",
-            warningMinutes, autoMissedMinutes, user.getId());
+        Readiness previous = alertsFor(user.getId());
+        boolean on = snooze == null ? previous.snooze() : snooze;
+        int minutes = interval == null ? previous.interval() : interval;
+        int times = count == null ? previous.count() : count;
+        if (minutes < 1 || times < 1 || minutes > MAX_MINUTES || times > MAX_SNOOZE
+            || on && minutes * times > warning) {
+            throw new BusinessException("INVALID_REMINDER_PREFERENCES",
+                "稍后提醒只能设置 1 或 2 次，间隔须为正整数，最后一次不得晚于漏服预警", HttpStatus.BAD_REQUEST);
+        }
+        jdbc.update("""
+            UPDATE user_reminder_channels SET missed_warning_minutes=?, auto_missed_minutes=?,
+                dose_warning_enabled=?, care_alerts_enabled=?, snooze_enabled=?, snooze_minutes=?, snooze_count=?
+             WHERE user_id=?
+            """, warning, auto, doseWarning == null ? previous.doseWarning() : doseWarning,
+                careAlerts == null ? previous.careAlerts() : careAlerts, on, minutes, times, user.getId());
     }
 
     /** 确保配置行存在；新增列都带默认值，INSERT IGNORE 不影响已有渠道配置 */
     public void ensure(String userId) {
-        jdbc.update("INSERT IGNORE INTO user_reminder_channels (user_id) VALUES (?)", userId);
+        jdbc.update("INSERT IGNORE INTO user_reminder_channels (user_id,missed_warning_minutes,auto_missed_minutes) VALUES (?,?,?)",
+            userId,defaultWarningMinutes,defaultWarningMinutes + AFTER_WARNING);
     }
 
-    /**
-     * 档案有效负责人的自动标记阈值：owner → primary_contact → created_by → 配置默认。
-     */
+    public String executor(String profileId) {
+        return jdbc.queryForList("SELECT " + EXECUTOR + " FROM medication_profiles pr WHERE pr.id=? AND pr.status='ACTIVE'",
+            String.class,profileId).stream().filter(java.util.Objects::nonNull).findFirst().orElse(null);
+    }
+
+    // 同一稍后提醒发给多人只占一次。手动延后和自动稍后提醒共用 2 次额度。
+    public int sentSnoozes(String rootId) {
+        return jdbc.queryForObject("""
+            SELECT COUNT(DISTINCT dedupe_key) FROM reminder_alerts
+             WHERE alert_type='SNOOZE' AND dedupe_key LIKE ?
+            """,Integer.class,rootId+"|%");
+    }
+
+    public int warningMinutesForProfile(String profileId) {
+        return warningMinutesForUser(executor(profileId));
+    }
+
     public int autoMinutesForProfile(String profileId) {
-        if (profileId == null || profileId.isBlank()) return defaultAutoMinutes;
-        Integer value;
-        try {
-            value = jdbc.queryForObject("""
-                SELECT COALESCE(owner_ch.auto_missed_minutes,
-                                primary_ch.auto_missed_minutes,
-                                creator_ch.auto_missed_minutes, ?)
-                  FROM medication_profiles pr
-                  LEFT JOIN user_reminder_channels owner_ch ON owner_ch.user_id = pr.owner_user_id
-                  LEFT JOIN user_reminder_channels primary_ch ON primary_ch.user_id = pr.primary_contact_user_id
-                  LEFT JOIN user_reminder_channels creator_ch ON creator_ch.user_id = pr.created_by
-                 WHERE pr.id = ?
-                """, Integer.class, defaultAutoMinutes, profileId);
-        } catch (EmptyResultDataAccessException missing) {
-            return defaultAutoMinutes;
-        }
-        return clampAuto(value == null ? defaultAutoMinutes : value);
+        return warningMinutesForProfile(profileId) + AFTER_WARNING;
     }
 
     /** 某个收件人自己的预警阈值；没有配置行时用服务端默认 */
@@ -98,7 +117,7 @@ public class ReminderPreferenceService {
         if (userId == null || userId.isBlank()) return defaultWarningMinutes;
         Integer value = query("SELECT missed_warning_minutes FROM user_reminder_channels WHERE user_id = ?",
             userId, defaultWarningMinutes);
-        return clampWarning(value == null ? defaultWarningMinutes : value);
+        return effectiveWarning(value);
     }
 
     private Integer query(String sql, String userId, int fallback) {
@@ -110,11 +129,11 @@ public class ReminderPreferenceService {
         }
     }
 
-    private int clampWarning(int value) {
-        return Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, value));
+    int effectiveWarning(Object stored) {
+        return stored instanceof Number n ? clampWarning(n.intValue()) : defaultWarningMinutes;
     }
 
-    private int clampAuto(int value) {
-        return Math.max(MIN_MINUTES, Math.min(MAX_MINUTES, value));
+    private int clampWarning(int value) {
+        return Math.max(MIN_MINUTES, Math.min(MAX_MINUTES - AFTER_WARNING, value));
     }
 }

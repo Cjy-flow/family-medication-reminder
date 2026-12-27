@@ -57,6 +57,23 @@ public class AiConversationService {
 
     @Transactional
     public AiDtos.AskResponse ask(User user, AiDtos.AskRequest request) {
+        return answer(user, request, null, null);
+    }
+
+    @Transactional
+    public AiDtos.AskResponse askPage(User user, AiDtos.PageQuestion request) {
+        return answer(user, new AiDtos.AskRequest(request.question(), request.profileId(), null, request.imageId()),
+            Objects.requireNonNull(request.page()), null);
+    }
+
+    @Transactional
+    public AiDtos.AskResponse stream(User user, AiDtos.AskRequest request, AiDtos.HelpPage page,
+                                    java.util.function.Consumer<String> emit) {
+        return answer(user, request, page, emit);
+    }
+
+    private AiDtos.AskResponse answer(User user, AiDtos.AskRequest request, AiDtos.HelpPage page,
+                                      java.util.function.Consumer<String> emit) {
         String question = request.question() == null ? "" : request.question().trim();
         String imageId = request.imageId() == null || request.imageId().isBlank() ? null : request.imageId().trim();
         if (question.isEmpty() && imageId == null) {
@@ -106,7 +123,13 @@ public class AiConversationService {
         // 2) 授权数据检索（只取当前账号被授权、且已审核的来源）
         AiAuthorizedContextRepository.AuthorizedContext context;
         try {
-            context = AiAuthorizedContextRepository.isHistoryQuestion(question) ? contextRepository.loadHistorical(user, requestedProfileId, question) : contextRepository.load(user.getId(), requestedProfileId);
+            if (page != null) {
+                context = contextRepository.pageHelp(user, requestedProfileId, page);
+            } else {
+                context = AiAuthorizedContextRepository.isHistoryQuestion(question)
+                    ? contextRepository.loadHistorical(user, requestedProfileId, question)
+                    : contextRepository.load(user.getId(), requestedProfileId);
+            }
         } catch (Exception e) {
             log.error("检索授权数据失败 actor={}", user.getId(), e);
             audit(user, "AI_ASK", null, "FAILED", Map.of("reason", "CONTEXT_ERROR"));
@@ -147,8 +170,13 @@ public class AiConversationService {
             if (image != null) {
                 answer = visionClient.complete(AiSafetyRules.visionSystemPrompt(),
                     AiSafetyRules.userPrompt(question, context.digest()), image, imageMime);
+                // 视觉接口一次返回完整答复，仍按 SSE 协议输出，再由控制器写 done。
+                if (emit != null) emit.accept(answer);
             } else {
-                answer = provider.complete(AiSafetyRules.systemPrompt(), AiSafetyRules.userPrompt(question, context.digest()));
+                String system = AiSafetyRules.systemPrompt();
+                if (page != null) system += "本次仅解释当前页面操作，未读取任何表单或个人资料。不得声称已执行任何操作。";
+                String prompt = AiSafetyRules.userPrompt(question, context.digest());
+                answer = emit == null ? provider.complete(system, prompt) : provider.stream(system, prompt, emit);
             }
         } catch (AiProvider.Unavailable e) {
             log.warn("模型调用失败 actor={} 原因={}", user.getId(), e.getMessage());
@@ -157,12 +185,12 @@ public class AiConversationService {
             return refusal("MODEL_UNAVAILABLE", (image != null ? "图片问答" : "模型") + "暂时不可用，请稍后重试。本系统不会使用模型常识兜底作答。");
         }
 
-        // 5.1) 没有个人档案时只能依据公共说明书回答。
-        // ai_conversations.profile_id 非空（外键指向用药档案），因此这种回答不落对话表，仅写审计。
-        if (context.profile() == null) {
-            summary.put("reason", "LEAFLET_ONLY");
+        // 页面问答只回答当前页面用法，不写入历史；悬浮窗默认走档案咨询（page == null），
+        // 与智能问答页共用同一套会话/消息落库，可在浮窗历史中继续提问。
+        if (page != null || context.profile() == null) {
+            summary.put("reason", page == null ? "LEAFLET_ONLY" : "PAGE_HELP_" + page.name());
             summary.put("citationCount", context.citations().size());
-            audit(user, "AI_ASK", null, "SUCCESS", summary);
+            audit(user, "AI_ASK", context.profile() == null ? null : context.profile().id(), "SUCCESS", summary);
             return new AiDtos.AskResponse(null, null, answer, false, null, toViews(context.citations()), null);
         }
 
@@ -182,7 +210,15 @@ public class AiConversationService {
         return new AiDtos.AskResponse(conversationId, aiMessageId, answer, false, null, citations, null);
     }
 
-    public List<AiDtos.ConversationSummary> listConversations(User user) {
+    // 浮窗指定档案时沿用问答的可访问范围。独立问答页未指定档案，沿用个人历史列表。
+    private void checkHistoryScope(User user, String profileId) {
+        if (profileId != null && !contextRepository.canConsult(user.getId(), profileId)) {
+            throw new BusinessException("NOT_AUTHORIZED", "档案不可用或授权已失效，请重新选择档案", HttpStatus.FORBIDDEN);
+        }
+    }
+
+    public List<AiDtos.ConversationSummary> listConversations(User user, String profileId) {
+        checkHistoryScope(user, profileId);
         String sql = """
             SELECT c.id, c.profile_id, c.status, c.created_at, c.pinned_at, p.display_name AS profile_name,
                    (SELECT COUNT(*) FROM ai_messages m WHERE m.conversation_id = c.id) AS message_count,
@@ -192,6 +228,7 @@ public class AiConversationService {
               FROM ai_conversations c
               LEFT JOIN medication_profiles p ON p.id = c.profile_id
              WHERE c.requester_id = ?
+               AND (? IS NULL OR (c.profile_id = ? AND c.status = 'ACTIVE'))
              ORDER BY CASE WHEN c.pinned_at IS NULL THEN 1 ELSE 0 END, c.pinned_at DESC, c.created_at DESC
              LIMIT 20
             """;
@@ -210,17 +247,19 @@ public class AiConversationService {
             toIso(rs.getTimestamp("created_at").toLocalDateTime()),
             rs.getInt("message_count"),
             rs.getString("title"),
-            rs.getTimestamp("pinned_at") != null), user.getId());
+            rs.getTimestamp("pinned_at") != null), user.getId(), profileId, profileId);
     }
 
-    public AiDtos.ConversationDetail getConversation(User user, String conversationId) {
+    public AiDtos.ConversationDetail getConversation(User user, String conversationId, String profileId) {
+        checkHistoryScope(user, profileId);
         List<Map<String, Object>> conversations = jdbc.queryForList(
             """
             SELECT c.id, c.profile_id, c.status, c.created_at, p.display_name AS profile_name
               FROM ai_conversations c
               LEFT JOIN medication_profiles p ON p.id = c.profile_id
              WHERE c.id = ? AND c.requester_id = ?
-            """, conversationId, user.getId());
+               AND (? IS NULL OR (c.profile_id = ? AND c.status = 'ACTIVE'))
+            """, conversationId, user.getId(), profileId, profileId);
         if (conversations.isEmpty()) {
             throw new BusinessException("CONVERSATION_NOT_FOUND", "对话不存在或无权查看", HttpStatus.NOT_FOUND);
         }

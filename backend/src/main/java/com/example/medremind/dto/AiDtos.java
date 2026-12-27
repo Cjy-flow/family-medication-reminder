@@ -22,6 +22,18 @@ public final class AiDtos {
         String conversationId,
         String imageId) { }
 
+    public enum HelpPage {
+        HOME, REMINDERS, REMINDER_DETAIL, RECORDS, STATISTICS, CALENDAR, CHANNELS, PLANS,
+        PLAN_LIST, PLAN_HISTORY, PLAN_CODE, AI, ACCOUNT, NOTIFICATIONS, SETTINGS,
+        PROFILES, PROFILE_CREATE, PROFILE, MEDICINE, FAMILY, IDENTITY, PLAN
+    }
+
+    public record PageQuestion(
+        @jakarta.validation.constraints.NotNull HelpPage page,
+        @Size(max = 500) String question,
+        @Size(max = 36) String profileId,
+        @Size(max = 36) String imageId) { }
+
     public record CitationView(String id, String sourceType, String sourceTitle, String sourceVersion,
                                String reviewerName, String excerpt) { }
 

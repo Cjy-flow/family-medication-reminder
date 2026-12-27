@@ -92,6 +92,28 @@ public class CryptoService {
         return value != null && value.startsWith(PREFIX);
     }
 
+    /**
+     * 敏感字段的等值查找列（HMAC-SHA256）。
+     *
+     * AES-GCM 每次加密都换随机 IV，同一个手机号两次加密得到的密文不同，
+     * 因此不能直接对密文做 = 查询，也不能给密文加唯一索引。
+     * 这里用同一把密钥做 HMAC：同一个值永远得到同一串十六进制，
+     * 既能做唯一约束与等值查询，又不像裸 SHA-256 那样可以被彩虹表反查。
+     *
+     * 换 APP_CRYPTO_KEY 后旧查找列会全部失配，属于预期行为：
+     * 部署时换密钥需要同时重置登录手机号绑定或重新认证。
+     */
+    public String lookupHash(String value) {
+        if (value == null) return null;
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
+            return java.util.HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception failure) {
+            throw new IllegalStateException("敏感字段查找列计算失败", failure);
+        }
+    }
+
     private static byte[] decodeKey(String configured) {
         String value = configured.trim();
         try {

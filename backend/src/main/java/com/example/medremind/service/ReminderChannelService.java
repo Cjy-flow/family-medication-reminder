@@ -18,15 +18,18 @@ public class ReminderChannelService {
     private final SmsGateway sms;
     private final MedicationProfileService profiles;
     private final CryptoService crypto;
-    public ReminderChannelService(JdbcTemplate jdbc,SmsGateway sms,MedicationProfileService profiles,CryptoService crypto) {this.jdbc=jdbc;this.sms=sms;this.profiles=profiles;this.crypto=crypto;}
+    private final ReminderDispatch dispatch;
+    private final ReminderPreferenceService prefs;
+    public ReminderChannelService(JdbcTemplate jdbc,SmsGateway sms,MedicationProfileService profiles,CryptoService crypto,ReminderDispatch dispatch,ReminderPreferenceService prefs) {this.dispatch=dispatch;this.prefs=prefs;this.jdbc=jdbc;this.sms=sms;this.profiles=profiles;this.crypto=crypto;}
     private BusinessException invalid(String text) {return new BusinessException("CHANNEL_CONFIGURATION",text,HttpStatus.BAD_REQUEST);}
-    private void ensure(User user) { jdbc.update("INSERT IGNORE INTO user_reminder_channels(user_id) VALUES(?)",user.getId()); }
+    private void ensure(User user) { prefs.ensure(user.getId()); }
     public Map<String,Object> settings(User user) {
         ensure(user);var row=jdbc.queryForMap("SELECT phone,phone_verified,sms_enabled FROM user_reminder_channels WHERE user_id=?",user.getId());
         Map<String,Object> result=new LinkedHashMap<>();
         String phone=crypto.decrypt(Objects.toString(row.get("phone"),""));
         result.put("phoneMasked",phone.length()>7?phone.substring(0,3)+"****"+phone.substring(phone.length()-4):"");
         result.put("phoneVerified",Boolean.TRUE.equals(row.get("phone_verified")));result.put("smsEnabled",Boolean.TRUE.equals(row.get("sms_enabled")));result.put("smsConfigured",sms.configured());
+        dispatch.describe(user,result);
         return result;
     }
     public void requestCode(User user,String phone) {
@@ -66,11 +69,14 @@ public class ReminderChannelService {
     private String hash(String value) {try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));}catch(Exception e){throw new IllegalStateException(e);}}
 
     public String calendar(User user,String profileId) {
-        profiles.requirePermission(user,profileId,"VIEW_REMINDERS");
+        if (!profiles.isPersonalProfile(user, profileId) && !profiles.isMaintainedDependent(user, profileId)) {
+            throw new BusinessException("PROFILE_NOT_FOUND", "只能导出本人或自己负责提醒的照护档案日历", HttpStatus.NOT_FOUND);
+        }
         var rows=jdbc.queryForList("""
             SELECT t.id,t.scheduled_at,m.display_name,p.dosage_text FROM reminder_tasks t
             JOIN medication_plans p ON p.id=t.plan_id JOIN medicines m ON m.id=p.medicine_id
-            WHERE p.profile_id=? AND p.deleted_at IS NULL AND p.status='ACTIVE' AND t.status='PENDING'
+            WHERE p.profile_id=? AND p.deleted_at IS NULL AND p.status='ACTIVE' AND p.care_pending=0 AND t.status='PENDING'
+              AND p.reminder_enabled=1 AND p.paused_at IS NULL
               AND t.scheduled_at>=? AND t.scheduled_at<? ORDER BY t.scheduled_at LIMIT 1000
             """,profileId,Timestamp.valueOf(LocalDateTime.now()),Timestamp.valueOf(LocalDateTime.now().plusDays(31)));
         StringBuilder s=new StringBuilder("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Medremind//Medication Schedule//ZH\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\n");
@@ -82,7 +88,7 @@ public class ReminderChannelService {
             String end=local.plusMinutes(5).atZone(ZoneId.of("Asia/Shanghai")).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime().format(format);
             s.append("BEGIN:VEVENT\r\nUID:").append(row.get("id")).append("@medremind\r\nDTSTAMP:").append(stamp).append("\r\nDTSTART:").append(start).append("\r\nDTEND:").append(end).append("\r\n");
             s.append(fold("SUMMARY:用药提醒："+escape(row.get("display_name")))).append("\r\n");
-            s.append(fold("DESCRIPTION:"+escape(row.get("dosage_text"))+"\\n请以系统内最新计划为准，导出后若调整计划需要重新同步日历。")).append("\r\nBEGIN:VALARM\r\nTRIGGER:PT0M\r\nACTION:DISPLAY\r\nDESCRIPTION:用药提醒\r\nEND:VALARM\r\nEND:VEVENT\r\n");
+            s.append(fold("DESCRIPTION:"+escape(crypto.decrypt(Objects.toString(row.get("dosage_text"), "")))+"\\n请以系统内最新计划为准，导出后若调整计划需要重新同步日历。")).append("\r\nBEGIN:VALARM\r\nTRIGGER:PT0M\r\nACTION:DISPLAY\r\nDESCRIPTION:用药提醒\r\nEND:VALARM\r\nEND:VEVENT\r\n");
         }
         return s.append("END:VCALENDAR\r\n").toString();
     }

@@ -14,6 +14,8 @@ import java.io.IOException;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+    public record SessionDetails(boolean recentPhoneVerification) { }
+
     private final JwtService jwtService; private final UserRepository users;
     public JwtAuthenticationFilter(JwtService jwtService, UserRepository users) { this.jwtService = jwtService; this.users = users; }
     @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
@@ -24,7 +26,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 .filter(u -> claims.get("sessionVersion") instanceof Number version
                     && version.longValue() == u.getSessionVersion()).ifPresent(user -> {
                 var authorities = user.getRoles().stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role.getCode())).toList();
-                SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(user, null, authorities));
+                var authentication = new UsernamePasswordAuthenticationToken(user, null, authorities);
+                authentication.setDetails(new SessionDetails(JwtService.hasRecentPhoneVerification(claims)));
+                SecurityContextHolder.getContext().setAuthentication(authentication);
             });
         } catch (Exception ignored) { SecurityContextHolder.clearContext(); }
         chain.doFilter(request, response);

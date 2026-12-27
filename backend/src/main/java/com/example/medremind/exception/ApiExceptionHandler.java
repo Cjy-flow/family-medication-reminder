@@ -36,7 +36,8 @@ public class ApiExceptionHandler {
     /** 请求体不是合法 JSON 或字段类型不匹配：属于客户端错误，不能归类为系统故障。 */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException e, HttpServletRequest r) {
-        log.warn("请求体解析失败 traceId={} uri={} 原因={}", traceId(r), r.getRequestURI(), e.getMostSpecificCause().getMessage());
+        // JSON 解析异常可能包含提交的密码或重设凭证，仅记录请求位置。
+        log.warn("请求体解析失败 traceId={} uri={}", traceId(r), r.getRequestURI());
         return response(HttpStatus.BAD_REQUEST, "INVALID_BODY", "请求体格式不正确", r, Map.of());
     }
 

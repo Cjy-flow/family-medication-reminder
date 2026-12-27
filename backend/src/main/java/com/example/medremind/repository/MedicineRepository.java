@@ -20,12 +20,14 @@ public class MedicineRepository {
     /** 药品 + 分类 + 特殊管理 + 说明书 + 审核人的扁平结果 */
     public record MedicineRow(String id, String displayName, String genericName, String barcode, String categoryType,
                               String categoryName, int categoryVersion, String status,
+                              String spec, String batchNo, String applicablePopulation,
                               boolean special, String specialBasis,
                               String leafletTitle, String leafletVersion, String leafletContent,
                               String reviewerName, String publishedAt) { }
 
     private static final String BASE_SQL = """
         SELECT m.id, m.display_name, m.generic_name, m.barcode, m.category_version, m.status,
+               m.spec, m.batch_no, m.applicable_population,
                c.category_type, c.name AS category_name,
                spc.regulatory_basis AS special_basis,
                l.title AS leaflet_title, l.version_label AS leaflet_version, l.content AS leaflet_content,
@@ -61,6 +63,9 @@ public class MedicineRepository {
                 rs.getString("category_name"),
                 rs.getInt("category_version"),
                 rs.getString("status"),
+                rs.getString("spec"),
+                rs.getString("batch_no"),
+                rs.getString("applicable_population"),
                 rs.getString("special_basis") != null,
                 rs.getString("special_basis"),
                 rs.getString("leaflet_title"),

@@ -70,6 +70,8 @@ public class AccountDeletionService {
         jdbc.update("DELETE FROM reminder_deliveries WHERE user_id=?", userId);
         jdbc.update("DELETE FROM user_reminder_channels WHERE user_id=?", userId);
         jdbc.update("DELETE FROM phone_verification_events WHERE user_id=?", userId);
+        // 已登录用户绑定手机号时留下的验证码记录（登录前的记录 user_id 为空，按 phone_hash 无法反查，保留）
+        jdbc.update("DELETE FROM sms_verification_codes WHERE user_id=?", userId);
         if (!plans.isEmpty()) {
             jdbc.update("DELETE FROM reminder_deliveries WHERE task_id IN (SELECT id FROM reminder_tasks WHERE plan_id IN (" + marks(plans.size()) + "))", plans.toArray());
             jdbc.update("DELETE FROM plan_origins WHERE plan_id IN (" + marks(plans.size()) + ")", plans.toArray());

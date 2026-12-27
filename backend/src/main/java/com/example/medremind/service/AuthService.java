@@ -5,19 +5,21 @@ import com.example.medremind.dto.AuthDtos.*;
 import com.example.medremind.exception.BusinessException;
 import com.example.medremind.repository.*;
 import com.example.medremind.security.JwtService;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 @Service
 public class AuthService {
-    private final UserRepository users; private final RoleRepository roles; private final PasswordEncoder encoder; private final JwtService jwt;
+    private final UserRepository users; private final PasswordEncoder encoder; private final JwtService jwt;
 
     /**
      * 前端预置头像编号，与 frontend/src/utils/avatar.js 的 AVATAR_PRESETS 一一对应。
@@ -52,51 +54,83 @@ public class AuthService {
     /** 账号注销：按外键依赖顺序清理数据，见 AccountDeletionService */
     private final AccountDeletionService accountDeletion;
 
-    public AuthService(UserRepository users, RoleRepository roles, PasswordEncoder encoder, JwtService jwt,
+    /** 小程序账号体系（V37）：手机号验证码、微信登录、实名认证 */
+    private final SmsCodeService smsCodes;
+    private final WeChatService wechat;
+    private final RealNameService realNames;
+    private final PhoneAccountService phoneAccounts;
+    private final CryptoService crypto;
+    private final AuditService audit;
+
+    public AuthService(UserRepository users, PasswordEncoder encoder, JwtService jwt,
                        MedicationProfileService profileService, AvatarStorageService avatars,
-                       PasswordResetService passwordResets, AccountDeletionService accountDeletion) {
-        this.users = users; this.roles = roles; this.encoder = encoder; this.jwt = jwt;
+                       PasswordResetService passwordResets, AccountDeletionService accountDeletion,
+                       SmsCodeService smsCodes, WeChatService wechat, RealNameService realNames,
+                       PhoneAccountService phoneAccounts, CryptoService crypto, AuditService audit) {
+        this.users = users; this.encoder = encoder; this.jwt = jwt;
         this.profileService = profileService;
         this.avatars = avatars;
         this.passwordResets = passwordResets;
         this.accountDeletion = accountDeletion;
+        this.smsCodes = smsCodes;
+        this.wechat = wechat;
+        this.realNames = realNames;
+        this.phoneAccounts = phoneAccounts;
+        this.crypto = crypto;
+        this.audit = audit;
     }
 
-    @Transactional public TokenResponse register(RegisterRequest req) {
-        if (users.existsByUsername(req.username())) throw new BusinessException("USERNAME_EXISTS", "用户名已存在", HttpStatus.CONFLICT);
-        Role userRole = roles.findById("USER").orElseThrow(() -> new IllegalStateException("基础角色未初始化"));
-        User user = new User(UUID.randomUUID().toString(), req.username(), encoder.encode(req.password()), req.displayName()); user.addRole(userRole); users.save(user);
-        return token(user);
-    }
-    /**
-     * 登录校验顺序：先查账号，再验密码，两类的错误码与文案都不同。
-     *
-     * 前端（api/request.js）会把响应里的 message 直接回显给用户，
-     * 所以这里的措辞就是用户最终看到的提示——必须能区分"账号不对"和"密码不对"，
-     * 否则用户只能反复猜是哪个填错了。
-     *
-     * 代价是等于承认了"该用户名是否存在"（可被用来枚举用户名）。
-     * 本系统是家庭自用原型，让人一眼看懂错在哪比防枚举更重要，所以刻意这样取舍。
-     */
-    public TokenResponse login(LoginRequest req) {
-        // 1. 账号：不存在、或存在但已停用，都算"账号错误"
+    public TokenResponse adminLogin(AdminLoginRequest req) {
         User user = users.findByUsername(req.username())
-            .orElseThrow(() -> new BusinessException("ACCOUNT_NOT_FOUND", "账号不存在，请检查用户名是否正确", HttpStatus.UNAUTHORIZED));
-        if (user.getClosedAt() != null)
-            throw new BusinessException("ACCOUNT_CLOSED", "该账号已注销，无法登录", HttpStatus.UNAUTHORIZED);
-        if ("SUSPENDED".equals(user.getStatus()))
-            throw new BusinessException("ACCOUNT_BANNED", "该账号已被封禁，请联系管理员", HttpStatus.UNAUTHORIZED);
-        if (!"ACTIVE".equals(user.getStatus()))
-            throw new BusinessException("ACCOUNT_DISABLED", "该账号已被停用，请联系管理员", HttpStatus.UNAUTHORIZED);
+            .filter(account -> account.getRoles().stream().anyMatch(role -> "ADMIN".equals(role.getCode())))
+            .orElseThrow(() -> new BusinessException("ADMIN_LOGIN_REQUIRED", "请输入有效的管理员账号", HttpStatus.UNAUTHORIZED));
+        return verifyPassword(user, req.password());
+    }
+
+    public TokenResponse loginByPhonePassword(PhonePasswordLoginRequest req) {
+        String phoneHash = crypto.lookupHash(PhoneNumbers.normalize(req.phone()));
+        User user = users.findByPhoneHash(phoneHash)
+            .orElseThrow(() -> new BusinessException("ACCOUNT_NOT_FOUND", "该手机号未绑定账号，请检查手机号", HttpStatus.UNAUTHORIZED));
+        requireVerifiedPhone(user);
+        return verifyPassword(user, req.password());
+    }
+
+    private static void requireVerifiedPhone(User user) {
+        if (user.getPhone() == null || user.getPhone().isBlank()
+            || user.getPhoneHash() == null || user.getPhoneHash().isBlank()) {
+            throw new BusinessException("PHONE_NOT_VERIFIED", "此账号没有已验证手机号，请联系管理员处理",
+                HttpStatus.CONFLICT);
+        }
+    }
+
+    private TokenResponse verifyPassword(User user, String password) {
+        ensureActive(user);
+        /*
+         * 手机号开户的账号只有一段随机占位哈希，用户从不知道它。
+         * 直接走到密码比对只会得到「密码错误」，让人以为是自己记错了；
+         * 这里必须明确告诉他没有密码，并指到验证码登录与设置密码两条路。
+         */
+        if (!user.isPasswordSet())
+            throw new BusinessException("PASSWORD_NOT_SET",
+                "该账号尚未设置密码，请用手机号验证码登录，或在「我的 → 账号与安全」设置密码",
+                HttpStatus.UNAUTHORIZED);
         // 2. 密码：账号已确认存在且可用，再比对密码
-        if (!encoder.matches(req.password(), user.getPasswordHash()))
+        if (!encoder.matches(password, user.getPasswordHash()))
             throw new BusinessException("PASSWORD_MISMATCH", "密码错误，请重新输入", HttpStatus.UNAUTHORIZED);
         return token(user);
     }
+
+    /**
+     * 小程序登录态快照。
+     *
+     * 先让实名服务推进一次"到点的 PENDING"，再组装响应：
+     * 演示环境里认证中会在 3 秒后自动通过，若只在实名页轮询，
+     * 用户在资料页看到的会一直是"审核中"，直到他下次点进实名页。
+     */
+    @Transactional
     public CurrentUserResponse current(User user) {
-        return new CurrentUserResponse(user.getId(), user.getUsername(), user.getDisplayName(),
-            roleCodes(user), profileService.resolveCurrentProfileId(user), user.getAvatar(), user.getGender(),
-            user.isMustChangePassword());
+        realNames.status(user);
+        return snapshot(user);
     }
 
     /**
@@ -144,8 +178,7 @@ public class AuthService {
          */
         if (!Objects.equals(previousAvatar, avatar)) avatars.deleteUploaded(previousAvatar);
 
-        return new CurrentUserResponse(user.getId(), username, displayName, roleCodes(user),
-            profileService.resolveCurrentProfileId(user), avatar, gender, user.isMustChangePassword());
+        return snapshot(user, username, displayName, avatar, gender);
     }
 
     /**
@@ -162,8 +195,7 @@ public class AuthService {
         users.updateAvatar(user.getId(), avatar);
         avatars.deleteUploaded(previous);
 
-        return new CurrentUserResponse(user.getId(), user.getUsername(), user.getDisplayName(), roleCodes(user),
-            profileService.resolveCurrentProfileId(user), avatar, user.getGender(), user.isMustChangePassword());
+        return snapshot(user, user.getUsername(), user.getDisplayName(), avatar, user.getGender());
     }
 
     @Transactional
@@ -174,8 +206,7 @@ public class AuthService {
         }
         users.updateAvatar(user.getId(), avatar);
         if (!Objects.equals(user.getAvatar(), avatar)) avatars.deleteUploaded(user.getAvatar());
-        return new CurrentUserResponse(user.getId(), user.getUsername(), user.getDisplayName(), roleCodes(user),
-            profileService.resolveCurrentProfileId(user), avatar, user.getGender(), user.isMustChangePassword());
+        return snapshot(user, user.getUsername(), user.getDisplayName(), avatar, user.getGender());
     }
 
     /**
@@ -187,6 +218,10 @@ public class AuthService {
      */
     @Transactional
     public void changePassword(User user, ChangePasswordRequest req) {
+        // 旧版管理员重置曾漏写 password_set。此类账号经短信登录后也必须验证临时密码。
+        if (!user.isPasswordSet() && !user.isMustChangePassword())
+            throw new BusinessException("PASSWORD_NOT_SET",
+                "账号尚未设置密码，请先在「账号与安全」设置密码", HttpStatus.BAD_REQUEST);
         if (!encoder.matches(req.currentPassword(), user.getPasswordHash())) {
             throw new BusinessException("PASSWORD_MISMATCH", "当前密码不正确", HttpStatus.BAD_REQUEST);
         }
@@ -198,6 +233,55 @@ public class AuthService {
         passwordResets.resolve(user.getId(), user.getId());
     }
 
+    /* ---------------- 手机号账号：首次设置密码 ---------------- */
+
+    /**
+     * 给当前账号的绑定手机号发送「设置密码」验证码。
+     *
+     * 刻意不接收客户端传来的手机号：
+     * 1) 号码只从账号里取，这个接口就不能被拿来给任意号码发短信；
+     * 2) 客户端手里只有脱敏号码（139****0001），本来也拼不出明文。
+     */
+    @Transactional
+    public SmsSendResponse sendPasswordCode(User user) {
+        requirePasswordNotSet(user);
+        return smsCodes.send(boundPhone(user), "SET_PASSWORD");
+    }
+
+    /**
+     * 手机号账号首次设置密码。
+     *
+     * 没有「当前密码」可验（库里是随机占位哈希），所以改验绑定手机号的短信验证码：
+     * 证明这个账号绑定的号码仍在本手上，而不是只凭一个可能被别人拿到的登录态
+     * 就把账号密码定下来。
+     *
+     * 设置成功后 passwordSet=true，用户即可用「用户名 + 新密码」登录；
+     * sessionVersion 会 +1，旧令牌按既定策略失效，前端应引导重新登录。
+     */
+    @Transactional
+    public void setPassword(User user, SetPasswordRequest req) {
+        requirePasswordNotSet(user);
+        smsCodes.verifyAndConsume(boundPhone(user), "SET_PASSWORD", req.code());
+        users.updatePassword(user.getId(), encoder.encode(req.newPassword()));
+        passwordResets.resolve(user.getId(), user.getId());
+        audit.record(user, "USER_PASSWORD_SET", "用户账号", user.getId(), "SUCCESS",
+            Map.of("detail", "短信验证码验证后首次设置登录密码"));
+    }
+
+    private void requirePasswordNotSet(User user) {
+        if (user.isPasswordSet())
+            throw new BusinessException("PASSWORD_ALREADY_SET",
+                "账号已设置密码，请直接使用「修改密码」", HttpStatus.CONFLICT);
+    }
+
+    /** 账号绑定的明文手机号；只有服务端能解出来，接口从不回传 */
+    private String boundPhone(User user) {
+        if (user.getPhone() == null || user.getPhone().isBlank())
+            throw new BusinessException("PHONE_NOT_BOUND",
+                "账号未绑定手机号，无法通过短信验证身份", HttpStatus.CONFLICT);
+        return crypto.decrypt(user.getPhone());
+    }
+
     /**
      * 本人注销账号：同样是直接删除，而不是留一条"已停用"。
      *
@@ -207,6 +291,9 @@ public class AuthService {
      */
     @Transactional
     public void closeAccount(User user, CloseAccountRequest req) {
+        if (!user.isPasswordSet())
+            throw new BusinessException("PASSWORD_NOT_SET",
+                "账号尚未设置密码，无法验证身份；请先在「账号与安全」设置密码", HttpStatus.BAD_REQUEST);
         if (!encoder.matches(req.currentPassword(), user.getPasswordHash())) {
             throw new BusinessException("PASSWORD_MISMATCH", "当前密码不正确", HttpStatus.BAD_REQUEST);
         }
@@ -214,11 +301,325 @@ public class AuthService {
         accountDeletion.deleteAccount(user);
     }
 
-    private TokenResponse token(User user) {
-        return new TokenResponse(jwt.create(user), "Bearer", jwt.getExpirationSeconds(), user.getId(),
-            user.getDisplayName(), user.getUsername(), roleCodes(user), profileService.resolveCurrentProfileId(user),
-            user.getAvatar(), user.getGender(), user.isMustChangePassword());
+    /* ======================================================================
+     * 小程序账号体系：手机号 + 短信验证码、微信授权登录、实名认证
+     * ====================================================================== */
+
+    /** 发送验证码。响应不区分"号码是否已注册"，避免被用来枚举用户 */
+    public SmsSendResponse sendSmsCode(SmsSendRequest req) {
+        return smsCodes.send(req.phone(), req.scene());
     }
+
+    /**
+     * 手机号 + 验证码登录：号码不存在时自动创建账号。
+     *
+     * 并发首登：两个请求同时用同一个新号码登录时，都可能在查库时看不到账号，
+     * 于是都去开户；唯一键 phone_hash 只允许一个成功，另一个在这里捕获冲突后
+     * 重新按号码查回已创建的账号，最终两个请求登录到同一个用户。
+     */
+    public TokenResponse loginBySms(PhoneLoginRequest req) {
+        String phone = PhoneNumbers.normalize(req.phone());
+        smsCodes.verifyAndConsume(phone, "LOGIN", req.code());
+
+        String phoneHash = crypto.lookupHash(phone);
+        Optional<User> existing = users.findByPhoneHash(phoneHash);
+        if (existing.isPresent()) {
+            User user = existing.get();
+            ensureActive(user);
+            requireVerifiedPhone(user);
+            return token(user, false, true);
+        }
+
+        User created;
+        try {
+            created = phoneAccounts.provision(phone, req.displayName());
+        } catch (DataIntegrityViolationException race) {
+            created = users.findByPhoneHash(phoneHash)
+                .orElseThrow(() -> new IllegalStateException("并发开户后未能按手机号找到账号", race));
+            ensureActive(created);
+            requireVerifiedPhone(created);
+            return token(created, false, true);
+        }
+        return token(created, true, true);
+    }
+
+    /**
+     * 手机号注册：与登录分开，已注册时明确提示去登录，而不是静默登进老账号。
+     * 这样用户不会误以为"注册成功"却进了别人的/自己的旧账号。
+     */
+    @Transactional
+    public TokenResponse registerBySms(PhoneRegisterRequest req) {
+        String phone = PhoneNumbers.normalize(req.phone());
+        smsCodes.verifyAndConsume(phone, "REGISTER", req.code());
+
+        String phoneHash = crypto.lookupHash(phone);
+        if (users.existsByPhoneHash(phoneHash)) {
+            throw new BusinessException("PHONE_ALREADY_REGISTERED", "该手机号已注册，请直接登录", HttpStatus.CONFLICT);
+        }
+        try {
+            return token(phoneAccounts.provision(phone, req.displayName()), true, true);
+        } catch (DataIntegrityViolationException race) {
+            throw new BusinessException("PHONE_ALREADY_REGISTERED", "该手机号已注册，请直接登录", HttpStatus.CONFLICT);
+        }
+    }
+
+    /**
+     * 微信登录。
+     *
+     * 已绑定手机号：直接签发登录令牌；
+     * 未绑定：返回 10 分钟有效的 bindTicket，前端拿着它去走短信绑定，
+     * 客户端全程拿不到 openid，也就无法伪造"我要绑定某个 openid"。
+     */
+    public WechatLoginResponse wechatLogin(WechatLoginRequest req) {
+        WeChatService.Session session = wechat.code2session(req.code(), req.deviceId());
+        Optional<User> existing = users.findByWechatOpenid(session.openid());
+        if (existing.isPresent()) {
+            User user = existing.get();
+            ensureActive(user);
+            if (user.getPhone() == null || user.getPhone().isBlank()
+                || user.getPhoneHash() == null || user.getPhoneHash().isBlank()) {
+                throw new BusinessException("WECHAT_LEGACY_ACCOUNT",
+                    "此微信关联的旧账号没有验证手机号。请用短信登录或联系管理员处理原绑定。",
+                    HttpStatus.CONFLICT);
+            }
+            return new WechatLoginResponse(true, null, 0, token(user, false), session.mock());
+        }
+        String ticket = jwt.createWechatBindTicket(session.openid(), session.unionid());
+        return new WechatLoginResponse(false, ticket, jwt.getBindTicketSeconds(), null, session.mock());
+    }
+
+    /**
+     * 微信登录后绑定手机号。
+     *
+     * 分两种情况：
+     * - 手机号已有账号：把 openid 绑上去（该号已绑其它微信则拒绝），本次登录进这个账号；
+     * - 手机号没有账号：直接创建一个带 openid 的手机号账号。
+     *
+     * 换绑语义：用户先在"我的"里解绑，再用新微信登录绑定；同一手机号不允许
+     * 直接覆盖已有 openid，否则拿到手机号+验证码就能把别人的微信挤掉。
+     */
+    @Transactional
+    public TokenResponse bindWechatPhone(WechatBindPhoneRequest req) {
+        JwtService.BindTicket ticket = parseBindTicket(req.bindTicket());
+        String phone = PhoneNumbers.normalize(req.phone());
+        smsCodes.verifyAndConsume(phone, "BIND", req.code());
+
+        String phoneHash = crypto.lookupHash(phone);
+        Optional<User> existing = users.findByPhoneHash(phoneHash);
+        if (existing.isPresent()) return bindExisting(existing.get(), ticket);
+
+        ensureOpenidNotBoundElsewhere(ticket.openid(), null);
+        User created;
+        try {
+            created = phoneAccounts.provisionWithWechat(phone, req.displayName(), ticket.openid(), ticket.unionid());
+        } catch (DataIntegrityViolationException race) {
+            ensureOpenidNotBoundElsewhere(ticket.openid(), null);
+            return bindExisting(users.findByPhoneHash(phoneHash).orElseThrow(() -> race), ticket);
+        }
+        return token(created, true, true);
+    }
+
+    private TokenResponse bindExisting(User user, JwtService.BindTicket ticket) {
+        ensureActive(user);
+        requireVerifiedPhone(user);
+        linkWechat(user, ticket.openid(), ticket.unionid());
+        return token(user, false, true);
+    }
+
+    public SmsSendResponse sendWechatAccountCode(User user) {
+        requireVerifiedPhone(user);
+        if (user.getWechatOpenid() != null && !user.getWechatOpenid().isBlank()) {
+            throw new BusinessException("WECHAT_ALREADY_BOUND", "当前账号已绑定微信", HttpStatus.CONFLICT);
+        }
+        return smsCodes.sendForWechatAccount(boundPhone(user), user.getId());
+    }
+
+    /**
+     * 登录态决定归属。核对微信身份后锁定当前账号，串行处理同一账号的绑定请求。
+     */
+    @Transactional
+    public WechatAccountLinkResponse linkCurrentWechat(User principal, boolean recentPhoneVerification,
+                                                       WechatAccountLinkRequest req) {
+        requireVerifiedPhone(principal);
+        if (!recentPhoneVerification && req.smsCode() == null) {
+            // 已绑定账号也要换取 OpenID，以区分安全重试和尝试换绑。
+            if (principal.getWechatOpenid() == null || principal.getWechatOpenid().isBlank()) {
+                throw phoneVerificationRequired();
+            }
+        }
+        WeChatService.Session identity = wechat.code2session(req.code(), req.deviceId());
+        User account = users.lockForWechatLink(principal.getId())
+            .filter(user -> "ACTIVE".equals(user.getStatus()) && user.getClosedAt() == null
+                && user.getSessionVersion() == principal.getSessionVersion()
+                && java.util.Objects.equals(user.getPhoneHash(), principal.getPhoneHash()))
+            .orElseThrow(() -> new BusinessException("UNAUTHORIZED", "登录已过期，请重新登录后再绑定",
+                HttpStatus.UNAUTHORIZED));
+        requireVerifiedPhone(account);
+        String bound = account.getWechatOpenid();
+        if (identity.openid().equals(bound)) return new WechatAccountLinkResponse(true, account.getPhoneMasked());
+        if (bound != null && !bound.isBlank()) throw accountAlreadyBound();
+        ensureOpenidNotBoundElsewhere(identity.openid(), account.getId());
+        if (!recentPhoneVerification) {
+            if (req.smsCode() == null) throw phoneVerificationRequired();
+            smsCodes.verifyForWechatAccount(boundPhone(account), req.smsCode(), account.getId());
+        }
+        linkWechat(account, identity.openid(), identity.unionid());
+        audit.record(account, "WECHAT_BIND", "USER", account.getId(), "SUCCESS", Map.of());
+        return new WechatAccountLinkResponse(true, account.getPhoneMasked());
+    }
+
+    private static BusinessException phoneVerificationRequired() {
+        return new BusinessException("WECHAT_PHONE_VERIFICATION_REQUIRED", "请先验证当前账号绑定的手机号",
+            HttpStatus.CONFLICT);
+    }
+
+    private static BusinessException accountAlreadyBound() {
+        return new BusinessException("PHONE_BOUND_TO_OTHER_WECHAT", "当前账号已绑定另一个微信",
+            HttpStatus.CONFLICT);
+    }
+
+    private void linkWechat(User user, String openid, String unionid) {
+        String bound = user.getWechatOpenid();
+        if (openid.equals(bound)) return;
+        if (bound != null && !bound.isBlank()) throw accountAlreadyBound();
+        ensureOpenidNotBoundElsewhere(openid, user.getId());
+        try {
+            if (users.updateWechat(user.getId(), openid, unionid) != 1) {
+                throw new BusinessException("PHONE_BOUND_TO_OTHER_WECHAT", "账号绑定状态已变化，请重试", HttpStatus.CONFLICT);
+            }
+        } catch (DataIntegrityViolationException race) {
+            throw new BusinessException("WECHAT_BOUND_TO_OTHER_PHONE",
+                "该微信已绑定其他账号，请检查当前微信", HttpStatus.CONFLICT);
+        }
+        user.setWechatOpenid(openid);
+        user.setWechatUnionid(unionid);
+    }
+
+    /**
+     * 解绑前给当前账号绑定手机号发送短信验证码。
+     *
+     * 与绑定共用同一套手机号验证思路，但场景独立（WECHAT_UNBIND）：
+     * 绑定时收到的码不能拿去解绑，反之亦然。未绑定微信时拒绝发码，
+     * 避免对一次注定失败的操作发短信。
+     */
+    @Transactional
+    public SmsSendResponse sendWechatUnbindCode(User user) {
+        requireVerifiedPhone(user);
+        if (user.getWechatOpenid() == null || user.getWechatOpenid().isBlank()) {
+            throw wechatNotBound();
+        }
+        return smsCodes.sendForWechatUnbind(boundPhone(user), user.getId());
+    }
+
+    /**
+     * 解绑微信：验短信码 → 加行锁复核 → 清空 openid。
+     *
+     * 三重校验，缺一不可：
+     * 1. 已验证手机号——解绑后微信登录不再关联本账号，手机号是唯一兜底登录方式；
+     * 2. 短信验证码——证明手机号仍在本手上，仅凭登录态不足以解绑；
+     * 3. 行锁复核——串行化同一账号的绑定/解绑，防止并发下验证码被重复消费、
+     *    或"查到已绑定→被别人解绑→仍写一次清空"造成状态与审计错乱。
+     *
+     * 未绑定视为冲突而非静默成功，让前端给出"当前账号未绑定微信"的明确提示，
+     * 重复点击解绑也能得到一致反馈，而不是一次成功一次没反应。
+     */
+    @Transactional
+    public void unbindWechat(User principal, WechatUnbindRequest req) {
+        requireVerifiedPhone(principal);
+        User account = users.lockForWechatLink(principal.getId())
+            .filter(user -> "ACTIVE".equals(user.getStatus()) && user.getClosedAt() == null
+                && user.getSessionVersion() == principal.getSessionVersion()
+                && java.util.Objects.equals(user.getPhoneHash(), principal.getPhoneHash()))
+            .orElseThrow(() -> new BusinessException("UNAUTHORIZED", "登录已过期，请重新登录后再解绑",
+                HttpStatus.UNAUTHORIZED));
+        requireVerifiedPhone(account);
+        if (account.getWechatOpenid() == null || account.getWechatOpenid().isBlank()) {
+            throw wechatNotBound();
+        }
+        smsCodes.verifyForWechatUnbind(boundPhone(account), req.smsCode(), account.getId());
+        if (users.clearWechat(account.getId()) != 1) {
+            throw new BusinessException("WECHAT_UNBIND_CONFLICT", "绑定状态已变化，请刷新后重试",
+                HttpStatus.CONFLICT);
+        }
+        account.setWechatOpenid(null);
+        account.setWechatUnionid(null);
+        audit.record(account, "WECHAT_UNBIND", "USER", account.getId(), "SUCCESS", Map.of());
+    }
+
+    private static BusinessException wechatNotBound() {
+        return new BusinessException("WECHAT_NOT_BOUND", "当前账号未绑定微信，无需解绑", HttpStatus.CONFLICT);
+    }
+
+    /** 实名认证状态（读取时推进到点的 PENDING） */
+    public RealNameStatusResponse realNameStatus(User user) {
+        return realNames.status(user);
+    }
+
+    /** 提交实名认证：姓名/证件号只用于核验，明文不落日志、不回传前端 */
+    public RealNameStatusResponse submitRealName(User user, RealNameSubmitRequest req) {
+        return realNames.submit(user, req);
+    }
+
+    /* ------------------------------ 内部方法 ------------------------------ */
+
+    private void ensureOpenidNotBoundElsewhere(String openid, String currentUserId) {
+        users.findByWechatOpenid(openid)
+            .filter(other -> currentUserId == null || !other.getId().equals(currentUserId))
+            .ifPresent(other -> {
+                throw new BusinessException("WECHAT_BOUND_TO_OTHER_PHONE",
+                    "该微信已绑定其他账号，请检查当前微信", HttpStatus.CONFLICT);
+            });
+    }
+
+    private JwtService.BindTicket parseBindTicket(String ticket) {
+        try {
+            return jwt.parseWechatBindTicket(ticket);
+        } catch (Exception e) {
+            throw new BusinessException("WECHAT_BIND_EXPIRED",
+                "微信绑定凭证已失效，请重新微信登录", HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    private static void ensureActive(User user) {
+        if (user.getClosedAt() != null)
+            throw new BusinessException("ACCOUNT_CLOSED", "该账号已注销，无法登录", HttpStatus.UNAUTHORIZED);
+        if ("SUSPENDED".equals(user.getStatus()))
+            throw new BusinessException("ACCOUNT_BANNED", "该账号已被封禁，请联系管理员", HttpStatus.UNAUTHORIZED);
+        if (!"ACTIVE".equals(user.getStatus()))
+            throw new BusinessException("ACCOUNT_DISABLED", "该账号已被停用，请联系管理员", HttpStatus.UNAUTHORIZED);
+    }
+
+    private CurrentUserResponse snapshot(User user) {
+        return snapshot(user, user.getUsername(), user.getDisplayName(), user.getAvatar(), user.getGender());
+    }
+
+    private CurrentUserResponse snapshot(User user, String username, String displayName,
+                                         String avatar, String gender) {
+        return new CurrentUserResponse(user.getId(), username, displayName, roleCodes(user),
+            profileService.resolveCurrentProfileId(user), avatar, gender, user.isMustChangePassword(),
+            user.getPhoneMasked(),
+            user.getRealNameStatus() == null ? "UNVERIFIED" : user.getRealNameStatus(),
+            user.getRealNameMasked(), user.getIdCardMasked(),
+            user.getWechatOpenid() != null && !user.getWechatOpenid().isBlank(),
+            user.isPasswordSet());
+    }
+
+    private TokenResponse token(User user) {
+        return token(user, false);
+    }
+
+    private TokenResponse token(User user, boolean newUser) {
+        return token(user, newUser, false);
+    }
+
+    private TokenResponse token(User user, boolean newUser, boolean phoneVerified) {
+        String accessToken = phoneVerified ? jwt.createAfterPhoneVerification(user) : jwt.create(user);
+        return new TokenResponse(accessToken, "Bearer", jwt.getExpirationSeconds(), user.getId(),
+            user.getDisplayName(), user.getUsername(), roleCodes(user), profileService.resolveCurrentProfileId(user),
+            user.getAvatar(), user.getGender(), user.isMustChangePassword(), newUser, user.getPhoneMasked(),
+            user.getRealNameStatus() == null ? "UNVERIFIED" : user.getRealNameStatus());
+    }
+
     private static List<String> roleCodes(User user) {
         return user.getRoles().stream().map(Role::getCode).sorted().toList();
     }

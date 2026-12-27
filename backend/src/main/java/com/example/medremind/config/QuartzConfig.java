@@ -1,5 +1,6 @@
 package com.example.medremind.config;
 
+import org.quartz.CronScheduleBuilder;
 import org.quartz.JobBuilder;
 import org.quartz.JobDetail;
 import org.quartz.SimpleScheduleBuilder;
@@ -29,7 +30,9 @@ public class QuartzConfig {
     public static final String DELIVERY_JOB = "reminderDeliveryJob";
     public static final String MISSED_JOB = "missedDoseAlertJob";
     public static final String EXPIRY_JOB = "expiryAlertJob";
+    public static final String LOW_STOCK_JOB = "lowStockAlertJob";
     public static final String DRAFT_CLEANUP_JOB = "planImportCleanupJob";
+    public static final String ROLLING_JOB = "rollingScheduleJob";
 
     /** Job 由 Quartz 实例化，需要这个 Factory 才能把 Service 注入进去 */
     @Bean
@@ -72,12 +75,12 @@ public class QuartzConfig {
             .forJob(missedDoseAlertJobDetail())
             .withIdentity("missedDoseAlertTrigger")
             .withSchedule(SimpleScheduleBuilder.simpleSchedule()
-                .withIntervalInSeconds(300)
+                .withIntervalInSeconds(30)
                 .repeatForever())
             .build();
     }
 
-    /** 有效期预警：每 6 小时扫一次 30 天内到期的在服药品 */
+    /** 有效期预警：每 6 小时检查临期和过期库存 */
     @Bean
     public JobDetail expiryAlertJobDetail() {
         return JobBuilder.newJob(com.example.medremind.job.ExpiryAlertJob.class)
@@ -91,6 +94,26 @@ public class QuartzConfig {
         return TriggerBuilder.newTrigger()
             .forJob(expiryAlertJobDetail())
             .withIdentity("expiryAlertTrigger")
+            .withSchedule(SimpleScheduleBuilder.simpleSchedule()
+                .withIntervalInSeconds(21600)
+                .repeatForever())
+            .build();
+    }
+
+    /** 余量不足预警：每 6 小时检查余量；服用和补货时也会检查 */
+    @Bean
+    public JobDetail lowStockAlertJobDetail() {
+        return JobBuilder.newJob(com.example.medremind.job.LowStockAlertJob.class)
+            .withIdentity(LOW_STOCK_JOB)
+            .storeDurably()
+            .build();
+    }
+
+    @Bean
+    public Trigger lowStockAlertTrigger() {
+        return TriggerBuilder.newTrigger()
+            .forJob(lowStockAlertJobDetail())
+            .withIdentity("lowStockAlertTrigger")
             .withSchedule(SimpleScheduleBuilder.simpleSchedule()
                 .withIntervalInSeconds(21600)
                 .repeatForever())
@@ -114,6 +137,24 @@ public class QuartzConfig {
             .withSchedule(SimpleScheduleBuilder.simpleSchedule()
                 .withIntervalInSeconds(21600)
                 .repeatForever())
+            .build();
+    }
+
+    /** 长期计划滚动补生成：每天 00:30 一次，仅补窗口不足 3 天的计划 */
+    @Bean
+    public JobDetail rollingScheduleJobDetail() {
+        return JobBuilder.newJob(com.example.medremind.job.RollingScheduleJob.class)
+            .withIdentity(ROLLING_JOB)
+            .storeDurably()
+            .build();
+    }
+
+    @Bean
+    public Trigger rollingScheduleTrigger() {
+        return TriggerBuilder.newTrigger()
+            .forJob(rollingScheduleJobDetail())
+            .withIdentity("rollingScheduleTrigger")
+            .withSchedule(CronScheduleBuilder.dailyAtHourAndMinute(0, 30))
             .build();
     }
 }

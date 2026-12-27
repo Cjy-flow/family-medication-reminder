@@ -7,9 +7,11 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -145,5 +147,128 @@ public class AdminController {
                                             @RequestParam(defaultValue = "1") int page,
                                             @RequestParam(defaultValue = "10") int pageSize) {
         return admin.auditLogs(action, result, keyword, page, pageSize);
+    }
+
+    /* ------------------------------ 药品目录维护 ------------------------------ */
+
+    /** 管理端药品清单：status / keyword 可选，过滤放在 SQL 里而不是查完再筛。 */
+    @GetMapping("/medicines")
+    public List<AdminDtos.MedicineAdminItem> adminMedicines(@RequestParam(required = false) String status,
+                                                            @RequestParam(required = false) String keyword) {
+        return admin.adminMedicines(status, keyword);
+    }
+
+    @PostMapping("/medicines")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AdminDtos.MedicineAdminItem createMedicine(@AuthenticationPrincipal User user,
+                                                      @Valid @RequestBody AdminDtos.MedicineAdminRequest request) {
+        return admin.createMedicine(user, request);
+    }
+
+    @PutMapping("/medicines/{id}")
+    public AdminDtos.MedicineAdminItem updateMedicine(@AuthenticationPrincipal User user,
+                                                      @PathVariable String id,
+                                                      @Valid @RequestBody AdminDtos.MedicineAdminRequest request) {
+        return admin.updateMedicine(user, id, request);
+    }
+
+    /** 上下架单独成接口：状态流转要与"编辑资料"分开记审计。 */
+    @PostMapping("/medicines/{id}/status")
+    public AdminDtos.MedicineAdminItem changeMedicineStatus(@AuthenticationPrincipal User user,
+                                                            @PathVariable String id,
+                                                            @Valid @RequestBody AdminDtos.MedicineStatusRequest request) {
+        return admin.changeMedicineStatus(user, id, request);
+    }
+
+    /* ------------------------------ 分类版本维护 ------------------------------ */
+
+    @GetMapping("/medicine-categories")
+    public List<AdminDtos.CategoryItem> medicineCategories() {
+        return admin.medicineCategories();
+    }
+
+    /** id 为空新建、非空修改；activeVersion 变化会留一条版本记录。 */
+    @PostMapping("/medicine-categories")
+    public AdminDtos.CategoryItem saveCategory(@AuthenticationPrincipal User user,
+                                               @Valid @RequestBody AdminDtos.CategoryRequest request) {
+        return admin.saveCategory(user, request);
+    }
+
+    /* ------------------------------ 相互作用维护 ------------------------------ */
+
+    @GetMapping("/medicine-interactions")
+    public List<AdminDtos.InteractionItem> interactions() {
+        return admin.interactions();
+    }
+
+    @PostMapping("/medicine-interactions")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AdminDtos.InteractionItem createInteraction(@AuthenticationPrincipal User user,
+                                                       @Valid @RequestBody AdminDtos.InteractionRequest request) {
+        return admin.createInteraction(user, request);
+    }
+
+    @PutMapping("/medicine-interactions/{id}")
+    public AdminDtos.InteractionItem updateInteraction(@AuthenticationPrincipal User user,
+                                                       @PathVariable String id,
+                                                       @Valid @RequestBody AdminDtos.InteractionRequest request) {
+        return admin.updateInteraction(user, id, request);
+    }
+
+    @PostMapping("/medicine-interactions/{id}/status")
+    public AdminDtos.InteractionItem changeInteractionStatus(@AuthenticationPrincipal User user,
+                                                             @PathVariable String id,
+                                                             @Valid @RequestBody AdminDtos.InteractionStatusRequest request) {
+        return admin.changeInteractionStatus(user, id, request);
+    }
+
+    /* -------------------------------- 站点公告 -------------------------------- */
+
+    @GetMapping("/announcements")
+    public List<AdminDtos.AnnouncementItem> announcements() {
+        return admin.announcements();
+    }
+
+    @PostMapping("/announcements")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AdminDtos.AnnouncementItem publishAnnouncement(@AuthenticationPrincipal User user,
+                                                          @Valid @RequestBody AdminDtos.AnnouncementRequest request) {
+        return admin.publishAnnouncement(user, request);
+    }
+
+    /** 下架不物理删除：历史公告仍可按 id 追溯，列表默认按创建时间倒序。 */
+    @PostMapping("/announcements/{id}/offline")
+    public AdminDtos.AnnouncementItem offlineAnnouncement(@AuthenticationPrincipal User user,
+                                                          @PathVariable String id) {
+        return admin.offlineAnnouncement(user, id);
+    }
+
+    /* ------------------------------ 问答审核 ------------------------------ */
+
+    /** status 同时支持复核状态（PENDING/REVIEWED/FLAGGED）与对话状态（ACTIVE/CLOSED）。 */
+    @GetMapping("/ai-conversations")
+    public AdminDtos.AiConversationPage aiConversations(@RequestParam(required = false) String status,
+                                                        @RequestParam(required = false) String userId,
+                                                        @RequestParam(defaultValue = "1") int page,
+                                                        @RequestParam(defaultValue = "10") int pageSize) {
+        return admin.aiConversations(status, userId, page, pageSize);
+    }
+
+    @GetMapping("/ai-conversations/{id}/messages")
+    public List<AdminDtos.AiMessageItem> aiMessages(@PathVariable String id) {
+        return admin.aiMessages(id);
+    }
+
+    @PostMapping("/ai-conversations/{id}/review")
+    public AdminDtos.AiConversationItem reviewAiConversation(@AuthenticationPrincipal User user,
+                                                             @PathVariable String id,
+                                                             @Valid @RequestBody AdminDtos.AiConversationReviewRequest request) {
+        return admin.reviewAiConversation(user, id, request);
+    }
+
+    @DeleteMapping("/ai-conversations/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAiConversation(@AuthenticationPrincipal User user, @PathVariable String id) {
+        admin.deleteAiConversation(user, id);
     }
 }

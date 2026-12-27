@@ -32,16 +32,7 @@ public class ExternalApiAiProvider implements AiProvider {
 
     @Override public String complete(String systemPrompt, String userPrompt) {
         try {
-            JsonNode response = client.post()
-                .uri(config.getBaseUrl() + config.getPath())
-                .header("Authorization", "Bearer " + config.getApiKey())
-                .body(Map.of(
-                    "model", config.getModel(),
-                    "temperature", 0.2,
-                    "stream", false,
-                    "messages", List.of(
-                        Map.of("role", "system", "content", systemPrompt),
-                        Map.of("role", "user", "content", userPrompt))))
+            JsonNode response = request(systemPrompt,userPrompt,false)
                 .retrieve()
                 .body(JsonNode.class);
             String content = response == null ? null : response.path("choices").path(0).path("message").path("content").asText(null);
@@ -52,6 +43,27 @@ public class ExternalApiAiProvider implements AiProvider {
         } catch (Exception e) {
             log.warn("调用外部问答接口失败 model={} 原因={}", config.getModel(), e.getMessage());
             throw new Unavailable("外部问答接口暂时不可用", e);
+        }
+    }
+
+    private RestClient.RequestBodySpec request(String systemPrompt, String userPrompt, boolean streaming) {
+        return client.post()
+                .uri(config.getBaseUrl() + config.getPath())
+                .header("Authorization", "Bearer " + config.getApiKey())
+                .body(Map.of(
+                    "model", config.getModel(),
+                    "temperature", 0.2,
+                    "stream", streaming,
+                    "messages", List.of(
+                        Map.of("role", "system", "content", systemPrompt),
+                        Map.of("role", "user", "content", userPrompt))));
+    }
+
+    @Override public String stream(String systemPrompt, String userPrompt, java.util.function.Consumer<String> emit) {
+        try {
+            return AiStreamReader.read(request(systemPrompt,userPrompt,true),false,emit);
+        } catch (org.springframework.web.client.RestClientException e) {
+            throw new Unavailable("模型数据流异常");
         }
     }
 }
