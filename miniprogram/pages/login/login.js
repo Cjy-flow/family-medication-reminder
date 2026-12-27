@@ -46,7 +46,9 @@ Page({
     demoCode: '',
     phoneError: '',
     codeError: '',
-    loginError: ''
+    loginError: '',
+    // 密码登录被后端判定为「未注册」或「尚未设密」时，切回验证码登录后的说明条
+    smsNotice: ''
   },
 
   onLoad() {
@@ -69,7 +71,7 @@ Page({
     if (!phone) return
     delete app.passwordResetPhone
     this.setData({ mode: 'password', phone, password: '', showPassword: false,
-      smsCode: '', demoCode: '', phoneError: '', codeError: '', loginError: '', focusField: '' })
+      smsCode: '', demoCode: '', phoneError: '', codeError: '', loginError: '', smsNotice: '', focusField: '' })
     wx.showToast({ title: '密码已重设', icon: 'success' })
   },
 
@@ -88,7 +90,7 @@ Page({
     if (this.data.loading) return
     const mode = e.currentTarget.dataset.mode
     if (mode && mode !== this.data.mode) {
-      this.setData({ mode, focusField: '', loginError: '', showPassword: false })
+      this.setData({ mode, focusField: '', loginError: '', showPassword: false, smsNotice: '' })
     }
   },
 
@@ -103,7 +105,7 @@ Page({
     const raw = e.detail.value
     const phone = raw.replace(/[^0-9]/g, '').slice(0, 11)
     if (phone !== this.data.phone) {
-      this.setData({ phone, phoneError: '', smsCode: '', codeError: '', demoCode: '', loginError: '' })
+      this.setData({ phone, phoneError: '', smsCode: '', codeError: '', demoCode: '', loginError: '', smsNotice: '' })
     }
     // 将过滤后的值直接交给原生输入框，即使页面数据没有变化。
     if (phone !== raw) return phone
@@ -215,8 +217,45 @@ Page({
         }
         this.finishLogin(res)
       })
-      .catch(err => this.setData({ loginError: this.message(err) }))
+      .catch(err => {
+        // 后端明确告知该手机号未注册，或账号还没有设置密码：
+        // 继续让用户猜密码没有意义，直接切回短信验证码登录并保留已输入的手机号。
+        // 未注册的手机号在验证码登录里验证通过即自动创建账号，不额外引导去注册。
+        if (err && err.code === 'ACCOUNT_NOT_FOUND') {
+          this.switchToSms('ACCOUNT_NOT_FOUND')
+          return
+        }
+        if (err && err.code === 'PASSWORD_NOT_SET') {
+          this.switchToSms('PASSWORD_NOT_SET')
+          return
+        }
+        this.setData({ loginError: this.message(err) })
+      })
       .then(() => this.setData({ loading: false }))
+  },
+
+  /** 密码登录无法继续时切回验证码登录：保留手机号，清掉密码与旧报错，并给出原因提示 */
+  switchToSms(reason) {
+    const unregistered = reason === 'ACCOUNT_NOT_FOUND'
+    this.setData({
+      mode: 'sms',
+      password: '',
+      showPassword: false,
+      smsCode: '',
+      demoCode: '',
+      phoneError: '',
+      codeError: '',
+      loginError: '',
+      focusField: '',
+      smsNotice: unregistered
+        ? '该手机号尚未注册，已切换到验证码登录，验证通过后将自动创建账号。'
+        : '该账号尚未设置密码，请使用验证码登录，登录后可在「我的」中设置密码。'
+    })
+    wx.showToast({
+      title: unregistered ? '手机号未注册，已切换验证码登录' : '账号未设密码，请用验证码登录',
+      icon: 'none',
+      duration: 2200
+    })
   },
 
   /* -------------------------------- 登录完成 -------------------------------- */

@@ -7,6 +7,8 @@
     </view>
 
     <view class="mode-title">{{mode === 'sms' ? '短信验证码登录' : '密码登录'}}</view>
+    <!-- 密码登录发现手机号未注册 / 未设密时自动切回验证码登录的原因说明 -->
+    <view wx:if="{{mode === 'sms' && smsNotice}}" class="sms-notice" aria-role="alert">{{smsNotice}}</view>
     <!-- 手机号 + 短信验证码 -->
     <view wx:if="{{mode === 'sms'}}" class="fields">
       <view class="field {{focusField === 'phone' ? 'field--on' : ''}}">
