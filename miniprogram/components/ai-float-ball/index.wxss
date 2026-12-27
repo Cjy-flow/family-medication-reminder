@@ -1,16 +1,16 @@
 /* 全部定位都用逻辑 px。透明拖动层放行页面点击与滚动，只有原生球自己接收手势。 */
 .ball-area { position: fixed; z-index: 9000; pointer-events: none; }
-/* 蓝底白线悬浮球：渐变与首页头图同色系，中心为「聊天气泡 + 胶囊药丸 + 小星光」线性图标 */
+/* 蓝底白线悬浮球：渐变与首页头图同色系，中心为「白色粗线气泡 + 实心白胶囊药丸 + 小星光」 */
 .ball {
   pointer-events: auto; touch-action: none; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; box-sizing: border-box;
   background: linear-gradient(145deg, #4a94fd 0%, #2f7bf6 100%);
-  box-shadow: 0 8rpx 26rpx rgba(20,83,191,.34); border: 2rpx solid #fff;
+  box-shadow: 0 10rpx 30rpx rgba(20,83,191,.34); border: 3rpx solid #fff;
   color: #fff; line-height: 1;
 }
 .ball-icon {
-  display: block; width: 28px; height: 28px; pointer-events: none;
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuMSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIyLjUiIHk9IjguOCIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0LjMiIHJ4PSI0LjMiLz48cGF0aCBkPSJNNy4yIDIyLjlWMjdjMCAuOSAxLjEgMS40IDEuOC44bDUuNS00LjQiLz48cmVjdCB4PSI3LjUiIHk9IjEzLjU1IiB3aWR0aD0iMTAiIGhlaWdodD0iNC44IiByeD0iMi40IiB0cmFuc2Zvcm09InJvdGF0ZSgtMzggMTIuNSAxNS45NSkiLz48cGF0aCBkPSJNMTIuNSAxMy41NXY0LjgiIHRyYW5zZm9ybT0icm90YXRlKC0zOCAxMi41IDE1Ljk1KSIvPjxwYXRoIGQ9Ik0yNi44IDMuMWMuMzIgMS43NS44NSAyLjI4IDIuNiAyLjYtMS43NS4zMi0yLjI4Ljg1LTIuNiAyLjYtLjMyLTEuNzUtLjg1LTIuMjgtMi42LTIuNiAxLjc1LS4zMiAyLjI4LS44NSAyLjYtMi42WiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSJub25lIi8+PC9zdmc+");
+  display: block; width: 36px; height: 36px; pointer-events: none;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTE5IDZhMTEuOCAxMS44IDAgMCAxIDExLjggMTEuOEExMS44IDExLjggMCAwIDEgMTYuOTUgMjkuNDJsLTYuMzUgNC4yOGMtLjg1LjU3LTEuNy4zLTEuNy0uNjV2LTYuNmwuNDMtMS44OEExMS44IDExLjggMCAwIDEgNy4yIDE3LjggMTEuOCAxMS44IDAgMCAxIDE5IDZaIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS13aWR0aD0iMy40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48cmVjdCB4PSI5LjgiIHk9IjEzLjQiIHdpZHRoPSIxOSIgaGVpZ2h0PSI5IiByeD0iNC41IiB0cmFuc2Zvcm09InJvdGF0ZSgtNDIgMTkuMyAxNy45KSIgZmlsbD0iI2ZmZmZmZiIvPjxwYXRoIGQ9Ik0xOS4zIDEzLjR2OSIgdHJhbnNmb3JtPSJyb3RhdGUoLTQyIDE5LjMgMTcuOSkiIHN0cm9rZT0iIzJmN2JmNiIgc3Ryb2tlLXdpZHRoPSIyLjEiIHN0cm9rZS1saW5lY2FwPSJidXR0Ii8+PHBhdGggZD0iTTM0IDNjLjQyIDIuMTUgMS4wNSAyLjc4IDMuMiAzLjItMi4xNS40Mi0yLjc4IDEuMDUtMy4yIDMuMi0uNDItMi4xNS0xLjA1LTIuNzgtMy4yLTMuMiAyLjE1LS40MiAyLjc4LTEuMDUgMy4yLTMuMloiIGZpbGw9IiNmZmZmZmYiLz48L3N2Zz4=");
   background-repeat: no-repeat; background-position: center; background-size: contain;
 }
 

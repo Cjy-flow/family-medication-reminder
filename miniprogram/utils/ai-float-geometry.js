@@ -1,11 +1,11 @@
 // 悬浮球/悬浮窗的纯几何计算。不依赖 wx，供组件与 Node 测试共用。
-// 所有坐标均为逻辑 px：球的 88–96rpx 直径、tabBar 预留等在这里统一换算。
+// 所有坐标均为逻辑 px：球的 100–108rpx 直径、tabBar 预留等在这里统一换算。
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n))
 const rpxToPx = (n, width) => n * width / 750
 
-// 球直径取 92rpx，并限制在 88–96rpx 对应的像素区间。
+// 球直径取 104rpx（375 宽屏约 52px），并限制在 100–108rpx 对应的像素区间，图标更清楚。
 function ballSize(width) {
-  return Math.round(clamp(rpxToPx(92, width), rpxToPx(88, width), rpxToPx(96, width)))
+  return Math.round(clamp(rpxToPx(104, width), rpxToPx(100, width), rpxToPx(108, width)))
 }
 
 // 自定义 tabBar 的 CSS 占位约 136rpx + 底部安全区。

@@ -61,7 +61,7 @@ Component({
     profileId: String, profileName: String, voiceBusy: Boolean, editing: Boolean
   },
   data: {
-    ...empty(), enabled: false, x: 0, y: 0, ballSize: 46, nativeX: 0, nativeY: 0,
+    ...empty(), enabled: false, x: 0, y: 0, ballSize: 52, nativeX: 0, nativeY: 0,
     areaX: 0, areaY: 0, areaWidth: 0, areaHeight: 0,
     edges: ['top', 'bottom', 'tl', 'bl', 'br', 'tr'],
     open: false, mounted: false, visible: false, suffix: '',
