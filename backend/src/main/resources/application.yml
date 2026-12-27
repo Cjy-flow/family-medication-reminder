@@ -102,6 +102,15 @@ app:
     # 毕设演示要求登录态保持 7 天（604800 秒）。改密会递增 session_version，
     # 旧令牌立即失效，因此"长效令牌"不等于"改密后还能继续用"。
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:604800}
+  # ---------------- 密码登录连续失败限流 ----------------
+  auth:
+    # 同一手机号 / 管理员账号连续输错 password-max-attempts 次后锁定 password-lock-minutes 分钟，
+    # 届时返回 429 LOGIN_LOCKED（锁定期间密码正确也不放行）；登录成功即清零；
+    # 距上次失败超过 password-failure-window-minutes 视为不再连续，从 0 重新计。
+    # 进程内计数：多实例部署各算各的，重启即清空；只挡在线穷举，不做分布式风控，也不落盘密码。
+    password-max-attempts: ${AUTH_PASSWORD_MAX_ATTEMPTS:5}
+    password-lock-minutes: ${AUTH_PASSWORD_LOCK_MINUTES:10}
+    password-failure-window-minutes: ${AUTH_PASSWORD_FAILURE_WINDOW_MINUTES:30}
   # ---------------- 小程序手机号 / 短信验证码 ----------------
   sms:
     # mock    ：不调用短信服务，随机生成六位验证码，仅用于毕设演示

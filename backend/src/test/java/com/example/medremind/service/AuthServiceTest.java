@@ -38,7 +38,8 @@ class AuthServiceTest {
         service = new AuthService(users, encoder, mock(JwtService.class), profiles,
             mock(AvatarStorageService.class), mock(PasswordResetService.class), mock(AccountDeletionService.class),
             mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
-            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class));
+            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class),
+            mock(PasswordAttemptLimiter.class));
     }
 
     private static User user(String username) {
@@ -104,7 +105,8 @@ class AuthServiceTest {
         AuthService withStorage = new AuthService(users, encoder,
             mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class),
             mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
-            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class));
+            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class),
+            mock(PasswordAttemptLimiter.class));
 
         User owner = user("demo");
         // 上传接口已把图片路径写入当前账号；资料保存只能继续使用本人头像。
@@ -123,7 +125,8 @@ class AuthServiceTest {
         AuthService withStorage = new AuthService(users, encoder,
             mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class),
             mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
-            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class));
+            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class),
+            mock(PasswordAttemptLimiter.class));
 
         String avatar = withStorage.updateAvatar(user("demo"), file).avatar();
 

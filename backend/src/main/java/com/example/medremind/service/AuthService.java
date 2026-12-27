@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -61,12 +62,15 @@ public class AuthService {
     private final PhoneAccountService phoneAccounts;
     private final CryptoService crypto;
     private final AuditService audit;
+    /** 密码登录连续失败限制：挡住对同一手机号 / 管理员账号的在线穷举 */
+    private final PasswordAttemptLimiter passwordAttempts;
 
     public AuthService(UserRepository users, PasswordEncoder encoder, JwtService jwt,
                        MedicationProfileService profileService, AvatarStorageService avatars,
                        PasswordResetService passwordResets, AccountDeletionService accountDeletion,
                        SmsCodeService smsCodes, WeChatService wechat, RealNameService realNames,
-                       PhoneAccountService phoneAccounts, CryptoService crypto, AuditService audit) {
+                       PhoneAccountService phoneAccounts, CryptoService crypto, AuditService audit,
+                       PasswordAttemptLimiter passwordAttempts) {
         this.users = users; this.encoder = encoder; this.jwt = jwt;
         this.profileService = profileService;
         this.avatars = avatars;
@@ -78,21 +82,28 @@ public class AuthService {
         this.phoneAccounts = phoneAccounts;
         this.crypto = crypto;
         this.audit = audit;
+        this.passwordAttempts = passwordAttempts;
     }
 
     public TokenResponse adminLogin(AdminLoginRequest req) {
+        // 键里只放用户名（统一小写，贴合 MySQL 大小写不敏感的比较），不放密码
+        String throttleKey = "admin:" + req.username().trim().toLowerCase(Locale.ROOT);
+        passwordAttempts.checkNotLocked(throttleKey);
         User user = users.findByUsername(req.username())
             .filter(account -> account.getRoles().stream().anyMatch(role -> "ADMIN".equals(role.getCode())))
             .orElseThrow(() -> new BusinessException("ADMIN_LOGIN_REQUIRED", "请输入有效的管理员账号", HttpStatus.UNAUTHORIZED));
-        return verifyPassword(user, req.password());
+        return verifyPassword(user, req.password(), throttleKey);
     }
 
     public TokenResponse loginByPhonePassword(PhonePasswordLoginRequest req) {
         String phoneHash = crypto.lookupHash(PhoneNumbers.normalize(req.phone()));
+        // 用手机号哈希做键：内存里不出现明文手机号，和库里 phone_hash 的隐私口径一致
+        String throttleKey = "phone:" + phoneHash;
+        passwordAttempts.checkNotLocked(throttleKey);
         User user = users.findByPhoneHash(phoneHash)
             .orElseThrow(() -> new BusinessException("ACCOUNT_NOT_FOUND", "该手机号未绑定账号，请检查手机号", HttpStatus.UNAUTHORIZED));
         requireVerifiedPhone(user);
-        return verifyPassword(user, req.password());
+        return verifyPassword(user, req.password(), throttleKey);
     }
 
     private static void requireVerifiedPhone(User user) {
@@ -103,20 +114,26 @@ public class AuthService {
         }
     }
 
-    private TokenResponse verifyPassword(User user, String password) {
+    private TokenResponse verifyPassword(User user, String password, String throttleKey) {
         ensureActive(user);
         /*
          * 手机号开户的账号只有一段随机占位哈希，用户从不知道它。
          * 直接走到密码比对只会得到「密码错误」，让人以为是自己记错了；
          * 这里必须明确告诉他没有密码，并指到验证码登录与设置密码两条路。
+         * 这种情况不是"输错密码"，不计入失败次数，也不受锁定影响。
          */
         if (!user.isPasswordSet())
             throw new BusinessException("PASSWORD_NOT_SET",
                 "该账号尚未设置密码，请用手机号验证码登录，或在「我的 → 账号与安全」设置密码",
                 HttpStatus.UNAUTHORIZED);
         // 2. 密码：账号已确认存在且可用，再比对密码
-        if (!encoder.matches(password, user.getPasswordHash()))
+        if (!encoder.matches(password, user.getPasswordHash())) {
+            // 连续输错达到上限时这里直接抛 LOGIN_LOCKED（429），不再返回普通的密码错误
+            passwordAttempts.recordFailure(throttleKey);
             throw new BusinessException("PASSWORD_MISMATCH", "密码错误，请重新输入", HttpStatus.UNAUTHORIZED);
+        }
+        // 成功即清零：之前偶尔输错不会累计到下一次
+        passwordAttempts.recordSuccess(throttleKey);
         return token(user);
     }
 
