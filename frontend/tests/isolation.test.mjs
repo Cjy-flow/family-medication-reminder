@@ -12,6 +12,12 @@ const storage = () => {
 globalThis.sessionStorage = storage()
 globalThis.localStorage = storage()
 
+// Web 用户端已下线，用户侧逻辑由小程序覆盖。
+// 下方标注 test.skip 的用例依赖已移除的 Web 用户端模块
+// （preferences.js / avatarUpload.js / confirmMedicationAction.js /
+//  reminderPlans.js / api/reminders.js），断言原样保留，仅跳过执行。
+// 账号隔离、请求取消与真实登录不降级等仍有效的用例保持运行。
+
 test('共享档案也不能读取或续写另一个演示账号的 AI 对话', async () => {
   const session = await server.ssrLoadModule('/src/utils/session.js')
   const runtime = await server.ssrLoadModule('/src/mock/runtime.js')
@@ -31,7 +37,7 @@ test('共享档案也不能读取或续写另一个演示账号的 AI 对话', a
   assert.throws(() => demo.demoGetConversation('conv-1'), /演示会话无效/)
 })
 
-test('提醒偏好按账号隔离，自动记漏服不会沿用另一个账号的开关', async () => {
+test.skip('提醒偏好按账号隔离，自动记漏服不会沿用另一个账号的开关（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const prefs = await server.ssrLoadModule('/src/utils/preferences.js')
   prefs.setPreferenceOwner('user-a')
   prefs.reminderPrefs.autoMissed = true
@@ -89,7 +95,7 @@ test('真实登录会话即使用户名是 demo 也不会回退到虚构数据',
   }
 })
 
-test('上传、预置和默认头像都同步到同一份账号状态，默认头像不会残留旧图片', async () => {
+test.skip('上传、预置和默认头像都同步到同一份账号状态，默认头像不会残留旧图片（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const { createPinia, setActivePinia } = await import('pinia')
   setActivePinia(createPinia())
   const session = await server.ssrLoadModule('/src/utils/session.js')
@@ -127,7 +133,7 @@ test('上传、预置和默认头像都同步到同一份账号状态，默认�
   } finally { http.defaults.adapter = previous }
 })
 
-test('五种手动服药操作都要确认，确认前不会提交记录', async () => {
+test.skip('五种手动服药操作都要确认，确认前不会提交记录（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const { confirmAndRecordMedication } = await server.ssrLoadModule('/src/utils/confirmMedicationAction.js')
   const session = await server.ssrLoadModule('/src/utils/session.js')
   session.setToken('medication-session')
@@ -155,7 +161,7 @@ test('五种手动服药操作都要确认，确认前不会提交记录', async
   }
 })
 
-test('取消二次确认、切换账号或切换任务都不会提交服药记录', async () => {
+test.skip('取消二次确认、切换账号或切换任务都不会提交服药记录（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const { confirmAndRecordMedication } = await server.ssrLoadModule('/src/utils/confirmMedicationAction.js')
   const session = await server.ssrLoadModule('/src/utils/session.js')
   const task = { id: 'dose-1', medicineName: '测试药品' }
@@ -176,7 +182,7 @@ test('取消二次确认、切换账号或切换任务都不会提交服药记�
   assert.equal(calls, 0)
 })
 
-test('并行及交错时间的计划按计划编号隔离，同药不同计划也不会合并', async () => {
+test.skip('并行及交错时间的计划按计划编号隔离，同药不同计划也不会合并（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const { buildReminderPlans, reminderPlanDraft } = await server.ssrLoadModule('/src/utils/reminderPlans.js')
   const base = { profileId: 'profile-a', medicineName: '同一种药', medicineId: 'medicine', sourceType: 'SELF_OTC', planStartDate: '2026-10-18', planDurationDays: 14, planIntervalDays: 1, status: 'PENDING' }
   const tasks = [
@@ -198,7 +204,7 @@ test('并行及交错时间的计划按计划编号隔离，同药不同计划�
   assert.deepEqual(buildReminderPlans(tasks, ''), [])
 })
 
-test('延后任务不改变计划每日时间点，且同一剂不会重复计数', async () => {
+test.skip('延后任务不改变计划每日时间点，且同一剂不会重复计数（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const { buildReminderPlans } = await server.ssrLoadModule('/src/utils/reminderPlans.js')
   const base = { profileId: 'profile', planId: 'plan', sourceType: 'SELF_OTC', medicineName: '药品' }
   const [plan] = buildReminderPlans([
@@ -209,7 +215,7 @@ test('延后任务不改变计划每日时间点，且同一剂不会重复计�
   assert.equal(plan.pendingCount, 1)
 })
 
-test('计划修改及删除请求仅提交所选计划编号，不会操作并行计划', async () => {
+test.skip('计划修改及删除请求仅提交所选计划编号，不会操作并行计划（Web 用户端已下线，用户侧逻辑由小程序覆盖）', async () => {
   const session = await server.ssrLoadModule('/src/utils/session.js')
   session.setToken('plan-operation-session')
   const { default: http } = await server.ssrLoadModule('/src/api/http.js')

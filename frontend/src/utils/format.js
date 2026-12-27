@@ -72,7 +72,7 @@ export const INVITATION_STATUS_LABELS = {
   EXPIRED: '已过期'
 }
 
-export const PROFILE_TYPE_LABELS = { SELF: '本人型', DEPENDENT: '被照护型', MIXED: '混合型' }
+export const PROFILE_TYPE_LABELS = { SELF: '本人型', DEPENDENT: '被照护型' }
 export const RELATION_LABELS = { SELF: '本人', PARENT: '父母', CHILD: '子女', SPOUSE: '配偶', RELATIVE: '亲属', CAREGIVER: '照护人' }
 export const CARE_PERMISSION_LABELS = {
   VIEW_PROFILE: '查看档案',

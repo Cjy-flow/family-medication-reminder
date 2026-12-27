@@ -7,6 +7,24 @@ import {
   demoListUsers,
   demoResetUserPassword
 } from '../mock/services'
+import {
+  demoCreateAdminAnnouncement,
+  demoCreateAdminMedicine,
+  demoDeleteAdminAiConversation,
+  demoGetAdminAiMessages,
+  demoListAdminAiConversations,
+  demoListAdminAnnouncements,
+  demoListAdminCategories,
+  demoListAdminInteractions,
+  demoListAdminMedicines,
+  demoOfflineAdminAnnouncement,
+  demoReviewAdminAiConversation,
+  demoSaveAdminCategory,
+  demoSaveAdminInteraction,
+  demoSetAdminInteractionStatus,
+  demoSetAdminMedicineStatus,
+  demoUpdateAdminMedicine
+} from '../mock/dataset'
 
 export const listAlarms = (params = {}) =>
   request({ url: '/admin/alarms', method: 'get', params }, () => demoListAlarms(params), 'admin.alarms')
@@ -44,3 +62,59 @@ export const listAuditLogs = (params = {}) =>
 
 export const banAdminUser = (id, data) => request({ url:`/admin/users/${id}/ban`,method:'post',data },null,'admin.user-ban')
 export const unbanAdminUser = (id, data) => request({ url:`/admin/users/${id}/unban`,method:'post',data },null,'admin.user-unban')
+
+/* 药品资料：列表可按状态与关键字筛选；详情由列表按 id 定位（后端未提供单条 GET） */
+export const listAdminMedicines = (params = {}) =>
+  request({ url: '/admin/medicines', method: 'get', params }, () => demoListAdminMedicines(params), 'admin.medicines.list')
+
+export const createAdminMedicine = (data) =>
+  request({ url: '/admin/medicines', method: 'post', data }, () => demoCreateAdminMedicine(data), 'admin.medicines.create')
+
+export const updateAdminMedicine = (id, data) =>
+  request({ url: `/admin/medicines/${id}`, method: 'put', data }, () => demoUpdateAdminMedicine(id, data), 'admin.medicines.update')
+
+export const setAdminMedicineStatus = (id, status) =>
+  request({ url: `/admin/medicines/${id}/status`, method: 'post', data: { status } }, () => demoSetAdminMedicineStatus(id, status), 'admin.medicines.status')
+
+/* 药品分类：后端用同一个 POST 接口按 id 有无区分新建与更新 */
+export const listAdminCategories = () =>
+  request({ url: '/admin/medicine-categories', method: 'get' }, () => demoListAdminCategories(), 'admin.categories.list')
+
+export const saveAdminCategory = (data) =>
+  request({ url: '/admin/medicine-categories', method: 'post', data }, () => demoSaveAdminCategory(data), 'admin.categories.save')
+
+/* 药物相互作用 */
+export const listAdminInteractions = () =>
+  request({ url: '/admin/medicine-interactions', method: 'get' }, () => demoListAdminInteractions(), 'admin.interactions.list')
+
+export const createAdminInteraction = (data) =>
+  request({ url: '/admin/medicine-interactions', method: 'post', data }, () => demoSaveAdminInteraction(data), 'admin.interactions.create')
+
+export const updateAdminInteraction = (id, data) =>
+  request({ url: `/admin/medicine-interactions/${id}`, method: 'put', data }, () => demoSaveAdminInteraction({ ...data, id }), 'admin.interactions.update')
+
+export const setAdminInteractionStatus = (id, status) =>
+  request({ url: `/admin/medicine-interactions/${id}/status`, method: 'post', data: { status } }, () => demoSetAdminInteractionStatus(id, status), 'admin.interactions.status')
+
+/* 公告 */
+export const listAdminAnnouncements = () =>
+  request({ url: '/admin/announcements', method: 'get' }, () => demoListAdminAnnouncements(), 'admin.announcements.list')
+
+export const createAdminAnnouncement = (data) =>
+  request({ url: '/admin/announcements', method: 'post', data }, () => demoCreateAdminAnnouncement(data), 'admin.announcements.create')
+
+export const offlineAdminAnnouncement = (id) =>
+  request({ url: `/admin/announcements/${id}/offline`, method: 'post' }, () => demoOfflineAdminAnnouncement(id), 'admin.announcements.offline')
+
+/* 问答审核 */
+export const listAdminAiConversations = (params = {}) =>
+  request({ url: '/admin/ai-conversations', method: 'get', params }, () => demoListAdminAiConversations(params), 'admin.ai-conversations.list')
+
+export const getAdminAiMessages = (id) =>
+  request({ url: `/admin/ai-conversations/${id}/messages`, method: 'get' }, () => demoGetAdminAiMessages(id), 'admin.ai-conversations.messages')
+
+export const reviewAdminAiConversation = (id, data) =>
+  request({ url: `/admin/ai-conversations/${id}/review`, method: 'post', data }, () => demoReviewAdminAiConversation(id, data), 'admin.ai-conversations.review')
+
+export const deleteAdminAiConversation = (id) =>
+  request({ url: `/admin/ai-conversations/${id}`, method: 'delete' }, () => demoDeleteAdminAiConversation(id), 'admin.ai-conversations.delete')

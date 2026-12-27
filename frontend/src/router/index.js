@@ -28,6 +28,15 @@ const routes = [
   { path: '/admin/users/:id', name: 'admin-user-detail', component: () => import('../views/admin/AdminUserDetailView.vue'), meta: adminMeta('用户详情', '查看账号资料，管理封禁、解封与注销') },
   { path: '/admin/audit-logs', name: 'admin-audit-logs', component: () => import('../views/admin/AdminAuditLogListView.vue'), meta: adminMeta('审计日志', '写操作、登录与管理处置的留痕查询') },
 
+  /* 药品资料、知识条目、公告与问答审核：写操作由后端统一写入审计日志 */
+  { path: '/admin/medicines', name: 'admin-medicines', component: () => import('../views/admin/AdminMedicineListView.vue'), meta: adminMeta('药品资料', '维护药品名称、条码、规格、批号与上下架状态') },
+  { path: '/admin/medicines/new', name: 'admin-medicine-new', component: () => import('../views/admin/AdminMedicineFormView.vue'), meta: adminMeta('新增药品资料', '填写药品基础资料，药品名称与条码为必填项') },
+  { path: '/admin/medicines/:id/edit', name: 'admin-medicine-edit', component: () => import('../views/admin/AdminMedicineFormView.vue'), meta: adminMeta('编辑药品资料', '修改已审核的药品基础资料与上架状态') },
+  { path: '/admin/categories', name: 'admin-categories', component: () => import('../views/admin/AdminCategoryView.vue'), meta: adminMeta('药品分类', '维护分类名称与当前启用的资料版本') },
+  { path: '/admin/interactions', name: 'admin-interactions', component: () => import('../views/admin/AdminInteractionListView.vue'), meta: adminMeta('相互作用条目', '维护药物相互作用风险等级与来源标题、版本') },
+  { path: '/admin/announcements', name: 'admin-announcements', component: () => import('../views/admin/AdminAnnouncementListView.vue'), meta: adminMeta('公告管理', '发布系统公告与下架已发布公告') },
+  { path: '/admin/ai-review', name: 'admin-ai-review', component: () => import('../views/admin/AdminAiReviewView.vue'), meta: adminMeta('问答审核', '查看问答会话与消息，提交审核结论或删除会话') },
+
   /* 以下旧地址指向后台登录，避免历史书签直接 404；其余未知路径由 catch-all 接管。 */
   { path: '/login', redirect: '/admin/login' },
   { path: '/register', redirect: '/admin/login' },

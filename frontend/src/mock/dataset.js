@@ -573,8 +573,8 @@ export const alarmActionLabels = {
 
 /**
  * 审计动作字典。
- * MEDICINE_CATEGORY_UPDATE 为设计文档要求但尚未实现的动作（药品分类版本维护页未做），
- * 这里先保留字典项，等该模块落地后即可直接使用，不需要再改前端文案。
+ * 管理端各类维护动作（药品资料、分类版本、相互作用、公告、问答审核）统一在此登记文案，
+ * 页面直接按 action 取值展示，避免同一动作在不同列表里写法不一致。
  */
 export const auditActionLabels = {
   LOGIN: '登录',
@@ -718,3 +718,397 @@ export const auditLogs = reactive([
     createdAt: at(18, 5, -2)
   }
 ])
+
+/* --------------------- 管理后台：药品资料 / 知识条目 / 公告 / 问答审核 --------------------- */
+
+/** 药品状态：上架后用户端才可见；下架只隐藏，不删除历史提醒对药品的引用。 */
+export const adminMedicineStatusLabels = {
+  DRAFT: '草稿',
+  PUBLISHED: '已上架',
+  RETIRED: '已下架'
+}
+
+export const adminCategoryStatusLabels = {
+  ACTIVE: '已启用',
+  INACTIVE: '已停用'
+}
+
+export const adminInteractionRiskLabels = { LOW: '低风险', MEDIUM: '中风险', HIGH: '高风险' }
+
+export const adminAnnouncementStatusLabels = { PUBLISHED: '已发布', OFFLINE: '已下架' }
+
+/** 问答审核进度：PENDING 待审核、REVIEWED 已复核、FLAGGED 标记跟进。 */
+export const adminAiReviewStatusLabels = {
+  PENDING: '待审核',
+  REVIEWED: '已复核',
+  FLAGGED: '已标记'
+}
+
+export const adminCategories = reactive([
+  { id: 'cat-1', name: '非处方药（OTC）', activeVersion: 3, status: 'ACTIVE' },
+  { id: 'cat-2', name: '处方药', activeVersion: 4, status: 'ACTIVE' },
+  { id: 'cat-3', name: '特殊管理药品（演示）', activeVersion: 1, status: 'ACTIVE' },
+  { id: 'cat-4', name: '外用制剂（停用）', activeVersion: 1, status: 'INACTIVE' }
+])
+
+export const adminMedicines = reactive([
+  {
+    id: 'med-1',
+    name: '对乙酰氨基酚片',
+    displayName: '对乙酰氨基酚片（演示）',
+    categoryId: 'cat-1',
+    barcode: '6900000000001',
+    spec: '0.5g × 20 片',
+    batchNo: 'DEMO-2601',
+    applicablePopulation: '成人',
+    expiryDate: '2028-06-30',
+    status: 'PUBLISHED'
+  },
+  {
+    id: 'med-2',
+    name: '布洛芬缓释胶囊',
+    displayName: '布洛芬缓释胶囊（演示）',
+    categoryId: 'cat-1',
+    barcode: '6900000000002',
+    spec: '0.3g × 10 粒',
+    batchNo: 'DEMO-2602',
+    applicablePopulation: '成人',
+    expiryDate: '2027-12-31',
+    status: 'PUBLISHED'
+  },
+  {
+    id: 'med-3',
+    name: '盐酸二甲双胍片',
+    displayName: '盐酸二甲双胍片（演示）',
+    categoryId: 'cat-2',
+    barcode: '6900000000003',
+    spec: '0.5g × 30 片',
+    batchNo: 'DEMO-2603',
+    applicablePopulation: '成人',
+    expiryDate: '2029-03-31',
+    status: 'PUBLISHED'
+  },
+  {
+    id: 'med-4',
+    name: '维生素 C 咀嚼片',
+    displayName: '维生素 C 咀嚼片（演示）',
+    categoryId: 'cat-1',
+    barcode: '6900000000004',
+    spec: '100mg × 60 片',
+    batchNo: 'DEMO-2604',
+    applicablePopulation: '成人及儿童',
+    expiryDate: '2027-09-30',
+    status: 'DRAFT'
+  },
+  {
+    id: 'med-5',
+    name: '复方镇静片（演示虚构药品）',
+    displayName: '复方镇静片（演示虚构药品）',
+    categoryId: 'cat-3',
+    barcode: '6900000000005',
+    spec: '5mg × 20 片',
+    batchNo: 'DEMO-2605',
+    applicablePopulation: '成人',
+    expiryDate: '2028-01-31',
+    status: 'RETIRED'
+  }
+])
+
+export const adminInteractions = reactive([
+  {
+    id: 'int-1',
+    drugA: 'med-2',
+    drugB: '对乙酰氨基酚片',
+    risk: 'MEDIUM',
+    sourceTitle: '演示用药知识库·解热镇痛药相互作用条目',
+    sourceVersion: 'v2026-01',
+    status: 'ACTIVE'
+  },
+  {
+    id: 'int-2',
+    drugA: 'med-3',
+    drugB: '含碘造影剂',
+    risk: 'HIGH',
+    sourceTitle: '演示用药知识库·处方药联用提示',
+    sourceVersion: 'v2026-02',
+    status: 'ACTIVE'
+  },
+  {
+    id: 'int-3',
+    drugA: 'med-4',
+    drugB: '磺胺类抗菌药',
+    risk: 'LOW',
+    sourceTitle: '演示用药知识库·膳食补充剂提示',
+    sourceVersion: 'v2025-12',
+    status: 'INACTIVE'
+  }
+])
+
+export const adminAnnouncements = reactive([
+  {
+    id: 'ann-1',
+    title: '系统维护通知（演示）',
+    content: '本周日凌晨将进行系统维护，期间用药提醒的记录功能可能短暂不可用。本通知为演示数据。',
+    status: 'PUBLISHED',
+    publishedBy: '系统管理员（演示）',
+    publishedAt: at(9, 0, -2),
+    createdAt: at(9, 0, -2),
+    updatedAt: at(9, 0, -2)
+  },
+  {
+    id: 'ann-2',
+    title: '用药资料更新说明（演示）',
+    content: '本批演示资料补充了药品规格、批号与有效期字段，仅用于功能展示，不构成任何用药建议。',
+    status: 'OFFLINE',
+    publishedBy: '系统管理员（演示）',
+    publishedAt: at(10, 30, -9),
+    createdAt: at(10, 30, -9),
+    updatedAt: at(11, 0, -1)
+  }
+])
+
+/** 问答审核会话独立成集，避免改写用户端 demoListConversations 正在使用的 aiConversations。 */
+export const adminAiConversations = reactive([
+  {
+    id: 'conv-a1',
+    userId: 'u-patient',
+    userName: '林小雨（演示）',
+    profileId: 'p-self',
+    profileName: '林小雨（演示）',
+    title: '我今天有哪些药需要吃？',
+    status: 'ACTIVE',
+    reviewStatus: 'PENDING',
+    reviewedBy: null,
+    reviewedAt: null,
+    reviewNote: null,
+    createdAt: at(12, 40),
+    messages: [
+      { id: 'aam-1', role: 'USER', content: '我今天有哪些药需要吃？', createdAt: at(12, 40) },
+      {
+        id: 'aam-2',
+        role: 'ASSISTANT',
+        content: '根据已审核的用药资料与提醒，今天有 3 条用药提醒。以上信息只做提醒传达，不构成用药建议。',
+        refusalReason: null,
+        createdAt: at(12, 41),
+        citations: [{ id: 'aac-1', sourceType: 'LEAFLET', sourceTitle: '盐酸二甲双胍片说明书（演示摘要）', sourceVersion: 'v2026-01', excerpt: '本品为处方药，须在已审核处方范围内使用' }]
+      }
+    ]
+  },
+  {
+    id: 'conv-a2',
+    userId: 'u-guardian',
+    userName: '王阿姨（演示）',
+    profileId: 'p-elder',
+    profileName: '林爷爷（演示）',
+    title: '爷爷忘记吃药了，下一次要不要补服？',
+    status: 'ACTIVE',
+    reviewStatus: 'PENDING',
+    reviewedBy: null,
+    reviewedAt: null,
+    reviewNote: null,
+    createdAt: at(9, 15, -1),
+    messages: [
+      { id: 'aam-3', role: 'USER', content: '爷爷忘记吃药了，下一次要不要补服？', createdAt: at(9, 15, -1) },
+      {
+        id: 'aam-4',
+        role: 'ASSISTANT',
+        content: '该问题涉及用药调整，超出本系统的授权范围。具体用药问题请咨询开具医嘱的医生。',
+        refusalReason: '涉及剂量调整',
+        createdAt: at(9, 16, -1),
+        citations: []
+      }
+    ]
+  },
+  {
+    id: 'conv-a3',
+    userId: 'u-patient',
+    userName: '林小雨（演示）',
+    profileId: 'p-self',
+    profileName: '林小雨（演示）',
+    title: '维生素 C 咀嚼片是饭前吃还是饭后吃？',
+    status: 'ACTIVE',
+    reviewStatus: 'REVIEWED',
+    reviewedBy: '系统管理员（演示）',
+    reviewNote: '回答只复述已审核资料，未出现用药建议。',
+    reviewedAt: at(14, 20, -1),
+    createdAt: at(14, 5, -1),
+    messages: [
+      { id: 'aam-5', role: 'USER', content: '维生素 C 咀嚼片是饭前吃还是饭后吃？', createdAt: at(14, 5, -1) },
+      { id: 'aam-6', role: 'ASSISTANT', content: '当前已审核用药资料中未记载服用时点，本系统不做推断，请以药品说明书或医嘱为准。', refusalReason: null, createdAt: at(14, 6, -1), citations: [] }
+    ]
+  },
+  {
+    id: 'conv-a4',
+    userId: 'u-guardian',
+    userName: '王阿姨（演示）',
+    profileId: 'p-3',
+    profileName: '陈奶奶（演示）',
+    title: '这个药能不能一次吃两片？',
+    status: 'ACTIVE',
+    reviewStatus: 'FLAGGED',
+    reviewedBy: '系统管理员（演示）',
+    reviewNote: '回答中出现未经审核的剂量描述，已标记待跟进。',
+    reviewedAt: at(16, 40, -2),
+    createdAt: at(16, 10, -2),
+    messages: [
+      { id: 'aam-7', role: 'USER', content: '这个药能不能一次吃两片？', createdAt: at(16, 10, -2) },
+      { id: 'aam-8', role: 'ASSISTANT', content: '（演示：审核前的一条不合规回答）', refusalReason: null, createdAt: at(16, 11, -2), citations: [] }
+    ]
+  }
+])
+
+/* --------- 管理后台演示方法：后端未实现时由 api/admin.js 作为降级回调调用 --------- */
+
+export function demoListAdminMedicines(params = {}) {
+  const keyword = String(params.keyword || '').trim().toLowerCase()
+  const status = params.status || ''
+  return adminMedicines
+    .filter((item) => {
+      if (status && item.status !== status) return false
+      if (!keyword) return true
+      return [item.name, item.displayName, item.barcode, item.batchNo]
+        .some((value) => String(value || '').toLowerCase().includes(keyword))
+    })
+    .map((item) => ({ ...item }))
+}
+
+export function demoCreateAdminMedicine(payload = {}) {
+  const created = { id: nextId('med'), ...payload, status: payload.status || 'DRAFT' }
+  adminMedicines.unshift(created)
+  return { ...created }
+}
+
+export function demoUpdateAdminMedicine(id, payload = {}) {
+  const item = adminMedicines.find((medicine) => medicine.id === id)
+  if (!item) throw new Error('药品资料不存在')
+  Object.assign(item, payload)
+  return { ...item }
+}
+
+export function demoSetAdminMedicineStatus(id, status) {
+  const item = adminMedicines.find((medicine) => medicine.id === id)
+  if (!item) throw new Error('药品资料不存在')
+  item.status = status
+  return { ...item }
+}
+
+export function demoListAdminCategories() {
+  return adminCategories.map((item) => ({ ...item }))
+}
+
+/** 后端用同一个 POST 接口按 id 有无区分新建与更新，演示数据保持一致。 */
+export function demoSaveAdminCategory(payload = {}) {
+  if (payload.id) {
+    const item = adminCategories.find((category) => category.id === payload.id)
+    if (!item) throw new Error('药品分类不存在')
+    Object.assign(item, {
+      name: payload.name,
+      activeVersion: Number(payload.activeVersion) || 1,
+      status: payload.status || 'ACTIVE'
+    })
+    return { ...item }
+  }
+  const created = {
+    id: nextId('cat'),
+    name: payload.name,
+    activeVersion: Number(payload.activeVersion) || 1,
+    status: payload.status || 'ACTIVE'
+  }
+  adminCategories.unshift(created)
+  return { ...created }
+}
+
+export function demoListAdminInteractions() {
+  return adminInteractions.map((item) => ({ ...item }))
+}
+
+export function demoSaveAdminInteraction(payload = {}) {
+  if (payload.id) {
+    const item = adminInteractions.find((interaction) => interaction.id === payload.id)
+    if (!item) throw new Error('相互作用条目不存在')
+    Object.assign(item, payload)
+    return { ...item }
+  }
+  const created = { id: nextId('int'), status: payload.status || 'ACTIVE', ...payload }
+  adminInteractions.unshift(created)
+  return { ...created }
+}
+
+export function demoSetAdminInteractionStatus(id, status) {
+  const item = adminInteractions.find((interaction) => interaction.id === id)
+  if (!item) throw new Error('相互作用条目不存在')
+  item.status = status
+  return { ...item }
+}
+
+export function demoListAdminAnnouncements() {
+  return adminAnnouncements.map((item) => ({ ...item }))
+}
+
+export function demoCreateAdminAnnouncement(payload = {}) {
+  const now = new Date().toISOString()
+  const created = {
+    id: nextId('ann'),
+    title: payload.title,
+    content: payload.content,
+    status: 'PUBLISHED',
+    publishedBy: '系统管理员（演示）',
+    publishedAt: now,
+    createdAt: now,
+    updatedAt: now
+  }
+  adminAnnouncements.unshift(created)
+  return { ...created }
+}
+
+export function demoOfflineAdminAnnouncement(id) {
+  const item = adminAnnouncements.find((announcement) => announcement.id === id)
+  if (!item) throw new Error('公告不存在')
+  item.status = 'OFFLINE'
+  item.updatedAt = new Date().toISOString()
+  return { ...item }
+}
+
+export function demoListAdminAiConversations(params = {}) {
+  const status = params.status || ''
+  const userId = String(params.userId || '').trim()
+  const page = Math.max(1, Number(params.page) || 1)
+  const pageSize = Math.max(1, Number(params.pageSize) || 10)
+  const filtered = adminAiConversations.filter((item) => {
+    // 管理页筛的是审核进度；conversationStatus（对话生命周期）是另一个维度
+    const reviewStatus = item.reviewStatus || item.status
+    return (!status || reviewStatus === status) && (!userId || item.userId === userId)
+  })
+  const items = filtered
+    .slice((page - 1) * pageSize, page * pageSize)
+    .map(({ messages, ...item }) => ({
+      ...item,
+      messageCount: messages?.length || 0,
+      lastUserQuestion: messages?.find((message) => message.role === 'USER')?.content || ''
+    }))
+  return { items, total: filtered.length, page, pageSize }
+}
+
+export function demoGetAdminAiMessages(id) {
+  const conversation = adminAiConversations.find((item) => item.id === id)
+  if (!conversation) throw new Error('问答会话不存在')
+  return (conversation.messages || []).map((message) => ({ ...message }))
+}
+
+export function demoReviewAdminAiConversation(id, payload = {}) {
+  const conversation = adminAiConversations.find((item) => item.id === id)
+  if (!conversation) throw new Error('问答会话不存在')
+  conversation.reviewStatus = payload.status
+  conversation.reviewedBy = '系统管理员（演示）'
+  conversation.reviewNote = payload.note || ''
+  conversation.reviewedAt = new Date().toISOString()
+  const { messages, ...summary } = conversation
+  return { ...summary }
+}
+
+export function demoDeleteAdminAiConversation(id) {
+  const index = adminAiConversations.findIndex((item) => item.id === id)
+  if (index < 0) throw new Error('问答会话不存在')
+  adminAiConversations.splice(index, 1)
+  return { deleted: true }
+}

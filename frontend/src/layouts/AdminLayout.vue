@@ -19,7 +19,12 @@ const menus = [
   { key: 'overview', label: '概览', icon: 'chart-trending-o', to: '/admin' },
   { key: 'alarms', label: '安全告警处置', icon: 'warning-o', to: '/admin/alarms' },
   { key: 'users', label: '用户管理', icon: 'friends-o', to: '/admin/users' },
-  { key: 'audits', label: '审计日志', icon: 'records', to: '/admin/audit-logs' }
+  { key: 'audits', label: '审计日志', icon: 'records', to: '/admin/audit-logs' },
+  { key: 'medicines', label: '药品资料', icon: 'shop-o', to: '/admin/medicines' },
+  { key: 'categories', label: '分类版本', icon: 'label-o', to: '/admin/categories' },
+  { key: 'interactions', label: '相互作用', icon: 'link-o', to: '/admin/interactions' },
+  { key: 'announcements', label: '公告管理', icon: 'volume-o', to: '/admin/announcements' },
+  { key: 'ai-review', label: '问答审核', icon: 'chat-o', to: '/admin/ai-review' }
 ]
 
 const mobileLabels = ['概览', '告警', '用户', '审计']
@@ -136,7 +141,7 @@ const logout = async () => {
     <van-popup v-if="moreMenus.length" v-model:show="showMore" position="bottom" round closeable safe-area-inset-bottom>
       <section id="admin-more-menu" class="admin-more-menu" aria-labelledby="admin-more-title">
         <h2 id="admin-more-title">更多管理功能</h2>
-        <p>账号、审计与系统维护</p>
+        <p>药品资料、知识条目、公告与问答审核</p>
         <router-link
           v-for="item in moreMenus"
           :key="item.key"
