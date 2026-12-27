@@ -98,7 +98,7 @@ Page({
         wx.hideLoading()
         wx.shareFileMessage({
           filePath,
-          fail: () => wx.showToast({ title: '已生成文件，可在转发中保存', icon: 'none', duration: 2500 })
+          fail: err => { if (!/cancel/i.test(err && err.errMsg)) this.showExportFallback() }
         })
       })
       .catch(() => {
@@ -107,11 +107,10 @@ Page({
       })
   },
 
-  /** 导出失败降级：保留原说明，引导用户去 Web 端下载 */
   showExportFallback() {
     wx.showModal({
-      title: '导出报告',
-      content: 'CSV 报告请在 Web 端「用药统计」页点击「导出 CSV 报告」下载。小程序只做查看，不把服药记录写入手机文件。请检查后端导出接口或稍后重试。',
+      title: '导出失败',
+      content: '导出失败，请检查网络或稍后重试',
       showCancel: false,
       confirmText: '知道了'
     })

@@ -397,12 +397,19 @@ public class ReminderService {
             }
             case "MISSED" -> {
                 reminders.updateTaskStatus(task.id(), "MISSED", null);
+                alerts.recordMissedDose(task.profileId(), task.planId(), task.id(), task.medicineName(), LocalDateTime.now());
                 alerts.scanStockPlan(task.planId(), LocalDate.now());
                 resolveUnrecordedNotice(task.id(), "已记录漏服：" + task.medicineName());
                 yield result(task.id(), "MISSED", req.note(), task, user, actorRole, null);
             }
             case "SKIPPED" -> {
                 reminders.updateTaskStatus(task.id(), "SKIPPED", null);
+                // 跳过不是漏服，同样打断连续漏服计数。
+                jdbc.update("""
+                    UPDATE missed_dose_streaks
+                       SET streak_count = 0, last_missed_at = NULL, family_notified_2x_at = NULL
+                     WHERE profile_id = ? AND plan_id = ?
+                    """, task.profileId(), task.planId());
                 alerts.scanStockPlan(task.planId(), LocalDate.now());
                 resolveUnrecordedNotice(task.id(), "已标记跳过：" + task.medicineName());
                 yield result(task.id(), "SKIPPED", req.note(), task, user, actorRole, null);

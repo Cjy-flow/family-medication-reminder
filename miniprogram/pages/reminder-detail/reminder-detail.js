@@ -207,7 +207,7 @@ Page({
     if (typeof wx.addPhoneCalendar !== 'function') {
       wx.showModal({
         title: '当前微信版本不支持',
-        content: '请打开手机日历手动添加，或在 Web 端下载日历订阅文件。',
+        content: '请打开手机日历，按本次提醒的日期和时间手动添加。',
         showCancel: false
       })
       return

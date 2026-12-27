@@ -45,10 +45,51 @@ Page({
     code: '',
     sending: false,
     deliveries: [],
+    exporting: false,
+    canExport: false,
     subscribing: false,
     subscriptionError: '',
     loading: true
   },
+
+  onLoad(query = {}) {
+    this.profileId = query.profileId || ''
+    const supported = typeof wx.downloadFile === 'function' &&
+      typeof wx.shareFileMessage === 'function' && typeof wx.getFileSystemManager === 'function'
+    this.setData({ canExport: !!(this.profileId && supported && wx.env && wx.env.USER_DATA_PATH) })
+  },
+
+  async exportCalendar() {
+    if (this.data.exporting || !this.data.canExport) return
+    const app = getApp()
+    const session = app.requireSession()
+    if (!session) return
+    this.setData({ exporting: true })
+    const path = wx.env.USER_DATA_PATH + '/reminders-' + Date.now() + '.ics'
+    let fs
+    try {
+      fs = wx.getFileSystemManager()
+      await api.exportCalendar(this.profileId, path)
+      // 网关有时会返回 HTTP 200 的错误页，避免把错误正文当作日历转发。
+      const header = await new Promise((resolve, reject) => fs.readFile({
+        filePath: path, encoding: 'utf8', position: 0, length: 15, success: resolve, fail: reject
+      }))
+      if (!header.data.startsWith('BEGIN:VCALENDAR')) throw new Error('无效的日历文件')
+      if (this.unloaded || session !== app.getSession()) return
+      await new Promise((resolve, reject) => wx.shareFileMessage({
+        filePath: path, fileName: '用药提醒.ics', success: resolve, fail: reject
+      }))
+    } catch (err) {
+      if (!this.unloaded && session === app.getSession() && !/cancel/i.test(err && err.errMsg)) {
+        wx.showModal({ title: '导出失败', content: '导出失败，请检查网络或稍后重试', showCancel: false })
+      }
+    } finally {
+      if (fs && fs.unlink) fs.unlink({ filePath: path, fail: () => {} })
+      if (!this.unloaded) this.setData({ exporting: false })
+    }
+  },
+
+  onUnload() { this.unloaded = true },
 
   onShow() {
     if (require('../../utils/ai-media').returning(this)) return

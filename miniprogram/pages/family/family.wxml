@@ -109,7 +109,7 @@
       </view>
     </block>
     <view wx:if="{{item.canViewPlans}}" class="plan-link" bindtap="goCareSettings">
-      <text class="plan-link-text">接收家属预警需在设置中开启「接收授权照护预警」 ›</text>
+      <text class="plan-link-text">接收连续两次漏服家属预警需在设置中开启「接收授权照护预警」 ›</text>
     </view>
     <!-- 照护人可直接查看这份档案的用药计划；被照护人视角不出现（自己的计划就是自己的） -->
     <view

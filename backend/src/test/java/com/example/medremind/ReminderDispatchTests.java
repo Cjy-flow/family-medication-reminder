@@ -477,11 +477,15 @@ class ReminderDispatchTests {
     /* ------------------------------ 家属预警分支 ------------------------------ */
 
     private String alert(String userId, String type, String dedupeKey) {
+        return alert(userId, type, dedupeKey, "尚未记录服用");
+    }
+
+    private String alert(String userId, String type, String dedupeKey, String title) {
         String id = UUID.randomUUID().toString();
         jdbc.update("""
             INSERT INTO reminder_alerts(id,user_id,alert_type,dedupe_key,title,body,channel)
             VALUES(?,?,?,?,?,?,'IN_APP')
-            """, id, userId, type, dedupeKey, "尚未记录服用", "请关注家人用药情况");
+            """, id, userId, type, dedupeKey, title, "请关注家人用药情况");
         return id;
     }
 
@@ -503,36 +507,35 @@ class ReminderDispatchTests {
     void caregiverAlertIsSentOnlyWhileAuthorizationAndPreferencesAllow() {
         String key = taskId + "|" + planId;
 
-        // 1) 有效授权 + 开启预警：送达并消耗照护者自己的额度
+        // 1) 有效授权 + 开启照护预警：连续两次漏服预警送达并消耗照护者自己的额度
         User allowed = user("已授权家属");
         channel(allowed.getId(), 1, "openid-allowed");
         family(allowed, false, true);
-        String alertAllowed = alert(allowed.getId(), "MISSED_DOSE_WARNING", key);
-        dispatch.enqueue(allowed.getId(), profileId, null, alertAllowed, "MISSED_DOSE_WARNING");
+        String alertAllowed = alert(allowed.getId(), "FAMILY_MISSED_STREAK_2", key, "连续两次漏服");
+        dispatch.enqueue(allowed.getId(), profileId, null, alertAllowed, "FAMILY_MISSED_STREAK_2");
         dispatch.flushWeChat();
         assertEquals("ACCEPTED", delivery(allowed.getId(), "WECHAT").get("status"));
         assertEquals(0, credits(allowed.getId()));
-        verify(client, times(1)).send(eq("openid-allowed"), eq("尚未记录服用"), any());
+        verify(client, times(1)).send(eq("openid-allowed"), eq("连续两次漏服预警"), any());
 
         // 2) 授权已撤销：发送前被复核拦下，不扣额度
         User revoked = user("撤销授权家属");
         channel(revoked.getId(), 1, "openid-revoked");
         family(revoked, true, true);
-        String alertRevoked = alert(revoked.getId(), "MISSED_DOSE_WARNING", key);
-        dispatch.enqueue(revoked.getId(), profileId, null, alertRevoked, "MISSED_DOSE_WARNING");
+        String alertRevoked = alert(revoked.getId(), "FAMILY_MISSED_STREAK_2", key, "连续两次漏服");
+        dispatch.enqueue(revoked.getId(), profileId, null, alertRevoked, "FAMILY_MISSED_STREAK_2");
         dispatch.flushWeChat();
         assertEquals("SKIPPED", delivery(revoked.getId(), "WECHAT").get("status"));
         assertEquals("已过期或授权、任务已变更", delivery(revoked.getId(), "WECHAT").get("note"));
         assertEquals(1, credits(revoked.getId()));
         verify(client, never()).send(eq("openid-revoked"), anyString(), any());
 
-        // 3) 授权有效但家属关闭了用药预警：同样跳过
+        // 3) 授权有效但家属关闭了接收照护预警：同样跳过
         User muted = user("关闭预警家属");
         channel(muted.getId(), 1, "openid-muted");
-        family(muted, false, true);
-        jdbc.update("UPDATE user_reminder_channels SET dose_warning_enabled=FALSE WHERE user_id=?", muted.getId());
-        String alertMuted = alert(muted.getId(), "MISSED_DOSE_WARNING", key);
-        dispatch.enqueue(muted.getId(), profileId, null, alertMuted, "MISSED_DOSE_WARNING");
+        family(muted, false, false);
+        String alertMuted = alert(muted.getId(), "FAMILY_MISSED_STREAK_2", key, "连续两次漏服");
+        dispatch.enqueue(muted.getId(), profileId, null, alertMuted, "FAMILY_MISSED_STREAK_2");
         dispatch.flushWeChat();
         assertEquals("SKIPPED", delivery(muted.getId(), "WECHAT").get("status"));
         assertEquals(1, credits(muted.getId()));
@@ -541,7 +544,7 @@ class ReminderDispatchTests {
         // 虚拟短信箱里三条预警各有一条模拟记录，消息文案带预警类型
         assertTrue(deliveries("SMS_DEMO").stream()
             .allMatch(r -> "SIMULATED".equals(r.get("status"))
-                && String.valueOf(r.get("note")).startsWith("尚未记录服用，请在消息中心查看。")));
+                && String.valueOf(r.get("note")).startsWith("连续两次漏服预警，请在消息中心查看。")));
         assertEquals(3, deliveries("SMS_DEMO").size());
     }
 

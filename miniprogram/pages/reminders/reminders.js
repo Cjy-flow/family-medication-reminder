@@ -88,8 +88,10 @@ Page({
     }
     const url = ROUTES[key]
     if (url) {
-      const scoped = this.data.profileId && ['records', 'calendar', 'history'].includes(key)
-      wx.navigateTo({ url: scoped ? url + '?profileId=' + encodeURIComponent(this.data.profileId) : url })
+      // 查看家人提醒不代表可以导出其用药日历。下载接口会再次校验权限。
+      const profileId = key === 'channels' ? this.data.calendarProfileId
+        : ['records', 'calendar', 'history'].includes(key) && this.data.profileId
+      wx.navigateTo({ url: profileId ? url + '?profileId=' + encodeURIComponent(profileId) : url })
     }
   },
 
@@ -104,7 +106,7 @@ Page({
     const seq = this.loadSeq = (this.loadSeq || 0) + 1
     const id = requested || this.data.profileId
     this.rawRows = []
-    this.setData({ loading: true, list: [], profileId: id || '', profileName: '读取中',
+    this.setData({ loading: true, list: [], profileId: id || '', calendarProfileId: '', profileName: '读取中',
       pendingToday: 0, totalToday: 0, firstAt: '', error: '' })
     try {
       // 订阅状态只是提示条的增强信息：接口缺失（旧后端/测试桩）或失败都不能影响提醒列表加载
@@ -128,7 +130,10 @@ Page({
         this.setData({ loading: false, profileId: '', profileName: id ? '档案不可用，请重新选择' : '未选择档案' })
         return
       }
-      this.setData({ profileName: profile.displayName, profileId: profile.id })
+      this.setData({
+        profileName: profile.displayName, profileId: profile.id,
+        calendarProfileId: profile.isOwner || managed.includes(profile) ? profile.id : ''
+      })
       const rows = await api.listReminders('', profile.id)
       if (seq !== this.loadSeq) return
       const doses = collapseDoses((rows || []).filter(r => !r.profileId || r.profileId === profile.id))

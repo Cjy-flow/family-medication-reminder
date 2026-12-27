@@ -15,10 +15,10 @@
     <view class="ch-row">
       <view class="ch-icon ch-icon--violet">历</view>
       <view class="grow">
-        <text class="ch-name">日历订阅</text>
-        <text class="ch-desc">未来 31 天待服药 ICS，含 VALARM 闹钟</text>
+        <text class="ch-name">日历导出</text>
+        <text class="ch-desc">当前档案未来 31 天的待服药提醒</text>
       </view>
-      <text class="tag tag--gray">Web 端下载</text>
+      <button wx:if="{{canExport}}" class="btn btn--primary" style="flex-shrink:0;padding:0 22rpx;height:64rpx;line-height:64rpx;font-size:25rpx" disabled="{{exporting}}" loading="{{exporting}}" bindtap="exportCalendar">导出 ICS</button>
     </view>
 
     <view class="ch-row">
@@ -40,7 +40,8 @@
     </view>
 
     <view class="ch-note">
-      <text>ICS 日历文件请在 Web 端「提醒渠道」页下载后导入手机日历；小程序不直接导出带登录态的订阅链接，避免令牌泄露。可在单次提醒详情添加手机日历。网关受理后仍需确认手机是否收到。</text>
+      <text wx:if="{{canExport}}">仅可导出本人或自己负责提醒的照护档案。文件含药名和用量，请谨慎转发。计划变更后需重新导出。</text>
+      <text>如无法导出，请在单次提醒详情中添加到手机日历。</text>
     </view>
   </view>
 

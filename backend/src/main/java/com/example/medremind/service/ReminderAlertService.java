@@ -86,37 +86,80 @@ public class ReminderAlertService {
                 // 与手动延后同一时刻只由到点任务发送。已过的更早时段不追发。
                 if (n < 1 || offset >= warning || !dose.due().plusMinutes(offset).isAfter(dose.carrier())
                     || dose.manualCount()+prefs.sentSnoozes(dose.root()) >= ReminderPreferenceService.MAX_SNOOZE) return;
-                for (String user : recipients(dose.profile())) {
-                    alert(dose.profile(),user,"SNOOZE",dose.root()+"|"+offset,"稍后提醒："+dose.medicine(),
-                        "「"+dose.name()+"」原定 "+dose.due()+" 的服药尚无记录。",link,now);
-                }
+                // 首次预警仍只通知档案执行人，授权照护人只在连续两次漏服后收到家属预警。
+                alert(dose.profile(),executor,"SNOOZE",dose.root()+"|"+offset,"稍后提醒："+dose.medicine(),
+                    "「"+dose.name()+"」原定 "+dose.due()+" 的服药尚无记录。",link,now);
                 return;
             }
-            var users = recipients(dose.profile());
-            users.removeIf(user -> !prefs.alertsFor(user).doseWarning());
-            if (sent == null && !users.isEmpty()) {
-                for (String user : users) {
-                    alert(dose.profile(),user,"MISSED_DOSE_WARNING",dose.root(),"尚未记录服用："+dose.medicine(),
-                        "「"+dose.name()+"」原定 "+dose.due()+" 的服药尚无记录。请核对实际情况。",link,now);
-                }
+            // 尚未记录服用预警只发给执行人本人；家属只在连续两次漏服后按开题要求收到预警。
+            if (sent == null && rules.doseWarning()) {
+                alert(dose.profile(),executor,"MISSED_DOSE_WARNING",dose.root(),"尚未记录服用："+dose.medicine(),
+                    "「"+dose.name()+"」原定 "+dose.due()+" 的服药尚无记录。请核对实际情况。",link,now);
                 return;
             }
             // 全部关闭通知时不发消息，仍按预定时间标记，补记规则不变。
             LocalDateTime start = sent == null ? dose.due().plusMinutes(warning) : sent.toLocalDateTime();
             if (!now.isBefore(start.plusMinutes(ReminderPreferenceService.AFTER_WARNING))) {
-                jdbc.update("UPDATE reminder_tasks SET status='MISSED' WHERE id=? AND status='PENDING'", dose.id());
+                int marked = jdbc.update("UPDATE reminder_tasks SET status='MISSED' WHERE id=? AND status='PENDING'", dose.id());
+                if (marked != 1) return;
                 jdbc.update("""
                     INSERT INTO medication_records(id,reminder_task_id,action,medicine_name,actor_id,actor_role,actual_at,note)
                     VALUES (?,?,'MISSED',?,?,'SYSTEM',?,'系统标记漏服')
                     """, UUID.randomUUID().toString(), dose.id(), dose.medicine(),
                     com.example.medremind.domain.SystemActor.USER_ID, Timestamp.valueOf(now));
-                for (String user : users) {
-                    alert(dose.profile(),user,"MISSED_DOSE_MARKED",dose.root(),"系统标记漏服",
+                if (rules.doseWarning()) {
+                    alert(dose.profile(),executor,"MISSED_DOSE_MARKED",dose.root(),"系统标记漏服",
                         "「"+dose.name()+"」原定 "+dose.due()+" 的 "+dose.medicine()+" 仍无记录，可核对后补记。",link,now);
                 }
+                recordMissedDose(dose.profile(), dose.plan(), dose.id(), dose.medicine(), now);
                 scanStockPlan(dose.plan(), now.toLocalDate());
             }
         });
+    }
+
+    /**
+     * 记录一次漏服并维护同一档案、同一用药计划的连续漏服次数。
+     * 开题要求连续两次漏服时才向授权照护人预警：单次漏服只影响执行人，
+     * 第二次连续漏服才通知已获 VIEW_REMINDERS 授权并主动开启照护预警的家属。
+     */
+    public void recordMissedDose(String profileId, String planId, String taskId, String medicineName, LocalDateTime now) {
+        jdbc.update("""
+            INSERT IGNORE INTO missed_dose_streaks(profile_id,plan_id,streak_count,last_missed_at,family_notified_2x_at)
+            VALUES(?,?,0,NULL,NULL)
+            """, profileId, planId);
+        var rows = jdbc.queryForList("""
+            SELECT streak_count, family_notified_2x_at FROM missed_dose_streaks
+             WHERE profile_id=? AND plan_id=? FOR UPDATE
+            """, profileId, planId);
+        if (rows.isEmpty()) return;
+        int current = rows.get(0).get("streak_count") instanceof Number n ? n.intValue() : 0;
+        boolean notified = rows.get(0).get("family_notified_2x_at") != null;
+        int next = current + 1;
+        jdbc.update("""
+            UPDATE missed_dose_streaks SET streak_count=?, last_missed_at=?
+             WHERE profile_id=? AND plan_id=?
+            """, next, Timestamp.valueOf(now), profileId, planId);
+        if (next >= 2 && !notified) notifyFamilyMissedStreak(profileId, planId, taskId, medicineName, now);
+    }
+
+    private void notifyFamilyMissedStreak(String profileId, String planId, String taskId,
+                                          String medicineName, LocalDateTime now) {
+        String executor = prefs.executor(profileId);
+        Set<String> caregivers = recipients(profileId);
+        if (executor != null) caregivers.remove(executor);
+        if (caregivers.isEmpty()) return;
+        String profileName = jdbc.queryForList("SELECT display_name FROM medication_profiles WHERE id=?",
+            String.class, profileId).stream().findFirst().orElse("用药档案");
+        String title = "连续两次漏服：" + medicineName;
+        String body = "「" + profileName + "」的「" + medicineName + "」已连续 2 次漏服，请及时联系并核对用药情况。";
+        String key = profileId + "|" + planId + "|" + taskId + "|STREAK2";
+        for (String user : caregivers) {
+            alert(profileId, user, "FAMILY_MISSED_STREAK_2", key, title, body, "/reminders/" + taskId, now);
+        }
+        jdbc.update("""
+            UPDATE missed_dose_streaks SET family_notified_2x_at=?
+             WHERE profile_id=? AND plan_id=?
+            """, Timestamp.valueOf(now), profileId, planId);
     }
 
     public void scanExpiring() { scanExpiring(LocalDate.now()); }

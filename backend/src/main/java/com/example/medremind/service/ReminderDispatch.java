@@ -94,6 +94,7 @@ public class ReminderDispatch {
             case "EXPIRED" -> "已过期预警";
             case "MISSED_DOSE_WARNING" -> "尚未记录服用";
             case "MISSED_DOSE_MARKED" -> "系统标记漏服";
+            case "FAMILY_MISSED_STREAK_2" -> "连续两次漏服预警";
             case "SNOOZE" -> "稍后提醒";
             default -> "用药提醒已到时间";
         };

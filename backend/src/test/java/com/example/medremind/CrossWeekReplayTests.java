@@ -40,7 +40,7 @@ import static org.mockito.Mockito.when;
  * 跨周回放：在内存库里完整跑一周的"5 个用药计划 × 每日 3 次 × 7 天 = 105 剂"，
  * 逐日推进"到点登记 → 微信刷新 → 用户打卡"，核对任务、三渠道投递台账与服药记录逐条对应。
  *
- * 时间由测试自己推进（任务按固定周一起点造数，确认走补记路径，不依赖系统时钟跨周）；
+ * 时间由测试自己推进（任务按最近七个完整自然日造数，确认走补记路径，不依赖系统时钟跨周）；
  * 调度与投递仍走真实业务方法（ReminderDispatch / ReminderService.act / ReminderDeliveryScheduler），
  * 只有微信外发与短信网关换成测试替身。
  */
@@ -58,8 +58,8 @@ class CrossWeekReplayTests {
     private static final int PLANS = 5;
     private static final int DAYS = 7;
     private static final LocalTime[] SLOTS = {LocalTime.of(8, 0), LocalTime.of(12, 30), LocalTime.of(20, 0)};
-    /** 回放的一周从 6 天前开始，到"今天"结束，所有剂次都在当前时间之前，可走补记打卡。 */
-    private static final LocalDate WEEK_START = LocalDate.now().minusDays(DAYS - 1);
+    /** 回放截至昨天的七天，避免凌晨运行时把今天尚未到点的剂次当成补记。 */
+    private static final LocalDate WEEK_START = LocalDate.now().minusDays(DAYS);
 
     @Autowired JdbcTemplate jdbc;
     @Autowired ReminderDispatch dispatch;

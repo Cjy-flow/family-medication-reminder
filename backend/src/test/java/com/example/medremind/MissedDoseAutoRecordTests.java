@@ -228,12 +228,108 @@ class MissedDoseAutoRecordTests {
             jdbc.update("UPDATE user_reminder_channels SET care_alerts_enabled=TRUE WHERE user_id=?", caregiver.getId());
         }
         task(BASE.minusMinutes(45), "PENDING", null);
+        // 单次漏服只通知执行人，不向任何家属发送尚未记录服用预警。
         alerts.scanMissedDoses(BASE);
+        alerts.scanMissedDoses(BASE.plusMinutes(30));
         assertEquals(1, userAlerts(a));
-        assertEquals(1, userAlerts(optedIn));
+        assertEquals(0, userAlerts(optedIn));
         assertEquals(0, userAlerts(passive));
         assertEquals(0, userAlerts(revoked));
         assertEquals(0, userAlerts(stranger));
+        assertEquals(1, streakCount());
+        assertEquals(0, streak2Alerts(optedIn.getId()));
+    }
+
+    @Test
+    void familyOnlyAlertedAfterTwoConsecutiveMissedDosesAndOptInRequired() {
+        prefs.updateRules(a, 30, 60, true, false, false, 10, 1);
+        User optedIn = user();
+        User passive = user();
+        User revoked = user();
+        User stranger = user();
+        for (User caregiver : List.of(optedIn, passive, revoked, stranger)) channel(caregiver.getId(), 30, 60);
+        family(optedIn.getId(), false);
+        family(passive.getId(), false);
+        family(revoked.getId(), true);
+        for (User caregiver : List.of(optedIn, revoked, stranger)) {
+            jdbc.update("UPDATE user_reminder_channels SET care_alerts_enabled=TRUE WHERE user_id=?", caregiver.getId());
+        }
+        task(BASE.minusMinutes(45), "PENDING", null);
+        task(BASE.plusMinutes(45), "PENDING", null);
+
+        alerts.scanMissedDoses(BASE);
+        alerts.scanMissedDoses(BASE.plusMinutes(30));
+        assertEquals(1, streakCount());
+        assertEquals(0, streak2Alerts(optedIn.getId()));
+
+        alerts.scanMissedDoses(BASE.plusMinutes(75));
+        alerts.scanMissedDoses(BASE.plusMinutes(105));
+        assertEquals(2, streakCount());
+        assertEquals(1, streak2Alerts(optedIn.getId()));
+        assertEquals(0, streak2Alerts(passive.getId()));
+        assertEquals(0, streak2Alerts(revoked.getId()));
+        assertEquals(0, streak2Alerts(stranger.getId()));
+        assertEquals(0, userAlerts(optedIn));
+        assertEquals(1, count("""
+            SELECT COUNT(*) FROM user_notifications
+             WHERE user_id=? AND title LIKE '连续两次漏服%' AND read_at IS NULL
+            """, optedIn.getId()));
+        // 同一轮连续漏服不重复发送家属预警。
+        alerts.scanMissedDoses(BASE.plusMinutes(120));
+        assertEquals(1, streak2Alerts(optedIn.getId()));
+    }
+
+    @Test
+    void takenOrSkippedResetsStreakAndNextTwoMissesAlertAgain() {
+        prefs.updateRules(a, 30, 60, true, false, false, 10, 1);
+        User caregiver = user();
+        channel(caregiver.getId(), 30, 60);
+        family(caregiver.getId(), false);
+        jdbc.update("UPDATE user_reminder_channels SET care_alerts_enabled=TRUE WHERE user_id=?", caregiver.getId());
+
+        task(BASE.minusMinutes(45), "PENDING", null);
+        String interrupted = task(BASE.minusMinutes(15), "PENDING", null);
+        alerts.scanMissedDoses(BASE);
+        alerts.scanMissedDoses(BASE.plusMinutes(30));
+        assertEquals(1, streakCount());
+        reminderService.act(a, interrupted, new ReminderDtos.ActionRequest("TAKEN", null, null, null, null, null));
+        assertEquals(0, streakCount());
+
+        task(BASE.plusMinutes(90), "PENDING", null);
+        task(BASE.plusMinutes(150), "PENDING", null);
+        task(BASE.plusMinutes(270), "PENDING", null);
+        alerts.scanMissedDoses(BASE.plusMinutes(120));
+        alerts.scanMissedDoses(BASE.plusMinutes(150));
+        alerts.scanMissedDoses(BASE.plusMinutes(180));
+        alerts.scanMissedDoses(BASE.plusMinutes(210));
+        assertEquals(2, streakCount());
+        assertEquals(1, streak2Alerts(caregiver.getId()));
+        // 第三次连续漏服不再重复发送，需等下一次计数复位后的连续两次。
+        alerts.scanMissedDoses(BASE.plusMinutes(300));
+        alerts.scanMissedDoses(BASE.plusMinutes(330));
+        assertEquals(3, streakCount());
+        assertEquals(1, streak2Alerts(caregiver.getId()));
+        reminderService.act(a, task(BASE.plusMinutes(400), "PENDING", null),
+            new ReminderDtos.ActionRequest("SKIPPED", null, null, null, null, null));
+        assertEquals(0, streakCount());
+    }
+
+    @Test
+    void manualMissedActionAlsoCountsTowardFamilyStreak() {
+        prefs.updateRules(a, 30, 60, true, false, false, 10, 1);
+        User caregiver = user();
+        channel(caregiver.getId(), 30, 60);
+        family(caregiver.getId(), false);
+        jdbc.update("UPDATE user_reminder_channels SET care_alerts_enabled=TRUE WHERE user_id=?", caregiver.getId());
+
+        String first = task(BASE.minusMinutes(10), "PENDING", null);
+        String second = task(BASE, "PENDING", null);
+        reminderService.act(a, first, new ReminderDtos.ActionRequest("MISSED", null, null, null));
+        assertEquals(1, streakCount());
+        assertEquals(0, streak2Alerts(caregiver.getId()));
+        reminderService.act(a, second, new ReminderDtos.ActionRequest("MISSED", null, null, null));
+        assertEquals(2, streakCount());
+        assertEquals(1, streak2Alerts(caregiver.getId()));
     }
 
     @Test
@@ -278,7 +374,7 @@ class MissedDoseAutoRecordTests {
     }
 
     @Test
-    void bothRecipientsFollowOneClockAndGetANewUnreadNoticeAfterThirtyFullMinutes() {
+    void ownerFollowsOneClockWhileSingleMissedDoseStaysPrivateFromFamily() {
         prefs.updateRules(a,90,120,true,false,false,10,2);
         User caregiver=user();
         channel(caregiver.getId(),30,60);
@@ -288,15 +384,16 @@ class MissedDoseAutoRecordTests {
         alerts.scanMissedDoses(BASE.plusMinutes(60));
         assertEquals(0,count("SELECT COUNT(*) FROM user_notifications"));
         alerts.scanMissedDoses(BASE.plusMinutes(109));
-        assertEquals(2,jdbc.update("UPDATE user_notifications SET read_at=CURRENT_TIMESTAMP"));
+        assertEquals(1,jdbc.update("UPDATE user_notifications SET read_at=CURRENT_TIMESTAMP"));
         alerts.scanMissedDoses(BASE.plusMinutes(120));
         assertEquals("PENDING",status(id));
         alerts.scanMissedDoses(BASE.plusMinutes(139));
         alerts.scanMissedDoses(BASE.plusMinutes(150));
         assertEquals("MISSED",status(id));
-        for (User u:List.of(a,caregiver)) {
-            assertEquals(1,count("SELECT COUNT(*) FROM user_notifications WHERE user_id=? AND title='系统标记漏服' AND read_at IS NULL",u.getId()));
-        }
+        assertEquals(1,count("SELECT COUNT(*) FROM user_notifications WHERE user_id=? AND title='系统标记漏服' AND read_at IS NULL",a.getId()));
+        assertEquals(0,count("SELECT COUNT(*) FROM user_notifications WHERE user_id=?",caregiver.getId()));
+        assertEquals(1,streakCount());
+        assertEquals(0,streak2Alerts(caregiver.getId()));
     }
 
     @Test

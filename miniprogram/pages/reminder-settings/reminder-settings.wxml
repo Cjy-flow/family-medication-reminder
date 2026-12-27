@@ -31,7 +31,7 @@
     <view class="between field"><text class="field-label">接收授权照护预警</text>
       <switch checked="{{careAlerts}}" disabled="{{!ready || saving}}" data-field="careAlerts" bindchange="field" />
     </view>
-    <text class="field-desc">未交接的照护档案用你的时间设置。家人接收后，用家人的时间设置。开启此项可接收已获查看提醒授权的家属预警。</text>
+    <text class="field-desc">未交接的照护档案用你的时间设置。家人接收后，用家人的时间设置。开启此项后，当授权查看的档案在同一用药计划连续两次漏服时，会收到家属预警；单次尚未记录服用只提醒档案执行人。</text>
   </view>
   <text wx:if="{{saveError}}" class="field-error">{{saveError}}</text>
   <button class="btn btn--primary save-btn {{reserveOrb ? 'ai-orb-space' : ''}}" bindtap="save" loading="{{saving}}" disabled="{{!ready || !dirty || saving}}">{{saving ? '正在保存…' : '保存预警设置'}}</button>

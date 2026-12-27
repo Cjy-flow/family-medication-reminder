@@ -1,4 +1,5 @@
-const { request, upload, download } = require('./request')
+const { request, upload, download, toLogin } = require('./request')
+const { getBaseUrl } = require('./config')
 
 /* ---------- 账号 ---------- */
 /** 网络诊断：不鉴权、不弹 toast，由登录页展示具体地址与错误 */
@@ -97,7 +98,7 @@ const getExpiring = (profileId, days) =>
   request({ url: '/statistics/expiring?days=' + (days || 30)
     + (profileId ? '&profileId=' + encodeURIComponent(profileId) : '') })
 /** 导出 CSV：后端返回 UTF-8 BOM 二进制，走 download 拿 ArrayBuffer */
-const exportStatistics = (params) => download({ url: '/statistics/export', data: params || {} })
+const exportStatistics = (params) => download({ url: '/statistics/export', data: params || {}, silent: true })
 
 /* ---------- 通知 ---------- */
 const getNotifications = () => request({ url: '/notifications' })
@@ -143,6 +144,28 @@ const listRecords = (profileId) =>
 const getCalendar = (params) => request({ url: '/reminders/calendar', data: params || {} })
 
 /* ---------- 提醒渠道（日历 / 语音 / 短信） ---------- */
+// 只在请求头传递令牌。文件写入调用方指定的临时工作路径，转发结束后由页面清理。
+function exportCalendar(profileId, filePath) {
+  const app = getApp()
+  const session = app.requireSession()
+  if (!session || !profileId) return Promise.reject(new Error('请选择档案并登录'))
+  return new Promise((resolve, reject) => {
+    wx.downloadFile({
+      url: getBaseUrl() + '/reminder-channels/calendar?profileId=' + encodeURIComponent(profileId),
+      header: { Authorization: 'Bearer ' + session.token },
+      filePath,
+      timeout: 30000,
+      success(res) {
+        if (session !== app.getSession()) return reject(new Error('登录已变更'))
+        if (res.statusCode === 401) toLogin()
+        if (res.statusCode !== 200 || res.filePath !== filePath) return reject(new Error('日历下载失败'))
+        resolve(filePath)
+      },
+      fail: reject
+    })
+  })
+}
+
 const getChannels = () => request({ url: '/reminder-channels' })
 const subscribeReminder = (code, templateId) => request({
   url: '/reminder-channels/wechat', method: 'POST', data: { code, templateId }, retryNetwork: false, silent: true
@@ -323,7 +346,7 @@ module.exports = {
   synthesizeAiReply,
   listRecords,
   getCalendar,
-  getChannels, subscribeReminder, cancelReminderSubscription,
+  exportCalendar, getChannels, subscribeReminder, cancelReminderSubscription,
   getReminderPreferences,
   updateReminderPreferences,
   getDeliveryHistory,

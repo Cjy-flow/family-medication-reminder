@@ -610,7 +610,7 @@ export const auditResultLabels = {
  * 审计日志（虚构数据）。
  * 只记录"谁、什么时候、对谁、做了什么、结果如何"，
  * 不记录任何真实证件影像、病历正文或完整联系方式。
- * 对应后端接口 GET /admin/audit-logs 尚未实现，页面走这里的兜底数据。
+ * GET /admin/audit-logs 已接通。此处仅供演示账号降级使用，真实 JWT 会话不使用模拟日志。
  */
 export const auditLogs = reactive([
   {
