@@ -112,6 +112,12 @@ public class FamilyController {
         return family.careRequests(user, status);
     }
 
+    /** 当前账号能否发起新的照护申请：被照护且处于用药计划执行阶段时返回 allowed=false */
+    @GetMapping("/care-requests/eligibility")
+    public FamilyDtos.CareEligibilityView careRequestEligibility(@AuthenticationPrincipal User user) {
+        return family.careRequestEligibility(user);
+    }
+
     /** 家属发起申请：只知道对方的登录用户名；码由服务端生成并投递到对方消息中心 */
     @PostMapping("/care-requests")
     public FamilyDtos.CareRequestView createCareRequest(@AuthenticationPrincipal User user,

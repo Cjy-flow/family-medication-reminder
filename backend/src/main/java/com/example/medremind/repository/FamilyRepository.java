@@ -403,6 +403,38 @@ public class FamilyRepository {
         jdbc.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", id);
     }
 
+    /**
+     * 我当前是否处于"被照护对象"身份：我是某份生效档案的本人/主要联系人，
+     * 且这份档案上有一条别人照护我的有效关系（related_user_id 是照护人，不是我）。
+     */
+    public boolean isCaredPerson(String userId) {
+        Integer count = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM family_relations r
+              JOIN medication_profiles p ON p.id = r.profile_id
+             WHERE r.status = 'ACTIVE' AND r.related_user_id <> ?
+               AND (p.owner_user_id = ? OR p.primary_contact_user_id = ?)
+            """, Integer.class, userId, userId, userId);
+        return count != null && count > 0;
+    }
+
+    /**
+     * 我名下档案是否有一条正在执行的用药计划。
+     * "执行阶段"与计划历史页的 ACTIVE 口径一致并按日期收窄：
+     * 未删除、未撤回、未暂停、状态 ACTIVE、今天落在 start_date ~ end_date 之间。
+     */
+    public boolean hasPlanInExecution(String userId) {
+        Integer count = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM medication_plans p
+              JOIN medication_profiles f ON f.id = p.profile_id
+             WHERE (f.owner_user_id = ? OR f.primary_contact_user_id = ?)
+               AND p.care_pending = 0 AND p.deleted_at IS NULL AND p.withdrawn_at IS NULL
+               AND p.status = 'ACTIVE' AND p.paused_at IS NULL
+               AND p.start_date <= CURRENT_DATE
+               AND (p.end_date IS NULL OR p.end_date >= CURRENT_DATE)
+            """, Integer.class, userId, userId);
+        return count != null && count > 0;
+    }
+
     public void attachPlans(String id, String bundle, CareRequestRow approved, boolean start) {
         jdbc.update("""
             UPDATE care_requests SET start_reminder=?, plan_bundle=?, plans_only=?, profile_id=?, relation_id=?

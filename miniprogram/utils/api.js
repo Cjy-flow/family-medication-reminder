@@ -253,6 +253,8 @@ const revokeFamilyRelation = (id) =>
 /* ---------- 照护申请（家属发起，档案主人审批） ---------- */
 /** 列表同时含"发给我的"和"我发起的"，由服务端下发 myRole 区分 */
 const listCareRequests = () => request({ url: '/family/care-requests' })
+/** 当前账号能否发起新的照护申请：{ allowed, code, reason }，被照护且计划执行中时 allowed=false */
+const getCareEligibility = () => request({ url: '/family/care-requests/eligibility' })
 const listTransferablePlans = (profileId) =>
   request({ url: '/family/transferable-plans?profileId=' + encodeURIComponent(profileId) })
 const sendCarePlans = (id, planTokens, startReminder) =>
@@ -364,6 +366,7 @@ module.exports = {
   listFamilyRelations,
   revokeFamilyRelation,
   listCareRequests,
+  getCareEligibility,
   listTransferablePlans,
   sendCarePlans,
   createCareRequest,

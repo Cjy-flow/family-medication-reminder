@@ -298,6 +298,11 @@ public class FamilyService {
             throw new BusinessException("INVALID_TARGET", "请填写对方的手机号或登录用户名", HttpStatus.BAD_REQUEST);
         }
         family.lockSender(user.getId());
+        // 被照护且正在执行用药计划的人不能再申请照护别人：以服务端判定为准，页面提示只是同一规则的提前展示
+        FamilyDtos.CareEligibilityView eligibility = careRequestEligibility(user);
+        if (!eligibility.allowed()) {
+            throw new BusinessException(eligibility.code(), eligibility.reason(), HttpStatus.CONFLICT);
+        }
         FamilyRepository.UserBrief target = phone != null
             ? family.findActiveUserByPhoneHash(crypto.lookupHash(PhoneNumbers.normalize(phone)))
             : family.findActiveUserByUsername(username);
@@ -372,6 +377,23 @@ public class FamilyService {
 
     private String arrangement(Boolean start) {
         return Boolean.TRUE.equals(start) ? "确认后开启提醒。" : "暂不开启提醒。";
+    }
+
+    /**
+     * 能否发起新的照护申请（申请照护别人）。
+     *
+     * 规则：一旦成为被照护对象（存在生效中的"别人照护我"关系），且名下档案有用药计划正在执行
+     * （ACTIVE、未暂停、未撤回、未删除、今天在起止日期内），这段期间不允许再去申请照护其他人。
+     * 计划结束 / 暂停 / 删除，或照护关系解除后，条件不再成立即自动恢复，无需手工解封。
+     */
+    @Transactional(readOnly = true)
+    public FamilyDtos.CareEligibilityView careRequestEligibility(User user) {
+        if (family.isCaredPerson(user.getId()) && family.hasPlanInExecution(user.getId())) {
+            return new FamilyDtos.CareEligibilityView(false, "CARED_IN_EXECUTION",
+                "你正在接受家人的照护，并且目前有正在执行的用药计划，这段时间内暂不能申请照护其他人。"
+                    + "待用药计划结束、暂停或照护关系解除后即可恢复申请。");
+        }
+        return new FamilyDtos.CareEligibilityView(true, null, null);
     }
 
     private BusinessException pendingConflict() {
@@ -568,7 +590,12 @@ public class FamilyService {
         if (!Set.of("EDIT_OWN_REMINDER","DELETE_OWN_REMINDER","CONFIRM_MEDICATION").contains(code))
             throw new BusinessException("INVALID_PERMISSION_CODE","权限项不匹配",HttpStatus.BAD_REQUEST);
         var relation=requireRelation(id);
-        requireProfileManager(user,relation.profileId());
+        /*
+         * 这三项授权开关只在照护人自己的账号上展示（被照护人多为老人，避免误关）：
+         * 因此除了档案本人/主要联系人，也允许这条关系的照护人本人（related_user_id）
+         * 调整自己能做什么；其他人仍然必须是档案管理者。关系必须处于生效状态。
+         */
+        if (!user.getId().equals(relation.relatedUserId())) requireProfileManager(user,relation.profileId());
         if (!family.lockActiveRelation(id)) throw new BusinessException("RELATION_INACTIVE","授权关系已失效",HttpStatus.CONFLICT);
         family.setPlanGrant(id,code,enabled,user.getId());
         audit.record(user,"PLAN_AUTHORIZATION","照护授权",id,"SUCCESS",Map.of("code",code,"enabled",enabled));

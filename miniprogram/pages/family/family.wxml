@@ -62,8 +62,11 @@
       <view class="col">
         <view class="name-row">
           <text class="name">{{item.displayName}}</text>
+          <text class="role-tag {{item.isCaregiver ? 'role-tag--cared' : 'role-tag--caregiver'}}">{{item.roleTag}}</text>
           <text class="relation">{{item.relationText}}</text>
         </view>
+        <!-- 明确写出照护方向：谁是照护人、谁是被照护人，两侧账号不混淆 -->
+        <text class="role-line">{{item.roleLine}}</text>
         <text wx:if="{{item.profileLine}}" class="profile">{{item.profileLine}}</text>
         <text wx:if="{{item.contactLine}}" class="profile">{{item.contactLine}}</text>
       </view>
@@ -87,17 +90,21 @@
       <text class="auth-chip" wx:for="{{item.labels}}" wx:for-item="label" wx:key="*this">{{label}}</text>
     </view>
 
-    <block wx:if="{{item.active && item.myRole === 'CARED'}}">
+    <!--
+      三项授权开关只出现在照护人自己的账号上（照护人决定自己可以做什么）；
+      被照护人账号不渲染开关，避免老人误关。
+    -->
+    <block wx:if="{{item.showGrants}}">
       <view class="plan-link">
-        <text class="plan-link-text">允许对方代记和补记服药</text>
+        <text class="plan-link-text">我可以代记和补记服药</text>
         <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantConfirm}}" data-id="{{item.id}}" data-code="CONFIRM_MEDICATION" bindchange="togglePlanGrant"/>
       </view>
       <view class="plan-link">
-        <text class="plan-link-text">允许对方编辑、暂停或恢复其发送的计划</text>
+        <text class="plan-link-text">我可以编辑、暂停或恢复我发送的计划</text>
         <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantEdit}}" data-id="{{item.id}}" data-code="EDIT_OWN_REMINDER" bindchange="togglePlanGrant"/>
       </view>
       <view class="plan-link">
-        <text class="plan-link-text">允许对方停止提醒或撤回其发送的计划</text>
+        <text class="plan-link-text">我可以停止提醒或撤回我发送的计划</text>
         <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantEnd}}" data-id="{{item.id}}" data-code="DELETE_OWN_REMINDER" bindchange="togglePlanGrant"/>
       </view>
     </block>
@@ -128,8 +135,8 @@
 
   <view wx:if="{{!loading && !list.length && !incoming.length && !outgoing.length}}" class="empty">还没有家庭照护关系。填写对方手机号或用户名发起照护申请，对方在消息中心同意后授权生效。</view>
 
-  <button class="invite-btn" bindtap="openApply">申请照护家人</button>
-  <view class="invite-sub">不需要邀请码，申请会直接送到对方消息中心</view>
+  <button class="invite-btn {{careApplyBlocked ? 'invite-btn--off' : ''}}" disabled="{{careApplyBlocked ? true : false}}" bindtap="openApply">申请照护家人</button>
+  <view class="invite-sub {{careApplyBlocked ? 'invite-sub--blocked' : ''}}">{{careApplyBlocked || '申请会直接送到对方消息中心'}}</view>
 
   <view class="notice">
     <text>照护授权默认只开放查看档案与用药提醒；勾选「允许代为建立用药计划」后，对方才能代录用药计划（处方药与非处方药均可）。</text>

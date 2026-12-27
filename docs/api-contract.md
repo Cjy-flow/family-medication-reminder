@@ -54,13 +54,15 @@
 | POST | `/family/invitations/{id}/accept` | **已停用**：历史邀请的确认入口（`decision='REJECTED'` 为拒绝） |
 | DELETE | `/family/invitations/{id}` | **已停用**：历史邀请的撤销入口（仅 PENDING 可撤销） |
 | GET | `/family/care-requests` | 照护申请列表：发给我的（`myRole=TARGET`）与我发起的（`myRole=REQUESTER`） |
-| POST | `/family/care-requests` | **家属**发起照护申请：`targetPhone` 或 `targetUsername` 二选一 + `relationType`；可选 `offeredProfileId` 附上自己代写的被照护型档案。服务端生成内部处置标识并直接把申请投递到对方消息中心（对方点消息即可审批，无需输入任何码） |
+| GET | `/family/care-requests/eligibility` | 当前账号能否发起新的照护申请：`{ allowed, code, reason }`。正在被家人照护（存在生效中的照护关系）且名下档案有正在执行的用药计划（ACTIVE、未暂停/撤回/删除、今天在起止日期内）时返回 `allowed=false, code=CARED_IN_EXECUTION, reason=...`；计划结束/暂停/撤回/删除或照护关系解除后自动恢复 `allowed=true` |
+| POST | `/family/care-requests` | **家属**发起照护申请：`targetPhone` 或 `targetUsername` 二选一 + `relationType`；可选 `offeredProfileId` 附上自己代写的被照护型档案。服务端生成内部处置标识并直接把申请投递到对方消息中心（对方点消息即可审批，无需输入任何码）。**被照护人处于用药计划执行阶段时创建申请返回 409 `CARED_IN_EXECUTION`**（与 eligibility 同一规则） |
 | GET | `/family/care-requests/by-code/{code}` | **被申请人**按内部标识查看申请（消息链接用）；其他人一律 403 |
 | POST | `/family/care-requests/{id}/approve` | **被申请人**审批：无附件时用 `profileId` 选共享档案；有附件时无需传 `profileId`，服务端把附件复制一份到本人账号（本人型，家属关系为空；账号已有本人型档案则 409）。`allowPlanCreation=true` 才授予 `ADD_OTC_REMINDER`（显示为「代录用药计划」，处方药与非处方药均可） |
 | POST | `/family/care-requests/{id}/reject` | **被申请人**拒绝，不产生任何关系与授权 |
 | DELETE | `/family/care-requests/{id}` | **申请人**撤回尚未处理的申请 |
 | GET | `/family/relations` | 照护关系列表。`myRole` 由服务端判定：`CAREGIVER`（我是照护人）展示被照护人的档案（`profilePersonName` / `profileName`），`CARED`（我是被照护人）展示照护人的 `relatedUserName` / `relationType` / `relatedUserPhoneMasked`（掩码手机号，未绑定手机号的账号为空）。照护人视角额外返回 `sentPlans`（最近 5 份授权直发的计划：`medicineNames` / `planCount` / `createdAt` / `status=PENDING｜ACCEPTED｜EXPIRED` / `startReminder`），用于在档案下方回看发送记录；被照护人恒为空数组 |
 | PUT | `/family/relations/{id}/authorizations` | 设置细粒度照护权限 |
+| PUT | `/family/relations/{id}/plan-permissions/{code}?enabled=` | 切换三项执行期授权（`CONFIRM_MEDICATION` 代记补记服药 / `EDIT_OWN_REMINDER` 编辑暂停恢复其发送的计划 / `DELETE_OWN_REMINDER` 停止提醒撤回计划）。**照护人本人或档案管理者**可调用；这三个开关只在照护人账号上展示，被照护人账号不渲染，避免误关 |
 | POST | `/medication-profiles` | 创建用药档案：账号已有启用中的本人型档案时，再建 `SELF` 返回 409 `SELF_PROFILE_EXISTS`（为家人建档应选 `DEPENDENT`） |
 | GET | `/medication-profiles` | 查询当前账号可访问档案。照护人把代写的被照护型档案随照护申请交给本人后，本人账号里会生成一份本人型副本（`source_profile_id` 指向原件）；原件仍由照护人维护时，该副本**不在照护人的列表与切换器中重复出现**，但授权访问、代录计划与关系卡仍照常使用它 |
 | PUT | `/medication-profiles/{id}` | 修改档案：字段**缺省或 `null` 表示本次不改**，**空串表示清空**（清空病史/过敏史必须传 `""`，传 `null` 会被当成“没提交”）。`profileType` 可传 `SELF` / `DEPENDENT`：改 `DEPENDENT` 必须同时有 `dependentRelation`（否则 400），改 `SELF` 要求账号没有其他启用中的本人型档案且该档案无生效家属关系（否则 409），服务端同步迁移 `owner_user_id` / `primary_contact_user_id` 并把本人型的家属关系置空 |

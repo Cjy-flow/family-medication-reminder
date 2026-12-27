@@ -180,4 +180,13 @@ public final class FamilyDtos {
         String profileId,
         Boolean allowPlanCreation, Boolean startReminder, List<String> confirmedPlanTokens,
         Boolean allowConfirmMedication) { }
+
+    /**
+     * 当前账号能否再发起新的照护申请（去照护别人）。
+     *
+     * 规则：正在被家人照护（被照护对象）且名下有用药计划正在执行时，
+     * 这段时间内不能再去申请照护其他人；计划结束/暂停或照护关系解除后自动恢复。
+     * allowed=false 时 code / reason 直接给页面展示。
+     */
+    public record CareEligibilityView(boolean allowed, String code, String reason) { }
 }

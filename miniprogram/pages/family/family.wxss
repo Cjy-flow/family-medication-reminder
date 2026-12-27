@@ -37,6 +37,33 @@
   color: #6b7280;
 }
 
+/* 角色标签与照护方向说明：照护人视角标「被照护人」，被照护人视角标「照护人」 */
+.role-tag {
+  margin-right: 10rpx;
+  padding: 2rpx 12rpx;
+  border-radius: 8rpx;
+  font-size: 20rpx;
+  font-weight: 600;
+}
+
+.role-tag--cared {
+  background: #e8f3ff;
+  color: #1f64c9;
+}
+
+.role-tag--caregiver {
+  background: #e9f8ef;
+  color: #0f7a43;
+}
+
+.role-line {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: #3c4453;
+}
+
 .profile {
   display: block;
   margin-top: 8rpx;
@@ -102,6 +129,18 @@
 
 .invite-btn::after {
   border: none;
+}
+
+/* 被照护且计划执行中：按钮置灰不可点，原因写在按钮下方 */
+.invite-btn--off {
+  background: #d5dbe5;
+  color: #ffffff;
+}
+
+.invite-sub--blocked {
+  padding: 0 12rpx;
+  line-height: 1.7;
+  color: #b23c33;
 }
 
 .claim-link {

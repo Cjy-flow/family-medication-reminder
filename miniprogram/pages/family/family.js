@@ -118,7 +118,9 @@ Page({
     approveProfileName: '',
     approveAllowPlan: false,
     approveAllowConfirm: false,
-    busy: false
+    busy: false,
+    // 被照护且正在执行用药计划时，服务端返回不可发起新照护申请的原因；空串表示可以申请
+    careApplyBlocked: ''
   },
 
   onLoad(options) {
@@ -148,8 +150,12 @@ Page({
   },
 
   load() {
-    return Promise.all([api.listFamilyRelations(), api.listProfiles(), api.listCareRequests()])
-      .then(([rows, profiles, requests]) => {
+    // 资格接口是后加的：老版本桩或后端未升级时返回 null，不阻塞页面，按“可申请”展示
+    const eligibility = typeof api.getCareEligibility === 'function'
+      ? api.getCareEligibility().catch(() => null)
+      : Promise.resolve(null)
+    return Promise.all([api.listFamilyRelations(), api.listProfiles(), api.listCareRequests(), eligibility])
+      .then(([rows, profiles, requests, eligibility]) => {
         const list = (rows || []).map((r) => {
           // 关系行的 related_user 恒为照护人：我是照护人时看被照护人的档案，
           // 我是被照护人时看照护人的姓名、联系方式与关系，不展示对方的用药档案。
@@ -161,9 +167,21 @@ Page({
             : (RELATION_LABELS[r.relationType] || '家属')
           // 老档案可能没有 person_name：此时标题退回档案名，副行不再重复同一串文字
           const personName = r.profilePersonName || r.profileName || '被照护人'
+          const relatedName = r.relatedUserName || (caregiver ? '我' : '照护人')
           return Object.assign({}, r, {
             relationText,
             displayName: caregiver ? personName : (r.relatedUserName || '照护人'),
+            // 明确标注关系方向：每条关系卡都直接写出谁是照护人、谁是被照护人，避免两侧混淆
+            roleTag: caregiver ? '被照护人' : '照护人',
+            roleLine: caregiver
+              ? '照护人：' + relatedName + '（我） · 被照护人：' + personName
+              : '照护人：' + relatedName + ' · 被照护人：' + personName + '（我）',
+            isCaregiver: caregiver,
+            /*
+             * 三个授权开关只给照护人自己看和操作（被照护人多为老人，避免误关）。
+             * 被照护人视角即使拿到了 authorizations 也不渲染任何开关。
+             */
+            showGrants: caregiver && r.status === 'ACTIVE',
             profileLine: caregiver
               ? (r.profileName && r.profileName !== personName ? '用药档案 · ' + r.profileName : '用药档案')
               : '',
@@ -221,6 +239,9 @@ Page({
           history: all.filter(r => r.myRole === 'REQUESTER' && r.status !== 'PENDING'),
           incoming: all.filter((r) => r.myRole === 'TARGET' && r.status === 'PENDING'),
           outgoing: all.filter((r) => r.myRole === 'REQUESTER' && r.status === 'PENDING'),
+          careApplyBlocked: eligibility && eligibility.allowed === false
+            ? (eligibility.reason || '你正在接受家人的照护，并且目前有正在执行的用药计划，这段时间内暂不能申请照护其他人。')
+            : '',
           loading: false
         })
         // 去建档再回来：只有一份档案就直接预选，省掉一次点击（附带档案的申请不需要选）
@@ -277,6 +298,11 @@ Page({
   /* ------------------------------ 申请照护家人 ------------------------------ */
 
   openApply() {
+    // 被照护且处于用药计划执行阶段：服务端已判定不允许再申请照护别人，这里提前拦截并说明原因
+    if (this.data.careApplyBlocked) {
+      wx.showModal({ title: '暂不能申请照护其他人', content: this.data.careApplyBlocked, showCancel: false })
+      return
+    }
     // 申请人不需要自己先有档案：共享哪份档案由对方在审批时选定
     this.setData({ showApply: true, later: null, applyOfferIndex: 0, applyOfferId: '' })
     this.loadChoices(null)
@@ -437,7 +463,17 @@ Page({
         })
         this.load()
       })
-      .catch(err => this.retryError(err))
+      .catch(err => {
+        // 页面打开后状态才变化（例如刚接收了照护、计划开始执行）：以服务端 409 为准并同步按钮状态
+        if (err && err.code === 'CARED_IN_EXECUTION') {
+          const blocked = err.message || '你正在接受家人的照护，并且目前有正在执行的用药计划，这段时间内暂不能申请照护其他人。'
+          this.setData({ busy: false, showApply: false, careApplyBlocked: blocked })
+          wx.showModal({ title: '暂不能申请照护其他人', content: blocked, showCancel: false })
+          this.load()
+          return
+        }
+        this.retryError(err)
+      })
   },
 
   /* --------------------------- 照护申请深链 --------------------------- */
