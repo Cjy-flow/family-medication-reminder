@@ -107,10 +107,12 @@ Page({
     this.setData({ loading: true, list: [], profileId: id || '', profileName: '读取中',
       pendingToday: 0, totalToday: 0, firstAt: '', error: '' })
     try {
-      const [me, list, channels] = await Promise.all([
-        api.getMe(), api.listProfiles(), api.getChannels().catch(() => null)
-      ])
-      if (channels) this.applyWechatSettings(channels)
+      // 订阅状态只是提示条的增强信息：接口缺失（旧后端/测试桩）或失败都不能影响提醒列表加载
+      const channels = typeof api.getChannels === 'function'
+        ? api.getChannels().catch(() => null)
+        : null
+      const [me, list, settings] = await Promise.all([api.getMe(), api.listProfiles(), channels])
+      if (settings) this.applyWechatSettings(settings)
       if (seq !== this.loadSeq) return
       const options = (list || []).filter(p => p.isOwner ||
         (p.profileType === 'DEPENDENT' && !p.ownerUserId && me.id && p.primaryContactUserId === me.id) ||
@@ -155,6 +157,7 @@ Page({
 
   /** 只刷新订阅额度，不动列表 */
   refreshWechat() {
+    if (typeof api.getChannels !== 'function') return Promise.resolve()
     return api.getChannels()
       .then((settings) => this.applyWechatSettings(settings))
       .catch(() => {})

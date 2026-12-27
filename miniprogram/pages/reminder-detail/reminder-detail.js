@@ -23,7 +23,9 @@ Page({
     this._loaded = false
     this.refresh(this.taskId)
     // 订阅状态只用于确认服药时判断要不要顺带补一次授权，读取失败静默忽略
-    api.getChannels().then((settings) => { this.channels = settings }).catch(() => {})
+    if (typeof api.getChannels === 'function') {
+      api.getChannels().then((settings) => { this.channels = settings }).catch(() => {})
+    }
   },
 
   onShow() {
