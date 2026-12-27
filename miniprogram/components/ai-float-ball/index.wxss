@@ -19,18 +19,19 @@
 .window-card.visible { opacity: 1; transform: scale(1); }
 .grip { position: absolute; height: 14px; width: 34px; touch-action: none; }
 .grip-top, .grip-bottom { width: auto; left: 34px; right: 34px; }
-.grip-top, .grip-tl { top: 0; }
+.grip-top, .grip-tl, .grip-tr { top: 0; }
 .grip-bottom, .grip-bl, .grip-br { bottom: 0; }
-.grip-br { right: 0; }
+.grip-br, .grip-tr { right: 0; }
 .grip-tl, .grip-bl { left: 0; }
 .grip-top::after, .grip-bottom::after {
   content: ''; display: block; margin: 5px auto; height: 4px; width: 36px;
   background: #ced8e7; border-radius: 2px;
 }
-.grip-tl::after, .grip-bl::after, .grip-br::after {
+.grip-tl::after, .grip-tr::after, .grip-bl::after, .grip-br::after {
   content: ''; position: absolute; width: 10px; height: 7px; border: solid #bdcbe0;
 }
 .grip-tl::after { left: 6px; top: 4px; border-width: 2px 0 0 2px; border-top-left-radius: 7px; }
+.grip-tr::after { right: 6px; top: 4px; border-width: 2px 2px 0 0; border-top-right-radius: 7px; }
 .grip-bl::after { left: 6px; bottom: 4px; border-width: 0 0 2px 2px; border-bottom-left-radius: 7px; }
 .grip-br::after { right: 6px; bottom: 4px; border-width: 0 2px 2px 0; border-bottom-right-radius: 7px; }
 

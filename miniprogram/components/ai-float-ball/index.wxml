@@ -9,7 +9,7 @@
 
   <view wx:if="{{mounted}}" class="window" style="width:{{winW}}px;transform:translate3d({{winX}}px,{{winY}}px,0)">
     <view class="window-card {{visible ? 'visible' : ''}} {{compact ? 'compact' : ''}}" style="height:{{winH}}px">
-      <!-- 两条边和三个角各占独立热区，标题中部保留整窗移动。 -->
+      <!-- 两条边和四个角各占独立热区，标题中部保留整窗移动。 -->
       <view wx:for="{{edges}}" wx:key="*this" data-edge="{{item}}" class="grip grip-{{item}}"
         catchtouchstart="handleStart" catchtouchmove="handleMove" catchtouchend="handleEnd" catchtouchcancel="handleEnd" />
       <view class="topbar">

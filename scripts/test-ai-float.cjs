@@ -155,6 +155,9 @@ test('业务页各挂载一次新悬浮球，fixed+translate3d 小窗无遮罩�
   assert.match(css,/border-radius: 24rpx/)
   assert.match(css,/\.18s/)
   assert.match(css,/\.grip-br/)
+  assert.match(css,/\.grip-tr\s*\{[^}]*top:\s*0/)
+  assert.match(css,/\.grip-br,\s*\.grip-tr\s*\{[^}]*right:\s*0/)
+  assert.match(css,/\.grip-tr::after\s*\{[^}]*top:\s*4px[^}]*border-width:\s*2px 2px 0 0/)
   assert.doesNotMatch(css,/^\s*\.mask/m,'没有全屏遮罩样式')
   assert.match(read('components/ai-composer/index.wxss'), /\.bar-send/)
   assert.doesNotMatch(read('custom-tab-bar/index.wxml'),/aiFloatOpen/,'tabBar 常显')
@@ -735,7 +738,7 @@ test('拖出再拖回不触发开关，不在原生拖动中回写，球不会�
   assert.deepEqual(point(),kept)
 })
 
-test('初次至少三分之一屏，五个热区可双向缩放，固定另一边或对角，保留会话和草稿',t=>{
+test('初次至少三分之一屏，六个热区可双向缩放，固定另一边或对角，保留会话和草稿',t=>{
   const {c,host}=setup(t)
   c.openPanel()
   const initial=rect(c)
@@ -744,7 +747,8 @@ test('初次至少三分之一屏，五个热区可双向缩放，固定另一�
   const {x,y,w,h}=initial
   const targets={
     top:{x,y:y+8,w,h:h-8}, bottom:{x,y,w,h:h+8},
-    tl:{x:x+8,y:y+8,w:w-8,h:h-8},bl:{x:x+8,y,w:w-8,h:h+8},br:{x,y,w:w+8,h:h+8}
+    tl:{x:x+8,y:y+8,w:w-8,h:h-8},bl:{x:x+8,y,w:w-8,h:h+8},br:{x,y,w:w+8,h:h+8},
+    tr:{x,y:y+8,w:w+8,h:h-8}
   }
   assert.deepEqual(c.data.edges,Object.keys(targets))
   for(const edge of c.data.edges){
@@ -773,6 +777,29 @@ test('初次至少三分之一屏，五个热区可双向缩放，固定另一�
   assert.equal(c.data.winY,c.bounds.minY)
   assert.ok(c.data.winX+c.data.winW<=375)
   assert.ok(c.data.winY+c.data.winH<=c.bounds.tabBarTop)
+})
+
+test('右上角热区 tr：锚定左边和底边，可拉大缩小并在可用区域内限位',t=>{
+  const {c}=setup(t)
+  c.openPanel()
+  const initial=rect(c)
+  const bottom=initial.y+initial.h
+  const g=c.windowBounds
+  resize(c,'tr',24,30)
+  assert.deepEqual(rect(c),{x:initial.x,y:initial.y+30,w:Math.min(initial.w+24,g.right-initial.x),h:initial.h-30})
+  assert.equal(c.data.winY+c.data.winH,bottom,'底边保持不动')
+  // 向左下拖过最小尺寸：宽高收敛到最小，左边和底边仍不动
+  resize(c,'tr',-1000,1000)
+  assert.equal(c.data.winW,264)
+  assert.equal(c.data.winH,224)
+  assert.equal(c.data.winX,initial.x)
+  assert.equal(c.data.winY+c.data.winH,bottom)
+  // 向右上拖到边界：左边不动，右边与上边贴到可用区域边界，不越界
+  resize(c,'tr',1000,-1000)
+  assert.equal(c.data.winX,initial.x)
+  assert.equal(c.data.winX+c.data.winW,g.right)
+  assert.equal(c.data.winY,g.minY)
+  assert.ok(c.data.winY+c.data.winH<=g.tabBarTop)
 })
 
 test('小屏与横屏的首次窗口在安全区内，消息区有独立高度', t=>{

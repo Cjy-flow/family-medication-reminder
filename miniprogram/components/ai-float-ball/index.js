@@ -63,7 +63,7 @@ Component({
   data: {
     ...empty(), enabled: false, x: 0, y: 0, ballSize: 46, nativeX: 0, nativeY: 0,
     areaX: 0, areaY: 0, areaWidth: 0, areaHeight: 0,
-    edges: ['top', 'bottom', 'tl', 'bl', 'br'],
+    edges: ['top', 'bottom', 'tl', 'bl', 'br', 'tr'],
     open: false, mounted: false, visible: false, suffix: '',
     winX: 0, winY: 0, winW: 300, winH: PREFERRED_HEIGHT, maxWinH: PREFERRED_HEIGHT,
     keyboard: 0,

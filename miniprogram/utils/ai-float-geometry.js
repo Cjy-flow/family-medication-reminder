@@ -63,17 +63,19 @@ function placeWindow(ball, size, g) {
   return { x: chosen.x, y: chosen.y, key: chosen.key, origin: chosen.origin }
 }
 
-// 上下边只改高度。角落以对角为锚，分别限制两轴，触边后不能带动锚点。
+// 上下边只改高度，左右边只改宽度。角落以对角为锚，分别限制两轴，触边后不能带动锚点。
+// 右上角（tr）锚定左边与底边：向右拖动变宽、向上拖动变高，可同时拉大或缩小。
 function resizeWindow(rect, edge, dx, dy, g) {
   const left = edge === 'tl' || edge === 'bl'
-  const top = edge === 'tl' || edge === 'top'
+  const rightEdge = edge === 'tr' || edge === 'br'
+  const top = edge === 'tl' || edge === 'tr' || edge === 'top'
   const right = rect.x + rect.w
   const bottom = rect.y + rect.h
   const minW = Math.min(264, g.right - g.minX)
   const minH = Math.min(224, g.tabBarTop - g.gap - g.minY)
   const x = left ? clamp(rect.x + dx, g.minX, right - minW) : rect.x
   const y = top ? clamp(rect.y + dy, g.minY, bottom - minH) : rect.y
-  const w = edge === 'br' ? clamp(rect.w + dx, minW, g.right - x) : right - x
+  const w = rightEdge ? clamp(rect.w + dx, minW, g.right - x) : right - x
   const h = top ? bottom - y : clamp(rect.h + dy, minH, g.tabBarTop - g.gap - y)
   return { x, y, w, h }
 }
