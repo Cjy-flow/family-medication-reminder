@@ -15,15 +15,19 @@
       <view class="topbar">
         <view class="top-actions">
           <button class="tool history" aria-label="历史对话" disabled="{{sending || recording || transcribing || uploading}}"
-            catchtap="openHistory"><view class="lines" /></button>
+            catchtap="openHistory">
+            <view class="menu-lines"><view class="menu-line" /><view class="menu-line" /></view>
+          </button>
           <button class="tool new" aria-label="新建对话" disabled="{{sending || recording || transcribing || uploading}}"
-            catchtap="switchThread"><view class="plus" /></button>
+            catchtap="switchThread"><view class="compose-icon" /></button>
         </view>
         <view class="heading" data-edge="move" catchtouchstart="handleStart" catchtouchmove="handleMove"
-          catchtouchend="handleEnd" catchtouchcancel="handleEnd">AI问答</view>
+          catchtouchend="handleEnd" catchtouchcancel="handleEnd">用药问答</view>
         <view class="top-actions">
-          <button class="tool top-sound" aria-label="{{ttsEnabled ? '静音' : '开启自动播报'}}"
-            bindtouchstart="soundStart" bindlongpress="stopSound" catchtap="toggleSound">{{ttsEnabled ? '🔊' : '🔇'}}</button>
+          <button class="tool top-sound" aria-label="{{ttsEnabled ? '关闭自动朗读' : '开启自动朗读'}}"
+            bindtouchstart="soundStart" bindlongpress="stopSound" catchtap="toggleSound">
+            <view class="speaker-icon {{ttsEnabled ? 'speaker-icon--on' : 'speaker-icon--off'}}" />
+          </button>
           <button class="tool close" catchtap="closePanel" aria-label="关闭助手">×</button>
         </view>
       </view>
@@ -39,7 +43,7 @@
           <text class="action" catchtap="toggleSize">{{expanded ? '缩小' : '放大'}}</text>
         </view>
         <scroll-view class="window-feed" scroll-y="{{true}}" enhanced="{{true}}" bounces="{{false}}"
-          show-scrollbar="{{false}}" scroll-into-view="{{anchor}}">
+          show-scrollbar="{{false}}" scroll-into-view="{{anchor}}" bindscroll="closeParaMenu">
           <view wx:if="{{!messages.length}}" class="guide">
             <view class="profile">{{consult ? '按档案提问' : '仅问页面用法'}}</view>
             <text>{{consult ? '默认按档案咨询，确认后写入历史对话，可在「历史」中继续提问。' : '当前为页面问答，仅在本窗临时显示，不写入历史。'}}</text>
@@ -49,7 +53,14 @@
             <image wx:if="{{item.imagePath}}" class="photo" src="{{item.imagePath}}" mode="aspectFill"
               data-src="{{item.imagePath}}" bindtap="previewImage" />
             <text wx:elif="{{item.imageId}}" class="guide">图片暂不可用</text>
-            <text wx:if="{{item.content || item.status === 'loading'}}" class="bubble" user-select>{{item.content || '正在思考…'}}{{item.status === 'loading' && item.content ? ' ▍' : ''}}</text>
+            <text wx:if="{{item.role === 'user' && item.content}}" class="bubble" user-select>{{item.content}}</text>
+            <text wx:elif="{{item.role === 'assistant' && (item.status === 'loading' || !item.content)}}" class="bubble" user-select>{{item.content || '正在思考…'}}{{item.status === 'loading' && item.content ? ' ▍' : ''}}</text>
+            <view wx:elif="{{item.content}}" class="bubble bubble--paras">
+              <text wx:for="{{item.paragraphs}}" wx:for-item="para" wx:for-index="pi" wx:key="key"
+                class="bubble-para {{item.selectingKey === para.key ? 'bubble-para--selecting' : ''}}"
+                user-select="{{item.selectingKey === para.key}}" data-id="{{item.id}}" data-index="{{pi}}"
+                bindlongpress="onParaLongPress" bindtap="onParaTap">{{para.text}}</text>
+            </view>
           </view>
           <view id="end-a" class="anchor"></view><view id="end-b" class="anchor"></view>
         </scroll-view>
@@ -75,6 +86,17 @@
           </scroll-view>
         </view>
       </view>
+
+      <!-- 与 AI 助手页一致：长按某段回复后弹出悬浮菜单 -->
+      <block wx:if="{{paraMenu}}">
+        <view class="para-mask" bindtap="closeParaMenu" catchtouchmove="noop"></view>
+        <view class="para-menu" style="left:{{paraMenu.left}}px;top:{{paraMenu.top}}px;" catchtouchmove="noop">
+          <view class="para-menu-item {{paraMenu.speechUnavailable ? 'para-menu-item--off' : ''}}" data-action="speak" catchtap="onParaMenuAction" hover-class="para-menu-item--hover">朗读</view>
+          <view class="para-menu-item" data-action="copy" catchtap="onParaMenuAction" hover-class="para-menu-item--hover">复制</view>
+          <view class="para-menu-item" data-action="followup" catchtap="onParaMenuAction" hover-class="para-menu-item--hover">追问</view>
+          <view class="para-menu-item" data-action="select" catchtap="onParaMenuAction" hover-class="para-menu-item--hover">选择文字</view>
+        </view>
+      </block>
     </view>
   </view>
 </block>

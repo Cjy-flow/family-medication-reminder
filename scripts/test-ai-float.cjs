@@ -125,8 +125,8 @@ test('业务页各挂载一次新悬浮球，fixed+translate3d 小窗无遮罩�
   assert.doesNotMatch(xml,/moveBall|tapBall/)
   assert.match(xml,/>AI<[/]movable-view>/)
   assert.match(xml,/height:{{winH}}px/)
-  assert.match(xml,/>AI问答<[/]view>/)
-  assert.match(xml,/openHistory[\s\S]*switchThread[\s\S]*AI问答[\s\S]*toggleSound[\s\S]*closePanel/)
+  assert.match(xml,/>用药问答<[/]view>/)
+  assert.match(xml,/openHistory[\s\S]*switchThread[\s\S]*用药问答[\s\S]*toggleSound[\s\S]*closePanel/)
   assert.match(xml,/data-edge="{{item}}"/)
   assert.match(xml,/catchtouchmove="handleMove"/,'标题和边角热区能拖动')
   assert.match(xml,/<scroll-view class="window-feed"/,'内容区内部滚动')
@@ -911,4 +911,104 @@ test('模拟器原生导航报告 screenTop=0 时仍与自定义首页对齐，�
     assert.equal(p.data.y+91,365)
     assert.equal(p.data.x,143)
   }
+})
+
+test('悬浮窗头部、喇叭图标与段落长按菜单和 AI 助手页统一',()=>{
+  const read=file=>fs.readFileSync(__dirname+'/'+root+file,'utf8')
+  const xml=read('components/ai-float-ball/index.wxml')
+  const css=read('components/ai-float-ball/index.wxss')
+  // 左起：两横杠历史、方框铅笔新对话；中间居中药用问答；右侧蓝色喇叭与关闭
+  assert.ok(xml.indexOf('catchtap="openHistory"') < xml.indexOf('catchtap="switchThread"'))
+  assert.ok(xml.indexOf('catchtap="switchThread"') < xml.indexOf('>用药问答<'))
+  assert.ok(xml.indexOf('>用药问答<') < xml.indexOf('catchtap="toggleSound"'))
+  assert.ok(xml.indexOf('catchtap="toggleSound"') < xml.indexOf('catchtap="closePanel"'))
+  assert.equal((xml.match(/class="menu-line"/g)||[]).length,2,'历史入口为两条横杠')
+  assert.match(xml,/class="compose-icon"/,'新建对话使用方框铅笔图标')
+  assert.match(xml,/class="speaker-icon \{\{ttsEnabled \? 'speaker-icon--on' : 'speaker-icon--off'\}\}"/)
+  assert.doesNotMatch(xml,/🔊|🔇/,'喇叭不再使用系统 emoji')
+  assert.doesNotMatch(xml,/class="lines"|class="plus"/,'旧三横杠/加号图标已移除')
+  const decode=s=>Buffer.from(s.match(/base64,([^")]+)/)[1],'base64').toString()
+  assert.match(decode(css.match(/\.speaker-icon--on\s*\{[^}]*\}/)[0]),/#2f7bf6/,'开启态用系统主色蓝')
+  assert.match(decode(css.match(/\.speaker-icon--off\s*\{[^}]*\}/)[0]),/#aab0bc/)
+  assert.match(css,/\.speaker-icon--off::after\s*\{[^}]*rotate\(-45deg\)/)
+  // 段落长按菜单：四项内容与顺序、绝对定位在浮窗卡片内部
+  const actions=[...xml.matchAll(/data-action="(\w+)"/g)].map(m=>m[1])
+  assert.deepEqual(actions,['speak','copy','followup','select'])
+  for(const label of ['朗读','复制','追问','选择文字']) assert.match(xml,new RegExp('>'+label+'<'))
+  assert.match(xml,/bindlongpress="onParaLongPress"/)
+  assert.match(xml,/class="para-mask"[^>]*bindtap="closeParaMenu"/)
+  assert.match(css,/\.para-menu\s*\{[^}]*position: absolute[^}]*z-index: 9/)
+  assert.match(css,/\.bubble-para--selecting/)
+})
+
+test('悬浮窗喇叭切换给出与 AI 助手页一致的提示',t=>{
+  const {c,tips}=setup(t)
+  c.openPanel()
+  assert.equal(c.data.ttsEnabled,true)
+  c.toggleSound()
+  assert.equal(c.data.ttsEnabled,false)
+  assert.equal(spots(tips),'已关闭自动朗读')
+  c.toggleSound()
+  assert.equal(c.data.ttsEnabled,true)
+  assert.equal(spots(tips),'已开启自动朗读')
+})
+const spots = tips => tips[tips.length-1]
+
+test('悬浮窗 AI 回复按段长按：朗读可重听、复制、追问、选择文字与边界夹取',async t=>{
+  const {c,requests,audio,tips}=setup(t)
+  c.openPanel()
+  c.toggleSound() // 先关自动朗读，专注手动段落操作
+  c.submit('怎么吃');requests[0].reply('第一段说明\n第二段说明\n第三段说明')
+  const msg=c.data.messages[1]
+  assert.equal(msg.role,'assistant')
+  assert.deepEqual(msg.paragraphs.map(p=>p.text),['第一段说明','第二段说明','第三段说明'])
+  const press=(index,x=120,y=200)=>c.onParaLongPress({currentTarget:{dataset:{id:msg.id,index}},touches:[{clientX:x,clientY:y}]})
+  // 长按第二段：菜单落在浮窗内部，不超出卡片边界
+  press(1, 5, 5)
+  assert.equal(c.data.paraMenu.text,'第二段说明')
+  assert.ok(c.data.paraMenu.left>=6 && c.data.paraMenu.top>=6)
+  c.closeParaMenu()
+  assert.equal(c.data.paraMenu,null)
+  press(1)
+  assert.ok(c.data.paraMenu.left>=6)
+  assert.ok(c.data.paraMenu.left+192<=c.data.winW-6)
+  assert.ok(c.data.paraMenu.top>=6)
+  assert.ok(c.data.paraMenu.top+38<=c.data.winH-6)
+  // 朗读：停掉旧播报并只读该段；再次长按朗读会重新从头播该段
+  c.onParaMenuAction({currentTarget:{dataset:{action:'speak'}}})
+  assert.equal(c.data.paraMenu,null)
+  assert.equal(requests.length,2)
+  assert.equal(requests[1].url.endsWith('/ai/reply-speech/mp3'),true)
+  assert.deepEqual(requests[1].data,{text:'第二段说明'})
+  press(1);c.onParaMenuAction({currentTarget:{dataset:{action:'speak'}}})
+  assert.equal(requests[1].aborted,true,'重听前先中止上一次播报请求')
+  assert.deepEqual(requests[2].data,{text:'第二段说明'})
+  // 复制
+  const copied=[]
+  wx.setClipboardData=o=>{copied.push(o.data);o.success&&o.success()}
+  press(0);c.onParaMenuAction({currentTarget:{dataset:{action:'copy'}}})
+  assert.deepEqual(copied,['第一段说明'])
+  assert.equal(c.data.paraMenu,null)
+  // 追问：带引用填充输入框、关闭语音并停止播报
+  press(2);c.onParaMenuAction({currentTarget:{dataset:{action:'followup'}}})
+  assert.equal(c.data.question,'关于「第三段说明」，')
+  assert.equal(c.data.voiceMode,false)
+  assert.equal(requests[2].aborted,true,'引用追问时停止正在播报的段落')
+  assert.equal(spots(tips),'已引用该段，请继续输入追问')
+  // 选择文字：高亮该段；再次长按让给系统原生选择；轻点恢复
+  press(0);c.onParaMenuAction({currentTarget:{dataset:{action:'select'}}})
+  assert.equal(c.data.messages[1].selectingKey,'p0')
+  assert.equal(spots(tips),'长按该段文字即可选择部分内容')
+  press(0)
+  assert.equal(c.data.paraMenu,null,'选择文字模式下长按不再弹自定义菜单')
+  c.onParaTap({currentTarget:{dataset:{id:msg.id}}})
+  assert.equal(c.data.messages[1].selectingKey,'')
+  // 历史对话中的 AI 回复也能长按分段
+  c.openHistory();await tick()
+  c.openConversation({currentTarget:{dataset:{id:'h1'}}});await tick()
+  const old=c.data.messages[1]
+  assert.equal(old.role,'assistant')
+  assert.equal(old.paragraphs[0].text,'旧回复')
+  c.onParaLongPress({currentTarget:{dataset:{id:old.id,index:0}},touches:[{clientX:120,clientY:200}]})
+  assert.equal(c.data.paraMenu.text,'旧回复')
 })

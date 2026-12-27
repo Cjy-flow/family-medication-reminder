@@ -11,15 +11,47 @@ const PANEL_MS = 180
 const PAINT_MS = 32
 const MAX_TEXT = 500
 const PREFERRED_HEIGHT = 320
+const PARA_MENU_W = 192
+const PARA_MENU_H = 38
 const { getBaseUrl } = require('../../utils/config')
 
 const first = list => list && list[0]
+
+/** 与 AI 助手页一致：把 AI 回复按换行拆成可长按的段落 */
+function splitParagraphs(content) {
+  return String(content || '')
+    .split(/\r?\n+/)
+    .map(s => s.trim())
+    .filter(Boolean)
+    .map((text, index) => ({ key: 'p' + index, text }))
+}
+
+function decorateAssistant(message) {
+  return Object.assign({}, message, {
+    paragraphs: splitParagraphs(message.content),
+    selectingKey: message.selectingKey || ''
+  })
+}
+
+/** 悬浮菜单定位在浮窗内部：以窗口左上角为原点，并夹在窗口边界内 */
+function paragraphMenuPosition(x, y, rect) {
+  const w = Math.max(1, Number(rect && rect.w) || 300)
+  const h = Math.max(1, Number(rect && rect.h) || 320)
+  const tx = Number.isFinite(x) ? x - (Number(rect && rect.x) || 0) : w / 2
+  const ty = Number.isFinite(y) ? y - (Number(rect && rect.y) || 0) : h / 2
+  return {
+    left: Math.round(Math.max(6, Math.min(w - PARA_MENU_W - 6, tx - PARA_MENU_W / 2))),
+    top: Math.round(Math.max(6, Math.min(h - PARA_MENU_H - 6, ty - PARA_MENU_H - 12)))
+  }
+}
+
 const empty = () => ({
   messages: [], question: '', sending: false, notice: '', retryable: false,
   // 浮窗默认按档案咨询模式，回复写入历史对话；仅当用户主动切换时才退回页面问答。
   consult: true, conversationId: '', voiceMode: false, attachment: null,
   uploading: false, recording: false, transcribing: false,
-  historyOpen: false, historyError: '', history: [], historyLoading: false, anchor: '', sound: 'idle'
+  historyOpen: false, historyError: '', history: [], historyLoading: false, anchor: '', sound: 'idle',
+  paraMenu: null
 })
 
 Component({
@@ -216,7 +248,7 @@ Component({
       if (this.data.open) {
         if (wx.offKeyboardHeightChange) wx.offKeyboardHeightChange(this.keyboardListener)
         if (this.imeHeight && wx.hideKeyboard) wx.hideKeyboard()
-        this.setData({ visible: false, open: false, keyboard: 0, historyOpen: false, history: [] })
+        this.setData({ visible: false, open: false, keyboard: 0, historyOpen: false, history: [], paraMenu: null })
         this.triggerEvent('close')
       }
       if (immediate === true) this.setData({ mounted: false })
@@ -277,7 +309,7 @@ Component({
     },
     onDraft(e) {
       if (!this.data.open) return
-      const patch = e.detail
+      const patch = this.data.paraMenu ? Object.assign({}, e.detail, { paraMenu: null }) : e.detail
       if (patch.recording) this.audio.stop()
       this.setData(patch)
     },
@@ -320,7 +352,7 @@ Component({
     loadHistory() {
       const { profileId } = this.data
       const request = this.historyRequest = {}
-      this.setData({ historyOpen: true, historyLoading: !!profileId, history: [], historyError: '' })
+      this.setData({ historyOpen: true, historyLoading: !!profileId, history: [], historyError: '', paraMenu: null })
       if (!profileId) return
       api.listAiConversations(profileId).then(list => {
         if (!this.historyCurrent(request)) return
@@ -342,10 +374,14 @@ Component({
       api.getAiConversation(id, profileId).then(detail => {
         if (!this.historyCurrent(request)) return
         if (detail.id !== id || detail.profileId !== profileId) return this.historyFailed(request)
-        const messages = (detail.messages || []).map(m => ({
-          id: m.id, role: String(m.role || '').toLowerCase(), content: m.content || '',
-          status: 'done', imageId: m.imageId || '', imagePath: ''
-        }))
+        const messages = (detail.messages || []).map(m => {
+          const role = String(m.role || '').toLowerCase()
+          const message = {
+            id: m.id, role, content: m.content || '',
+            status: 'done', imageId: m.imageId || '', imagePath: ''
+          }
+          return role === 'assistant' ? decorateAssistant(message) : message
+        })
         this.switchThread()
         this.conversationId = id
         this.setData({ messages, conversationId: id })
@@ -414,9 +450,9 @@ Component({
       this.turn = { text, consult, attachment, speak: this.data.ttsEnabled, index: n + 1, content: '', context: this.context }
       this.setData({
         ['messages[' + n + ']']: { id: key, role: 'user', content: text, status: 'done', ...(attachment ? { imagePath: attachment.path } : {}) },
-        ['messages[' + (n + 1) + ']']: { id: key + '-ai', role: 'assistant', content: '', status: 'loading' },
+        ['messages[' + (n + 1) + ']']: { id: key + '-ai', role: 'assistant', content: '', status: 'loading', paragraphs: [], selectingKey: '' },
         ...(!keepDraft ? { question: '', attachment: null, voiceMode: false } : {}),
-        notice: '', retryable: false, sending: true
+        notice: '', retryable: false, sending: true, paraMenu: null
       })
       this.scrollEnd()
       this.triggerEvent('send', { text })
@@ -457,7 +493,13 @@ Component({
           if (!answer) return fail({})
           clearTimeout(this.paintTimer)
           this.paintTimer = this.turn = null
-          this.setData({ [path + '.content']: answer, [path + '.status']: 'done', sending: false })
+          this.setData({
+            [path + '.content']: answer,
+            [path + '.status']: 'done',
+            [path + '.paragraphs']: splitParagraphs(answer),
+            [path + '.selectingKey']: '',
+            sending: false
+          })
           if (result && result.conversationId) {
             this.conversationId = result.conversationId
             this.setData({ conversationId: result.conversationId })
@@ -476,8 +518,13 @@ Component({
       if (turn.abort) turn.abort()
       this.failed = { text: turn.text, consult: turn.consult, attachment: turn.attachment }
       const path = 'messages[' + turn.index + ']'
-      this.setData({ [path + '.content']: '未取得完整回复', [path + '.status']: 'done',
-        sending: false, retryable: true, notice })
+      this.setData({
+        [path + '.content']: '未取得完整回复',
+        [path + '.status']: 'done',
+        [path + '.paragraphs']: splitParagraphs('未取得完整回复'),
+        [path + '.selectingKey']: '',
+        sending: false, retryable: true, notice, paraMenu: null
+      })
     },
     denied() {
       this.historyRequest = null
@@ -498,14 +545,94 @@ Component({
     },
     toggleSound() {
       if (this.longPressed) { this.longPressed = false; return }
-      try { floating.setAutoSpeak(!this.data.ttsEnabled) }
-      catch (_) { wx.showToast({ title: '播报设置保存失败，请重试', icon: 'none' }) }
+      const next = !this.data.ttsEnabled
+      try { floating.setAutoSpeak(next) }
+      catch (_) { wx.showToast({ title: '播报设置保存失败，请重试', icon: 'none' }); return }
+      wx.showToast({ title: next ? '已开启自动朗读' : '已关闭自动朗读', icon: 'none' })
     },
     soundStart() { this.longPressed = false },
     stopSound() { this.longPressed = true; this.audio.stop() },
     playback() {
       if (this.data.sound === 'playing') this.audio.pause()
       else this.audio.play()
+    },
+
+    /* ---------- 与 AI 助手页一致的段落长按悬浮菜单 ---------- */
+
+    noop() {},
+    closeParaMenu() {
+      if (this.data.paraMenu) this.setData({ paraMenu: null })
+    },
+    onParaTap(e) {
+      const msgId = e.currentTarget.dataset.id
+      const message = this.data.messages.find(m => String(m.id) === String(msgId))
+      if (!message || !message.selectingKey) return
+      const messages = this.data.messages.map(m => (
+        String(m.id) === String(msgId) ? Object.assign({}, m, { selectingKey: '' }) : m
+      ))
+      this.setData({ messages })
+    },
+    onParaLongPress(e) {
+      const ds = e.currentTarget.dataset
+      const message = this.data.messages.find(m => String(m.id) === String(ds.id))
+      if (!message || message.role !== 'assistant' || message.status === 'loading') return
+      const index = Number(ds.index)
+      const paragraph = (message.paragraphs || [])[index]
+      if (!paragraph) return
+      // 该段已经进入「选择文字」模式：交给系统原生文字选择
+      if (message.selectingKey === paragraph.key) return
+      const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e.detail || {}
+      const pos = paragraphMenuPosition(Number(t.clientX), Number(t.clientY),
+        { x: this.data.winX, y: this.data.winY, w: this.data.winW, h: this.data.winH })
+      if (wx.vibrateShort) wx.vibrateShort({ type: 'light' })
+      const messages = this.data.messages.map(m => (
+        m.selectingKey ? Object.assign({}, m, { selectingKey: '' }) : m
+      ))
+      this.setData({
+        messages,
+        paraMenu: {
+          msgId: message.id, index, paraKey: paragraph.key, text: paragraph.text,
+          speechUnavailable: !!message.speechUnavailable, left: pos.left, top: pos.top
+        }
+      })
+    },
+    onParaMenuAction(e) {
+      const action = e.currentTarget.dataset.action
+      const menu = this.data.paraMenu
+      if (!menu) return
+      if (action === 'speak') {
+        this.setData({ paraMenu: null })
+        if (menu.speechUnavailable) {
+          wx.showToast({ title: '该段暂不支持朗读', icon: 'none' })
+          return
+        }
+        // 先停掉旧播报再只读这一段：可反复点击重听，也会打断正在排队的长回复
+        if (this.turn) this.turn.speak = false
+        this.audio.stop()
+        this.audio.add(menu.text)
+        return
+      }
+      if (action === 'copy') {
+        this.setData({ paraMenu: null })
+        wx.setClipboardData({ data: menu.text })
+        return
+      }
+      if (action === 'followup') {
+        const quote = menu.text.length > 60 ? menu.text.slice(0, 60) + '…' : menu.text
+        if (this.turn) this.turn.speak = false
+        this.audio.stop()
+        this.setData({ paraMenu: null, question: '关于「' + quote + '」，', voiceMode: false })
+        wx.showToast({ title: '已引用该段，请继续输入追问', icon: 'none' })
+        return
+      }
+      if (action === 'select') {
+        const messages = this.data.messages.map(m => {
+          if (String(m.id) === String(menu.msgId)) return Object.assign({}, m, { selectingKey: menu.paraKey })
+          return m.selectingKey ? Object.assign({}, m, { selectingKey: '' }) : m
+        })
+        this.setData({ paraMenu: null, messages })
+        wx.showToast({ title: '长按该段文字即可选择部分内容', icon: 'none' })
+      }
     }
   }
 })
