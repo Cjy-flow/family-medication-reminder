@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const subscribe = require('../../utils/subscribe')
 
 const app = getApp()
 
@@ -41,6 +42,9 @@ Page({
     profileName: '未选择档案',
     pendingToday: 0,
     totalToday: 0,
+    // 微信订阅额度：wechatLow 为 true 时在列表上方提示并给出续订入口
+    wechatCredits: 0,
+    wechatLow: false,
     shortcuts: SHORTCUTS
   },
 
@@ -103,7 +107,10 @@ Page({
     this.setData({ loading: true, list: [], profileId: id || '', profileName: '读取中',
       pendingToday: 0, totalToday: 0, firstAt: '', error: '' })
     try {
-      const [me, list] = await Promise.all([api.getMe(), api.listProfiles()])
+      const [me, list, channels] = await Promise.all([
+        api.getMe(), api.listProfiles(), api.getChannels().catch(() => null)
+      ])
+      if (channels) this.applyWechatSettings(channels)
       if (seq !== this.loadSeq) return
       const options = (list || []).filter(p => p.isOwner ||
         (p.profileType === 'DEPENDENT' && !p.ownerUserId && me.id && p.primaryContactUserId === me.id) ||
@@ -135,6 +142,38 @@ Page({
     } catch (err) {
       if (seq === this.loadSeq) this.setData({ loading: false, error: '读取失败，请下拉重试或切换档案' })
     }
+  },
+
+  /** 记录服务端返回的微信订阅状态；已配置模板且额度不足时展示提示条 */
+  applyWechatSettings(settings) {
+    if (settings) this.channels = settings
+    this.setData({
+      wechatCredits: subscribe.creditsOf(this.channels),
+      wechatLow: subscribe.needsTopUp(this.channels)
+    })
+  },
+
+  /** 只刷新订阅额度，不动列表 */
+  refreshWechat() {
+    return api.getChannels()
+      .then((settings) => this.applyWechatSettings(settings))
+      .catch(() => {})
+  },
+
+  /** 列表上方提示条的「续订」：必须是用户点击触发，才能拉起微信订阅授权 */
+  renewWechat() {
+    if (this.renewing) return
+    this.renewing = true
+    subscribe.requestOnce(this.channels)
+      .then((result) => {
+        if (result && result.accepted) {
+          wx.showToast({ title: '已补充 1 次微信提醒', icon: 'success' })
+          return this.refreshWechat()
+        }
+        wx.showToast({ title: '未完成订阅，可稍后在「提醒方式」重试', icon: 'none' })
+      })
+      .catch(() => {})
+      .then(() => { this.renewing = false })
   },
 
   /** 只切换日期的正序 / 倒序；同一天内的时刻不参与翻转，恒按 08:00 → 20:00 排列 */
@@ -193,6 +232,9 @@ Page({
       confirmText: '已服用',
       success: (res) => {
         if (!res.confirm || this.submitting) return
+        // 剩余额度不足时，在「已服用」这次点击的调用栈里顺带补一次订阅授权；
+        // 订阅结果不阻断服药登记，也不会因失败回滚已写入的记录。
+        const topUp = subscribe.topUpIfLow(this.channels)
         this.submitting = true
         wx.showLoading({ title: '提交中' })
         api.reminderAction(item.id, 'TAKEN')
@@ -200,6 +242,7 @@ Page({
             wx.hideLoading()
             wx.showToast({ title: '已记录', icon: 'success' })
             this.load()
+            topUp.then((result) => { if (result && result.accepted) this.refreshWechat() })
           })
           .catch(() => { wx.hideLoading(); this.load() })
           .finally(() => { this.submitting = false })

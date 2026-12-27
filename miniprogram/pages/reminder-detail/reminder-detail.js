@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const subscribe = require('../../utils/subscribe')
 const app = getApp()
 
 Page({
@@ -21,6 +22,8 @@ Page({
     this.taskId = (query && query.id) || ''
     this._loaded = false
     this.refresh(this.taskId)
+    // 订阅状态只用于确认服药时判断要不要顺带补一次授权，读取失败静默忽略
+    api.getChannels().then((settings) => { this.channels = settings }).catch(() => {})
   },
 
   onShow() {
@@ -173,6 +176,8 @@ Page({
           if (!intake) return
           Object.assign(extra, intake)
         }
+        // 确认/补记服药时，额度不足则在这一点击里顺带补一次微信订阅授权；不阻断记录提交
+        if (action === 'TAKEN') subscribe.topUpIfLow(this.channels)
         this.setData({ busy: true })
         api.reminderAction(item.id, action, extra)
           .then(() => {

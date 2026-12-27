@@ -49,6 +49,7 @@
     <block wx:if="{{settings.wechatTemplate}}">
       <text class="ch-desc">同意后向当前微信发送一次到点提醒或预警，先发生的先发送。仅发送提醒类别和时间，不含姓名、药名或用量。</text>
       <text class="ch-desc">剩余订阅 {{settings.wechatCredits || 0}} 次，用完可再次订阅。</text>
+      <text class="ch-desc">确认服药时若剩余不足 3 次，会顺带请求补充一次授权（同意即 +1 次）；拒绝不影响服药记录。</text>
       <button class="btn btn--primary ch-verify" bindtap="subscribe" disabled="{{subscribing}}" loading="{{subscribing}}">订阅一次微信提醒</button>
     </block>
     <view wx:elif="{{!loading}}" class="notice">服务端尚未配置微信订阅模板。请在消息中心查看提醒。</view>

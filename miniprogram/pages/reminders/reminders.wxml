@@ -34,6 +34,15 @@
     </view>
   </view>
 
+  <!-- 微信订阅为一次性额度：剩余不多时提示，并给出续订入口（确认服药时也会自动补一次） -->
+  <view class="wechat-tip" wx:if="{{wechatLow}}" bindtap="renewWechat" hover-class="wechat-tip--hover">
+    <view class="wechat-tip-main">
+      <text class="wechat-tip-title">微信提醒剩余 {{wechatCredits}} 次</text>
+      <text class="wechat-tip-sub">{{wechatCredits ? '确认服药时会自动补一次授权，也可点此续订' : '额度已用完，仅站内消息；确认服药可补充授权'}}</text>
+    </view>
+    <text class="wechat-tip-btn">续订</text>
+  </view>
+
   <view class="section-head">
     <text class="section-caption">服药清单</text>
     <view class="sort-btn {{sortDesc ? 'sort-btn--desc' : ''}}" bindtap="toggleSort" hover-class="sort-btn--hover">
