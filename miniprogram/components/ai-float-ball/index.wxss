@@ -1,11 +1,17 @@
 /* 全部定位都用逻辑 px。透明拖动层放行页面点击与滚动，只有原生球自己接收手势。 */
 .ball-area { position: fixed; z-index: 9000; pointer-events: none; }
+/* 蓝底白线悬浮球：渐变与首页头图同色系，中心为「聊天气泡 + 胶囊药丸 + 小星光」线性图标 */
 .ball {
   pointer-events: auto; touch-action: none; border-radius: 50%;
   display: flex; align-items: center; justify-content: center; box-sizing: border-box;
-  background: linear-gradient(145deg, #539dff 0%, #246cfa 56%, #1057db 100%);
+  background: linear-gradient(145deg, #4a94fd 0%, #2f7bf6 100%);
   box-shadow: 0 8rpx 26rpx rgba(20,83,191,.34); border: 2rpx solid #fff;
-  color: #fff; font-size: 24rpx; font-weight: 700; line-height: 1;
+  color: #fff; line-height: 1;
+}
+.ball-icon {
+  display: block; width: 28px; height: 28px; pointer-events: none;
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmZmZmIiBzdHJva2Utd2lkdGg9IjIuMSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cmVjdCB4PSIyLjUiIHk9IjguOCIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE0LjMiIHJ4PSI0LjMiLz48cGF0aCBkPSJNNy4yIDIyLjlWMjdjMCAuOSAxLjEgMS40IDEuOC44bDUuNS00LjQiLz48cmVjdCB4PSI3LjUiIHk9IjEzLjU1IiB3aWR0aD0iMTAiIGhlaWdodD0iNC44IiByeD0iMi40IiB0cmFuc2Zvcm09InJvdGF0ZSgtMzggMTIuNSAxNS45NSkiLz48cGF0aCBkPSJNMTIuNSAxMy41NXY0LjgiIHRyYW5zZm9ybT0icm90YXRlKC0zOCAxMi41IDE1Ljk1KSIvPjxwYXRoIGQ9Ik0yNi44IDMuMWMuMzIgMS43NS44NSAyLjI4IDIuNiAyLjYtMS43NS4zMi0yLjI4Ljg1LTIuNiAyLjYtLjMyLTEuNzUtLjg1LTIuMjgtMi42LTIuNiAxLjc1LS4zMiAyLjI4LS44NSAyLjYtMi42WiIgZmlsbD0iI2ZmZmZmZiIgc3Ryb2tlPSJub25lIi8+PC9zdmc+");
+  background-repeat: no-repeat; background-position: center; background-size: contain;
 }
 
 .window { position: fixed; z-index: 8999; top: 0; left: 0; pointer-events: auto; }

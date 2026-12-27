@@ -4,7 +4,9 @@
     <movable-view class="ball" aria-role="button" aria-label="{{open ? '收起助手' : 'AI问答'}}"
       direction="all" inertia="{{false}}" out-of-bounds="{{false}}" animation="{{false}}"
       x="{{nativeX}}" y="{{nativeY}}" style="width:{{ballSize}}px;height:{{ballSize}}px"
-      bindtouchstart="startBall" bindchange="changeBall" bindtouchend="endBall" bindtouchcancel="cancelBall">AI</movable-view>
+      bindtouchstart="startBall" bindchange="changeBall" bindtouchend="endBall" bindtouchcancel="cancelBall">
+      <view class="ball-icon" aria-hidden="true" />
+    </movable-view>
   </movable-area>
 
   <view wx:if="{{mounted}}" class="window" style="width:{{winW}}px;transform:translate3d({{winX}}px,{{winY}}px,0)">
