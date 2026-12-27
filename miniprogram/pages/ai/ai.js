@@ -1,6 +1,7 @@
 const api = require('../../utils/api')
 const { createReplySpeech } = require('../../utils/reply-speech')
 const media = require('../../utils/ai-media')
+const floating = require('../../utils/ai-float')
 const { getBaseUrl } = require('../../utils/config')
 
 const app = getApp()
@@ -43,6 +44,41 @@ function chatProfiles(me, profiles) {
     else if (canRead(p.authorizations)) add(p.id, name, '家人授权', p.profileType)
   }
   return Array.from(options.values())
+}
+
+/** 把 AI 回复按空行/换行拆成可长按的段落 */
+function splitParagraphs(content) {
+  return String(content || '')
+    .split(/\r?\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((text, index) => ({ key: 'p' + index, text }))
+}
+
+function decorateAssistant(message) {
+  return Object.assign({}, message, {
+    paragraphs: splitParagraphs(message.content),
+    selectingKey: message.selectingKey || ''
+  })
+}
+
+/** 悬浮菜单锚点：跟随长按位置，同时保证不出屏幕 */
+function paragraphMenuPosition(x, y) {
+  let info = {}
+  try { if (wx.getWindowInfo) info = wx.getWindowInfo() || {} } catch (_) {}
+  if (!info.windowWidth) {
+    try { info = wx.getSystemInfoSync() || {} } catch (_) { info = {} }
+  }
+  const width = info.windowWidth || 375
+  const height = info.windowHeight || 667
+  const menuWidth = 212
+  const menuHeight = 46
+  const tx = Number.isFinite(x) ? x : width / 2
+  const ty = Number.isFinite(y) ? y : height / 2
+  return {
+    left: Math.round(Math.max(10, Math.min(width - menuWidth - 10, tx - menuWidth / 2))),
+    top: Math.round(Math.max(60, Math.min(height - menuHeight - 30, ty - menuHeight - 16)))
+  }
 }
 
 const GROUP_ORDER = ['置顶', '今天', '昨天', '更早']
@@ -102,6 +138,10 @@ Page({
     avatarChar: '我',
     messages: [],
     speakingId: '',
+    // 右上角喇叭：自动朗读 AI 回复（与设置页、悬浮窗共用同一开关）
+    autoSpeak: true,
+    // 长按某段 AI 回复后弹出的悬浮菜单
+    paraMenu: null,
     quick: QUICK,
     question: '',
     sending: false,
@@ -135,12 +175,16 @@ Page({
     this.replySpeech = createReplySpeech(speakingId => this.setData({ speakingId }),
       title => wx.showToast({ title, icon: 'none' }))
     this.stopReplySpeech = () => this.replySpeech.stop()
+    this.setData({ autoSpeak: floating.autoSpeak() })
+    if (this.unsubscribeSpeech) this.unsubscribeSpeech()
+    this.unsubscribeSpeech = floating.subscribeSpeech((value) => this.setData({ autoSpeak: !!value }))
   },
 
   onShow() {
     if (!app.requireSession()) return
     this.replyPageVisible = true
     app.stopAiSpeech = this.stopReplySpeech
+    this.setData({ autoSpeak: floating.autoSpeak() })
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2, hidden: false })
     }
@@ -175,6 +219,7 @@ Page({
   onHide() {
     this.replyPageVisible = false
     if (this.data.profilePickerOpen) this.closeProfilePicker()
+    if (this.data.paraMenu) this.setData({ paraMenu: null })
     if (this.replySpeech) this.replySpeech.stop()
     media.hide(this)
     if (this.data.historyOpen) this.closeHistory()
@@ -182,6 +227,7 @@ Page({
 
   onUnload() {
     this.replyPageVisible = false
+    if (this.unsubscribeSpeech) { this.unsubscribeSpeech(); this.unsubscribeSpeech = null }
     if (this.replySpeech) this.replySpeech.stop()
     if (app.stopAiSpeech === this.stopReplySpeech) delete app.stopAiSpeech
     this.profileSeq += 1
@@ -284,7 +330,7 @@ Page({
   resetComposer() {
     const composer = this.selectComponent && this.selectComponent('#composer')
     if (composer) composer.reset()
-    this.setData({ recording: false, transcribing: false, uploading: false, moreOpen: false })
+    this.setData({ recording: false, transcribing: false, uploading: false, moreOpen: false, paraMenu: null })
   },
 
   useQuick(e) {
@@ -324,6 +370,7 @@ Page({
       sending: true,
       voiceMode: false,
       moreOpen: false,
+      paraMenu: null,
       scrollTo: 'msg-' + loadingMsg.id
     })
 
@@ -347,8 +394,9 @@ Page({
           citations: (res && res.citations) || [],
           citationsOpen: false
         })
+        // 自动朗读开启时，AI 刚一生成完回复就开始朗读整段内容
         if (res && res.answer && this.replyPageVisible && this.data.mode === 'chat'
-          && require('../../utils/ai-float').autoSpeak()) {
+          && this.data.autoSpeak) {
           this.replySpeech.play(loadingMsg.id, res.answer)
         }
         if (res && res.refusalReason === 'NOT_AUTHORIZED') this.loadAccount()
@@ -386,10 +434,111 @@ Page({
   },
 
   replace(id, next) {
+    const message = next && next.role === 'assistant' && next.content ? decorateAssistant(next) : next
     this.setData({
-      messages: this.data.messages.map((m) => (m.id === id ? next : m)),
+      messages: this.data.messages.map((m) => (m.id === id ? message : m)),
       scrollTo: 'msg-' + id
     })
+  },
+
+  /* ---------- 右上角喇叭：自动朗读 ---------- */
+
+  toggleAutoSpeak() {
+    const next = !this.data.autoSpeak
+    try { floating.setAutoSpeak(next) } catch (_) {}
+    this.setData({ autoSpeak: next })
+    wx.showToast({ title: next ? '已开启自动朗读' : '已关闭自动朗读', icon: 'none' })
+  },
+
+  /* ---------- 段落长按悬浮菜单：朗读 / 复制 / 追问 / 选择文字 ---------- */
+
+  onBodyScroll() {
+    if (this.data.paraMenu) this.setData({ paraMenu: null })
+  },
+
+  closeParaMenu() {
+    if (this.data.paraMenu) this.setData({ paraMenu: null })
+  },
+
+  // 退出「选择文字」高亮，恢复长按弹自定义菜单
+  onParagraphTap(e) {
+    const msgId = e.currentTarget.dataset.msgId
+    const message = this.data.messages.find(m => String(m.id) === String(msgId))
+    if (!message || !message.selectingKey) return
+    this.setData({
+      messages: this.data.messages.map(m => (
+        String(m.id) === String(msgId) ? Object.assign({}, m, { selectingKey: '' }) : m
+      ))
+    })
+  },
+
+  onParagraphLongPress(e) {
+    const ds = e.currentTarget.dataset
+    const message = this.data.messages.find(m => String(m.id) === String(ds.msgId))
+    if (!message || message.role !== 'assistant' || message.loading) return
+    const index = Number(ds.index)
+    const paragraph = (message.paragraphs || [])[index]
+    if (!paragraph) return
+    // 该段已经进入「选择文字」模式：交给系统原生的文字选择，不再弹自定义菜单
+    if (message.selectingKey === paragraph.key) return
+    const touch = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e.detail || {}
+    const pos = paragraphMenuPosition(
+      Number.isFinite(touch.clientX) ? touch.clientX : touch.x,
+      Number.isFinite(touch.clientY) ? touch.clientY : touch.y
+    )
+    if (wx.vibrateShort) wx.vibrateShort({ type: 'light' })
+    // 长按其他段落时清掉旧的选择文字高亮
+    const messages = this.data.messages.map(m => (
+      m.selectingKey ? Object.assign({}, m, { selectingKey: '' }) : m
+    ))
+    this.setData({
+      messages,
+      paraMenu: {
+        msgId: message.id,
+        index,
+        paraKey: paragraph.key,
+        text: paragraph.text,
+        speechUnavailable: !!message.speechUnavailable,
+        left: pos.left,
+        top: pos.top
+      }
+    })
+  },
+
+  onParaMenuAction(e) {
+    const action = e.currentTarget.dataset.action
+    const menu = this.data.paraMenu
+    if (!menu) return
+    if (action === 'speak') {
+      this.setData({ paraMenu: null })
+      if (menu.speechUnavailable) {
+        wx.showToast({ title: '该段暂不支持朗读', icon: 'none' })
+        return
+      }
+      // 每次都从头朗读这一段；正在播其他内容时自动切换，可反复点击重听
+      this.replySpeech.play('p:' + menu.msgId + ':' + menu.index, menu.text)
+      return
+    }
+    if (action === 'copy') {
+      this.setData({ paraMenu: null })
+      wx.setClipboardData({ data: menu.text })
+      return
+    }
+    if (action === 'followup') {
+      const quote = menu.text.length > 60 ? menu.text.slice(0, 60) + '…' : menu.text
+      if (this.replySpeech) this.replySpeech.stop()
+      this.setData({ paraMenu: null, question: '关于「' + quote + '」，', voiceMode: false })
+      wx.showToast({ title: '已引用该段，请继续输入追问', icon: 'none' })
+      return
+    }
+    if (action === 'select') {
+      const messages = this.data.messages.map(m => {
+        if (String(m.id) === String(menu.msgId)) return Object.assign({}, m, { selectingKey: menu.paraKey })
+        return m.selectingKey ? Object.assign({}, m, { selectingKey: '' }) : m
+      })
+      this.setData({ paraMenu: null, messages })
+      wx.showToast({ title: '长按该段文字即可选择部分内容', icon: 'none' })
+    }
   },
 
   // 资料来源默认折叠；每条回答各自记忆展开状态，互不影响
@@ -447,7 +596,7 @@ Page({
   openHistory() {
     if (!this.profilesReady()) return
     this.resetComposer()
-    this.setData({ historyOpen: true, managing: false, groups: [] })
+    this.setData({ historyOpen: true, managing: false, groups: [], paraMenu: null })
     this.setTabHidden(true)
     this.loadConversations(false)
   },
@@ -523,18 +672,22 @@ Page({
         }
         this.applyChatProfile(profile)
         if (this.replySpeech) this.replySpeech.stop()
-        const messages = (detail.messages || []).map((m) => ({
-          id: m.id,
-          role: String(m.role || '').toLowerCase(),
-          content: m.content || '',
-          refusal: !!m.refusalReason,
-          refusalReason: m.refusalReason || '',
-          citations: m.citations || [],
-          citationsOpen: false,
-          imageId: m.imageId || '',
-          imagePath: '',
-          loading: false
-        }))
+        const messages = (detail.messages || []).map((m) => {
+          const message = {
+            id: m.id,
+            role: String(m.role || '').toLowerCase(),
+            content: m.content || '',
+            refusal: !!m.refusalReason,
+            refusalReason: m.refusalReason || '',
+            citations: m.citations || [],
+            citationsOpen: false,
+            imageId: m.imageId || '',
+            imagePath: '',
+            loading: false,
+            selectingKey: ''
+          }
+          return message.role === 'assistant' && message.content ? decorateAssistant(message) : message
+        })
         this.setData({
           messages,
           conversationId: detail.id,
@@ -542,6 +695,7 @@ Page({
           attachment: null,
           voiceMode: false,
           sending: false,
+          paraMenu: null,
           scrollTo: messages.length ? 'msg-' + messages[messages.length - 1].id : ''
         })
         this.closeHistory()
@@ -563,6 +717,7 @@ Page({
       voiceMode: false,
       transcribing: false,
       sending: false,
+      paraMenu: null,
       scrollTo: ''
     })
     if (this.data.historyOpen) this.closeHistory()
@@ -578,7 +733,7 @@ Page({
     if (this.data.historyOpen) this.closeHistory()
     this.setTabHidden(false)
     if (wx.hideKeyboard) wx.hideKeyboard()
-    this.setData({ mode: 'assistant', voiceMode: false, moreOpen: false,
+    this.setData({ mode: 'assistant', voiceMode: false, moreOpen: false, paraMenu: null,
       careTarget: typeof careTarget === 'string' ? careTarget : '' })
     wx.setNavigationBarTitle({ title: '计划录入助手' })
   },

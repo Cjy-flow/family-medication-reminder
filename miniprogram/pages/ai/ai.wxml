@@ -2,23 +2,31 @@
   <block wx:if="{{mode === 'chat'}}">
   <view class="ai-head">
     <view class="head-row">
-      <view class="head-copy">
-        <view class="ai-title-row">
-          <text class="ai-title">用药问答</text>
-          <view class="ai-badge"><view class="ai-badge-dot"></view><text>依据可查</text></view>
-        </view>
-        <text class="ai-sub">只检索你有权访问的资料 · 模型只读不写库</text>
-      </view>
-      <view class="head-actions">
-        <view class="icon-btn" bindtap="openHistory" hover-class="icon-btn--hover">
-          <view class="ic ic-history">
-            <view class="ic-history-line"></view>
-            <view class="ic-history-line ic-history-line--short"></view>
-            <view class="ic-history-line"></view>
+      <view class="head-side head-left">
+        <view class="nav-btn" bindtap="openHistory" hover-class="nav-btn--hover" aria-label="历史对话">
+          <view class="ic ic-menu">
+            <view class="ic-menu-bar"></view>
+            <view class="ic-menu-bar"></view>
           </view>
         </view>
-        <view class="icon-btn" bindtap="newChat" hover-class="icon-btn--hover">
-          <view class="ic ic-plus"></view>
+        <view class="nav-btn" bindtap="newChat" hover-class="nav-btn--hover" aria-label="新建对话">
+          <view class="ic ic-compose"></view>
+        </view>
+      </view>
+
+      <view class="head-center">
+        <text class="ai-title">用药问答</text>
+        <text class="ai-sub">AI 生成可能有误 注意核实</text>
+      </view>
+
+      <view class="head-side head-right">
+        <view
+          class="nav-btn speaker-btn {{autoSpeak ? 'speaker-btn--on' : 'speaker-btn--off'}}"
+          bindtap="toggleAutoSpeak"
+          hover-class="nav-btn--hover"
+          aria-label="{{autoSpeak ? '关闭自动朗读' : '开启自动朗读'}}"
+        >
+          <view class="ic ic-speaker {{autoSpeak ? 'ic-speaker--on' : 'ic-speaker--off'}}"></view>
         </view>
       </view>
     </view>
@@ -47,7 +55,7 @@
     </view>
   </view>
 
-  <scroll-view class="ai-body" scroll-y scroll-into-view="{{scrollTo}}" scroll-with-animation>
+  <scroll-view class="ai-body" scroll-y scroll-into-view="{{scrollTo}}" scroll-with-animation bindscroll="onBodyScroll">
     <view class="hero" wx:if="{{!messages.length}}">
       <view class="hero-avatar">
         <view class="hero-bubble">
@@ -95,7 +103,24 @@
             bindtap="previewImage"
           />
 
-          <text class="bubble-text" wx:if="{{!item.loading && item.content}}" user-select>{{item.content}}</text>
+          <!-- AI 回复按段落渲染：每段可长按弹出「朗读 / 复制 / 追问 / 选择文字」 -->
+          <block wx:if="{{!item.loading && item.content}}">
+            <block wx:if="{{item.role === 'assistant'}}">
+              <text
+                wx:for="{{item.paragraphs}}"
+                wx:for-item="p"
+                wx:for-index="pi"
+                wx:key="key"
+                class="bubble-text bubble-para {{item.selectingKey === p.key ? 'bubble-para--selecting' : ''}}"
+                user-select="{{item.selectingKey === p.key}}"
+                data-msg-id="{{item.id}}"
+                data-index="{{pi}}"
+                bindlongpress="onParagraphLongPress"
+                bindtap="onParagraphTap"
+              >{{p.text}}</text>
+            </block>
+            <text wx:else class="bubble-text" user-select>{{item.content}}</text>
+          </block>
 
           <view class="loading-row" wx:if="{{item.loading}}">
             <view class="dot"></view><view class="dot"></view><view class="dot"></view>
@@ -129,6 +154,25 @@
       </view>
     </view>
   </scroll-view>
+
+  <!-- 长按某段 AI 回复弹出的悬浮菜单 -->
+  <block wx:if="{{paraMenu}}">
+    <view class="para-mask" bindtap="closeParaMenu" catchtouchmove="noop"></view>
+    <view class="para-menu" style="left: {{paraMenu.left}}px; top: {{paraMenu.top}}px;" catchtouchmove="noop">
+      <view class="para-menu-item {{paraMenu.speechUnavailable ? 'para-menu-item--off' : ''}}" data-action="speak" bindtap="onParaMenuAction" hover-class="para-menu-item--hover">
+        <text>朗读</text>
+      </view>
+      <view class="para-menu-item" data-action="copy" bindtap="onParaMenuAction" hover-class="para-menu-item--hover">
+        <text>复制</text>
+      </view>
+      <view class="para-menu-item" data-action="followup" bindtap="onParaMenuAction" hover-class="para-menu-item--hover">
+        <text>追问</text>
+      </view>
+      <view class="para-menu-item" data-action="select" bindtap="onParaMenuAction" hover-class="para-menu-item--hover">
+        <text>选择文字</text>
+      </view>
+    </view>
+  </block>
 
   <ai-composer class="chat-composer" id="composer" question="{{question}}" attachment="{{attachment}}" voice-mode="{{voiceMode}}"
     uploading="{{uploading}}" sending="{{sending}}" bind:draft="onDraft" bind:submit="onComposerSubmit" bind:action="onComposerAction"
