@@ -33,7 +33,12 @@ Component({
       if (this.live) this.closeMore()
     },
     onInput(e) {
+      // 开始输入时收起底部面板，最右侧加号随即变为发送箭头
+      if (this.data.moreOpen) this.closeMore()
       this.triggerEvent('draft', { question: e.detail.value })
+    },
+    onInputFocus() {
+      if (this.data.moreOpen) this.closeMore()
     },
     keyboardChange(e) { this.triggerEvent('keyboardchange', { height: e.detail.height }) },
     busy() { return !!(this.data.sending || this.data.recording || this.data.transcribing || this.photo) },
@@ -109,15 +114,20 @@ Component({
       if (!this.data.moreOpen || this.busy()) return
       const key = e.currentTarget.dataset.key
       this.closeMore()
-      if (key === 'camera') return this.pickImage()
+      if (key === 'camera') return this.pickImage({ currentTarget: { dataset: { source: 'camera' } } })
+      if (key === 'album') return this.pickImage({ currentTarget: { dataset: { source: 'album' } } })
+      if (key === 'file') return this.pickImage({ currentTarget: { dataset: { source: 'file' } } })
       if (['assistant', 'history', 'new'].includes(key)) this.triggerEvent('action', { key })
     },
     previewImage(e) { media.preview(e.currentTarget.dataset.src) },
     removeAttachment() {
       if (!this.photo) this.triggerEvent('draft', { attachment: null })
     },
-    pickImage() {
+    /** source: camera（相机）/ album（相册）/ file（微信聊天文件中的图片）；不传时相机相册二选一 */
+    pickImage(e) {
       if (this.busy()) return
+      const ds = e && e.currentTarget && e.currentTarget.dataset
+      const source = (ds && ds.source) || 'default'
       const session = getApp().getSession()
       if (!session) return tip('登录已过期，请重新登录')
       const token = this.photo = {}
@@ -127,14 +137,48 @@ Component({
         this.photo = null
         if (this.live) this.triggerEvent('draft', { uploading: false, ...patch })
       }
+      const upload = async (filePath) => {
+        if (!valid()) return finish()
+        try {
+          const body = await api.uploadAiImage(filePath)
+          if (!valid()) return finish()
+          if (!body || !body.id) throw new Error('缺少图片 ID')
+          finish({ attachment: { id: body.id, path: filePath }, voiceMode: false })
+        } catch (_) {
+          if (valid()) tip('图片上传失败，请重试')
+          finish()
+        }
+      }
+      const fail = err => {
+        const message = (err && (err.errMsg || err.message)) || ''
+        if (valid() && !/cancel/i.test(message)) {
+          tip(source === 'file' ? '无法选择文件，请检查权限' : '无法打开相机或相册，请检查权限')
+        }
+        finish()
+      }
       this.triggerEvent('draft', { uploading: true })
       if (wx.hideKeyboard) wx.hideKeyboard()
+      if (source === 'file') {
+        // 微信里的文件只接收图片（后端随问随传仅支持图片），选完走同一条上传链路
+        media.launch('chooseMessageFile', {
+          count: 1, type: 'image', extension: ['jpg', 'jpeg', 'png', 'webp'], fail,
+          success: async res => {
+            if (!valid()) return finish()
+            const file = res.tempFiles && res.tempFiles[0]
+            const path = file && (file.path || file.tempFilePath)
+            if (!path) return finish()
+            if (file.size && file.size > MAX_PHOTO) {
+              tip('图片不能超过 6MB，请压缩后重试')
+              return finish()
+            }
+            return upload(path)
+          }
+        })
+        return
+      }
+      const sourceType = source === 'camera' ? ['camera'] : source === 'album' ? ['album'] : ['camera', 'album']
       media.launch('chooseMedia', {
-        count: 1, mediaType: ['image'], sourceType: ['camera', 'album'], sizeType: ['compressed'],
-        fail: err => {
-          if (valid() && !/cancel/i.test(err.errMsg || '')) tip('无法打开相机或相册，请检查权限')
-          finish()
-        },
+        count: 1, mediaType: ['image'], sourceType, sizeType: ['compressed'], fail,
         success: async res => {
           if (!valid()) return finish()
           const file = res.tempFiles && res.tempFiles[0]
@@ -143,15 +187,7 @@ Component({
             tip('图片不能超过 6MB，请压缩后重试')
             return finish()
           }
-          try {
-            const body = await api.uploadAiImage(file.tempFilePath)
-            if (!valid()) return finish()
-            if (!body || !body.id) throw new Error('缺少图片 ID')
-            finish({ attachment: { id: body.id, path: file.tempFilePath }, voiceMode: false })
-          } catch (_) {
-            if (valid()) tip('图片上传失败，请重试')
-            finish()
-          }
+          return upload(file.tempFilePath)
         }
       })
     }

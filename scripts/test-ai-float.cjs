@@ -144,7 +144,7 @@ test('业务页各挂载一次新悬浮球，fixed+translate3d 小窗无遮罩�
   assert.match(shared,/bindtap="submit"/)
   assert.match(shared,/bindtap="pickImage"/)
   assert.match(shared,/bindlongpress="startRecordFromBar"/)
-  assert.deepEqual([...shared.matchAll(/data-key="(\w+)"/g)].map(m=>m[1]), ['camera','assistant','history','new'])
+  assert.deepEqual([...shared.matchAll(/data-key="(\w+)"/g)].map(m=>m[1]), ['camera','album','file','camera','album','file','assistant'],'页内面板为相机/相册/文件，浮窗多一个录入计划')
   assert.match(xml,/bindtap="toggleConsult"/)
   assert.match(xml,/catchtap="toggleSound"/)
   const css=read('components/ai-float-ball/index.wxss')

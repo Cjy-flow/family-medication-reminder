@@ -1,4 +1,4 @@
-<view class="composer {{floating ? 'floating' : ''}} {{compact ? 'compact' : ''}}">
+<view class="composer {{floating ? 'floating' : ''}} {{compact ? 'compact' : ''}} {{moreOpen && !floating ? 'composer--sheet' : ''}}">
   <view class="attach" wx:if="{{attachment}}">
     <image
       class="attach-img"
@@ -14,36 +14,28 @@
     <view class="attach-remove" bindtap="removeAttachment">×</view>
   </view>
 
-  <!-- 底部胶囊输入条：左侧切语音，中间输入/按住说话，右侧拍照与更多 -->
-  <view class="bar {{reserveOrb ? 'bar-with-ai' : ''}} {{voiceMode ? 'bar--voice' : ''}}">
-    <view class="bar-icon mode-toggle" aria-label="{{voiceMode ? '切换到文字输入' : '切换到语音输入'}}" bindtap="toggleVoice" hover-class="bar-icon--hover">
-      <view wx:if="{{voiceMode}}" class="ic-keyboard-circle">
-        <view class="kb-row">
-          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
-        </view>
-        <view class="kb-row">
-          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
-        </view>
-        <view class="kb-row">
-          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
-        </view>
-        <view class="kb-space"></view>
-      </view>
-      <view wx:else class="ic-voice">
-        <view class="ic-voice-dot"></view>
-        <view class="ic-voice-arc"></view>
-        <view class="ic-voice-arc ic-voice-arc--big"></view>
-      </view>
+  <!-- 底部胶囊输入条：左侧相机，中间输入/按住说话，右侧声波与加号；输入文字后最右变蓝色发送按钮 -->
+  <view class="bar {{reserveOrb ? 'bar-with-ai' : ''}} {{voiceMode ? 'bar--voice' : ''}} {{moreOpen ? 'bar--more' : ''}}">
+    <view
+      wx:if="{{!voiceMode && !question && !attachment}}"
+      class="bar-icon bar-camera"
+      aria-label="拍照"
+      data-source="camera"
+      bindtap="pickImage"
+      hover-class="bar-icon--hover"
+    >
+      <view class="ic ic-camera"></view>
     </view>
 
     <input
       wx:if="{{!voiceMode}}"
       class="bar-input"
       value="{{question}}"
-      placeholder="{{uploading ? '正在选择或上传图片…' : transcribing ? '正在转文字…' : '发消息或按住…'}}"
+      placeholder="{{uploading ? '正在选择或上传图片…' : transcribing ? '正在转文字…' : '发消息或按住说话...'}}"
       placeholder-class="bar-input-ph"
       confirm-type="send" maxlength="500" adjust-position="{{!floating}}"
       bindkeyboardheightchange="keyboardChange"
+      bindfocus="onInputFocus"
       cursor-spacing="24"
       bindinput="onInput"
       bindconfirm="submit"
@@ -63,45 +55,96 @@
       <text>{{transcribing ? '正在转文字…' : recording ? '松开转文字' : '按住 说话'}}</text>
     </view>
 
-    <view class="bar-icon" aria-label="拍照/相册" bindtap="pickImage" hover-class="bar-icon--hover">
-      <view class="ic ic-camera"></view>
+    <!-- 声波（切语音）/ 键盘（切回文字）：无文字时显示在加号左侧 -->
+    <view
+      wx:if="{{voiceMode || (!question && !attachment)}}"
+      class="bar-icon mode-toggle"
+      aria-label="{{voiceMode ? '切换到文字输入' : '切换到语音输入'}}"
+      bindtap="toggleVoice"
+      hover-class="bar-icon--hover"
+    >
+      <view wx:if="{{voiceMode}}" class="ic-keyboard-circle">
+        <view class="kb-row">
+          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+        </view>
+        <view class="kb-row">
+          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+        </view>
+        <view class="kb-row">
+          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+        </view>
+        <view class="kb-space"></view>
+      </view>
+      <view wx:else class="ic-voice">
+        <view class="ic-voice-dot"></view>
+        <view class="ic-voice-arc"></view>
+        <view class="ic-voice-arc ic-voice-arc--big"></view>
+      </view>
     </view>
 
-    <!-- 有内容时「+」变成发送，避免再加一个按钮把胶囊挤窄 -->
-    <view wx:if="{{!voiceMode && (question || attachment)}}" class="bar-icon bar-send" aria-label="发送" bindtap="submit" hover-class="bar-icon--hover">
+    <!-- 输入文字/已选图片：最右侧加号变为系统主色蓝色圆形发送箭头 -->
+    <view
+      wx:if="{{!voiceMode && (question || attachment)}}"
+      class="bar-icon bar-send"
+      aria-label="发送"
+      bindtap="submit"
+      hover-class="bar-icon--hover"
+    >
       <view class="ic-arrow"></view>
     </view>
-    <view wx:else class="bar-icon" aria-label="更多" bindtap="toggleMore" hover-class="bar-icon--hover">
-      <view class="ic ic-plus ic-plus--bar"></view>
+    <!-- 无文字：加号；底部面板展开时变为关闭「×」 -->
+    <view
+      wx:else
+      class="bar-icon bar-more"
+      aria-label="{{moreOpen ? '收起面板' : '更多'}}"
+      bindtap="toggleMore"
+      hover-class="bar-icon--hover"
+    >
+      <view wx:if="{{moreOpen}}" class="ic-close"></view>
+      <view wx:else class="ic ic-plus ic-plus--bar"></view>
     </view>
   </view>
 
-  <text class="composer-hint">{{voiceMode ? '按住说话，松开转成文字 · 上滑取消' : '仅查询与解释已授权资料 · 不创建或修改用药计划'}}</text>
+  <text wx:if="{{!moreOpen}}" class="composer-hint">{{voiceMode ? '按住说话，松开转成文字 · 上滑取消' : '内容由AI生成，注意核实'}}</text>
+
+  <!-- 页内输入条：点击加号后面板从底部升起（相机 / 相册 / 文件） -->
+  <view wx:if="{{!floating}}" class="tile-panel {{moreOpen ? 'is-open' : ''}}">
+    <view class="tile-grid">
+      <view class="tile" data-key="camera" bindtap="moreAction" hover-class="tile--hover">
+        <view class="tile-ic"><view class="ic ic-camera"></view></view>
+        <text class="tile-label">相机</text>
+      </view>
+      <view class="tile" data-key="album" bindtap="moreAction" hover-class="tile--hover">
+        <view class="tile-ic"><view class="ic ic-album"></view></view>
+        <text class="tile-label">相册</text>
+      </view>
+      <view class="tile" data-key="file" bindtap="moreAction" hover-class="tile--hover">
+        <view class="tile-ic"><view class="ic ic-file"></view></view>
+        <text class="tile-label">文件</text>
+      </view>
+    </view>
+  </view>
 </view>
 
-<!-- 底部「+」更多操作：把入口收进一个面板，胶囊保持图片里的简洁样式 -->
-<view wx:if="{{moreOpen}}" class="more-mask" bindtap="closeMore" catchtouchmove="noop"></view>
-<view wx:if="{{moreOpen}}" class="more-sheet {{floating ? 'sheet-floating' : ''}}">
-  <view class="more-head">
-    <text class="more-title">更多</text>
-    <text class="more-close" bindtap="closeMore">关闭</text>
-  </view>
-  <view class="more-grid">
-    <view class="more-item" data-key="camera" bindtap="moreAction" hover-class="more-item--hover">
-      <view class="more-ic more-ic--camera"><view class="ic ic-camera"></view></view>
-      <text>拍照/相册</text>
+<!-- 点击面板外收起；浮窗额外渲染独立底部面板（多一个「录入计划」入口） -->
+<view class="more-mask {{moreOpen ? 'is-open' : ''}}" bindtap="closeMore" catchtouchmove="noop"></view>
+<view wx:if="{{floating && moreOpen}}" class="more-sheet floating-sheet">
+  <view class="tile-grid">
+    <view class="tile" data-key="camera" bindtap="moreAction" hover-class="tile--hover">
+      <view class="tile-ic"><view class="ic ic-camera"></view></view>
+      <text class="tile-label">相机</text>
     </view>
-    <view class="more-item" data-key="assistant" bindtap="moreAction" hover-class="more-item--hover">
-      <view class="more-ic">录</view>
-      <text>录入计划</text>
+    <view class="tile" data-key="album" bindtap="moreAction" hover-class="tile--hover">
+      <view class="tile-ic"><view class="ic ic-album"></view></view>
+      <text class="tile-label">相册</text>
     </view>
-    <view class="more-item" data-key="history" bindtap="moreAction" hover-class="more-item--hover">
-      <view class="more-ic">史</view>
-      <text>历史对话</text>
+    <view class="tile" data-key="file" bindtap="moreAction" hover-class="tile--hover">
+      <view class="tile-ic"><view class="ic ic-file"></view></view>
+      <text class="tile-label">文件</text>
     </view>
-    <view class="more-item" data-key="new" bindtap="moreAction" hover-class="more-item--hover">
-      <view class="more-ic">＋</view>
-      <text>新建对话</text>
+    <view class="tile" data-key="assistant" bindtap="moreAction" hover-class="tile--hover">
+      <view class="tile-ic"><view class="ic ic-plus ic-plus--bar"></view></view>
+      <text class="tile-label">录入计划</text>
     </view>
   </view>
 </view>
