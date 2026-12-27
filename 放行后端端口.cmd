@@ -12,7 +12,7 @@ if %errorlevel% neq 0 (
   echo [FAILED] Could not add the firewall rule.
 ) else (
   echo [OK] Inbound TCP 8080 is allowed.
-  echo Phone test: http://192.168.179.58:8080/actuator/health
+  echo Phone test: http://PC-LAN-IP:8080/actuator/health  (run ipconfig for the current IP)
 )
 echo.
 pause

@@ -168,6 +168,11 @@ $env:AI_API_KEY='你的Key'
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
 | `APP_CRYPTO_KEY` | 空（用开发默认密钥并告警） | 生产必须设置 ≥32 字符随机串或 32 字节 Base64 |
+| `APP_ENV` | `dev` | 设为 `prod` 时禁止 mock 短信/实名，且要求微信 AppID/AppSecret，否则启动失败 |
+| `SMS_PROVIDER` | `mock` | 演示短信通道每次随机生成六位验证码；生产改 `gateway` 并配置 `SMS_GATEWAY_URL/TOKEN` |
+| `WECHAT_APP_ID` / `WECHAT_APP_SECRET` | 空 | 小程序 `code2session`；未配置时用稳定 `deviceId` 派生模拟 openid（仅演示） |
+| `REALNAME_PROVIDER` / `REALNAME_GATEWAY_URL` / `REALNAME_GATEWAY_TOKEN` | `mock` / 空 / 空 | 实名核验通道；生产改 `gateway` |
+| `JWT_EXPIRATION_SECONDS` | `604800` | 小程序登录态 7 天；改密递增 `session_version` 仍会让旧令牌失效 |
 | `CACHE_TYPE` | `simple` | 设 `redis` 才启用 Redis 缓存 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | `localhost` / `6379` / 空 | 仅 `CACHE_TYPE=redis` 时使用 |
 | `QUARTZ_ENABLED` | `true` | 设为 `false` 可停掉周期调度 |
@@ -180,7 +185,9 @@ $env:AI_API_KEY='你的Key'
 
 上述两个阈值只是服务端默认值，用户可在小程序「我的→漏服提醒设置」按用户级自定义（5~1440 分钟，强制自动标记 > 预警）；自动标记按档案有效负责人取值、预警按各收件人自己的取值，判定起点为谱系根的原定时间。
 
-迁移补充：`V27__retire_doctor_role.sql` 撤销医生角色；`V28__close_proposal_gaps.sql` 增加病史/过敏史、药品条码、计划剂量/库存/有效期、相互作用与过敏原表、告警去重表，并把 `user_reminder_channels.phone` 扩宽到 `VARCHAR(255)` 以容纳密文；`V29__plan_draft_lifecycle_and_pause.sql` 给 `plan_imports` 增加 `status` / `discarded_at` / `updated_at`、给 `medication_plans` 增加 `paused_at`，支撑草稿列表/恢复/丢弃与计划暂停/恢复。H2 测试 schema `src/test/resources/isolation-schema.sql` 与之保持同步。
+迁移补充：`V27__retire_doctor_role.sql` 撤销医生角色；`V28__close_proposal_gaps.sql` 增加病史/过敏史、药品条码、计划剂量/库存/有效期、相互作用与过敏原表、告警去重表，并把 `user_reminder_channels.phone` 扩宽到 `VARCHAR(255)` 以容纳密文；`V29__plan_draft_lifecycle_and_pause.sql` 给 `plan_imports` 增加 `status` / `discarded_at` / `updated_at`、给 `medication_plans` 增加 `paused_at`，支撑草稿列表/恢复/丢弃与计划暂停/恢复；`V37__miniprogram_phone_wechat_realname.sql` 为小程序账号体系增加手机号、微信 openid、实名认证字段与 `sms_verification_codes` 表。H2 测试 schema `src/test/resources/isolation-schema.sql` 与之保持同步。
+
+小程序手机号登录、微信绑定与实名认证的完整流程、演示数据与答辩说法见 `docs/小程序手机号登录与实名认证.md`。
 
 ## 本地校验
 
