@@ -92,6 +92,16 @@ public class AdminService {
     /** 与 audit_logs 的 CHECK 约束保持一致 */
     private static final Set<String> AUDIT_RESULTS = Set.of("SUCCESS", "DENIED", "FAILED");
 
+    /**
+     * 投递台账筛选白名单，与 ReminderDispatch / ReminderDeliveryScheduler 写入的取值保持一致：
+     * IN_APP / SMS / SMS_DEMO / WECHAT。新增渠道时必须同时改这里，否则管理端筛不到新渠道。
+     */
+    private static final Set<String> DELIVERY_CHANNELS = Set.of("IN_APP", "SMS", "SMS_DEMO", "WECHAT");
+    /** 与前端 channels.js 的 STATUS_LABELS 一致：覆盖排队、受理、模拟、跳过与失败 */
+    private static final Set<String> DELIVERY_STATUSES =
+        Set.of("CREATED", "PENDING", "SENDING", "ACCEPTED", "SENT", "DELIVERED",
+               "SIMULATED", "FAILED", "SKIPPED");
+
     /** 审计日志单页上限。审计表只增不减，不设上限的 pageSize 早晚会把服务打满 */
     private static final int MAX_PAGE_SIZE = 100;
 
@@ -882,6 +892,35 @@ public class AdminService {
     private static AdminDtos.AnnouncementItem toAnnouncementItem(AdminRepository.AnnouncementRow row) {
         return new AdminDtos.AnnouncementItem(row.id(), row.title(), row.content(), row.status(),
             row.publishedBy(), row.publishedAt(), row.createdAt(), row.updatedAt());
+    }
+
+    /* ------------------------------ 提醒投递台账 ------------------------------ */
+
+    /**
+     * 只读分页查询提醒投递记录，含模拟短信箱（channel=SMS_DEMO）。
+     *
+     * 不写审计日志：这是管理员日常排查送达的查看动作，与审计日志查询同类；
+     * 写操作（如公告发布、账号处置）才逐条留痕，避免查看行为把审计表淹没。
+     */
+    @Transactional(readOnly = true)
+    public AdminDtos.DeliveryPage reminderDeliveries(String channel, String status, String keyword,
+                                                     int page, int pageSize) {
+        String channelFilter = requireEnum(channel, DELIVERY_CHANNELS, "通知渠道");
+        String statusFilter = requireEnum(status, DELIVERY_STATUSES, "投递状态");
+        String keywordFilter = blankToNull(keyword);
+
+        int safePage = Math.max(1, page);
+        int safeSize = Math.min(Math.max(1, pageSize), MAX_PAGE_SIZE);
+
+        long total = repository.countDeliveries(channelFilter, statusFilter, keywordFilter);
+        List<AdminDtos.DeliveryItem> items = repository
+            .findDeliveries(channelFilter, statusFilter, keywordFilter, safeSize, (safePage - 1) * safeSize)
+            .stream()
+            .map(row -> new AdminDtos.DeliveryItem(
+                row.id(), row.channel(), row.status(), row.attempts(), row.note(),
+                row.recipientName(), row.createdAt(), row.updatedAt()))
+            .toList();
+        return new AdminDtos.DeliveryPage(total, safePage, safeSize, items);
     }
 
     /* ------------------------------ 问答审核 ------------------------------ */

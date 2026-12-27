@@ -118,3 +118,7 @@ export const reviewAdminAiConversation = (id, data) =>
 
 export const deleteAdminAiConversation = (id) =>
   request({ url: `/admin/ai-conversations/${id}`, method: 'delete' }, () => demoDeleteAdminAiConversation(id), 'admin.ai-conversations.delete')
+
+/* 提醒投递台账（只读，含虚拟短信箱）：channel / status / keyword / page / pageSize */
+export const listAdminDeliveries = (params = {}) =>
+  request({ url: '/admin/deliveries', method: 'get', params }, null, 'admin.deliveries.list')

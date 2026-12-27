@@ -651,9 +651,67 @@ public class AdminRepository {
         return deleted;
     }
 
+    /* ------------------------------ 提醒投递台账 ------------------------------ */
+
+    public record DeliveryRow(
+        String id, String channel, String status, int attempts, String note,
+        String recipientName, String createdAt, String updatedAt) { }
+
+    /**
+     * 投递记录只读查询。keyword 匹配接收人显示名或投递备注。
+     * 不返回 openid、订阅凭据、手机号或药品明细：台账用于排查送达，不是健康档案的第二入口。
+     */
+    public long countDeliveries(String channel, String status, String keyword) {
+        List<Object> args = new ArrayList<>();
+        String where = deliveryWhere(channel, status, keyword, args);
+        Long total = jdbc.queryForObject(
+            "SELECT COUNT(*) FROM reminder_deliveries d LEFT JOIN users u ON u.id = d.user_id" + where,
+            Long.class, args.toArray());
+        return total == null ? 0L : total;
+    }
+
+    public List<DeliveryRow> findDeliveries(String channel, String status, String keyword, int limit, int offset) {
+        List<Object> args = new ArrayList<>();
+        String where = deliveryWhere(channel, status, keyword, args);
+        args.add(limit);
+        args.add(offset);
+        return jdbc.query("""
+            SELECT d.id, d.channel, d.status, d.attempts, d.note, d.created_at, d.updated_at,
+                   u.display_name AS recipient_name
+              FROM reminder_deliveries d
+              LEFT JOIN users u ON u.id = d.user_id
+            """ + where + " ORDER BY d.created_at DESC, d.id DESC LIMIT ? OFFSET ?",
+            DELIVERY_MAPPER, args.toArray());
+    }
+
+    /** 计数与查询共用同一份 WHERE，避免"总数 37、翻页却空"的偏差 */
+    private String deliveryWhere(String channel, String status, String keyword, List<Object> args) {
+        StringBuilder where = new StringBuilder(" WHERE 1 = 1");
+        if (channel != null) {
+            where.append(" AND d.channel = ?");
+            args.add(channel);
+        }
+        if (status != null) {
+            where.append(" AND d.status = ?");
+            args.add(status);
+        }
+        if (keyword != null) {
+            String like = "%" + escapeLike(keyword) + "%";
+            where.append(" AND (u.display_name LIKE ? OR d.note LIKE ?)");
+            args.add(like);
+            args.add(like);
+        }
+        return where.toString();
+    }
+
     private static String placeholders(int count) {
         return String.join(",", java.util.Collections.nCopies(count, "?"));
     }
+
+    private static final RowMapper<DeliveryRow> DELIVERY_MAPPER = (rs, i) -> new DeliveryRow(
+        rs.getString("id"), rs.getString("channel"), rs.getString("status"), rs.getInt("attempts"),
+        rs.getString("note"), rs.getString("recipient_name"),
+        iso(rs.getTimestamp("created_at")), iso(rs.getTimestamp("updated_at")));
 
     /* ------------------------------ 新增映射 ------------------------------ */
 

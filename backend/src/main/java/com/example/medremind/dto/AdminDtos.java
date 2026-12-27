@@ -285,4 +285,29 @@ public final class AdminDtos {
     public record AiConversationReviewRequest(
         @NotBlank @Pattern(regexp = "REVIEWED|FLAGGED") String status,
         @Size(max = 500) String note) { }
+
+    /* ------------------------------ 提醒投递台账 ------------------------------ */
+
+    /**
+     * 管理端只读的提醒投递记录（含模拟短信箱）。
+     *
+     * 刻意不下发 user_id / openid / 手机号 / 档案与药品明细：排查送达只需要知道
+     * "发给谁（显示名）、走哪个渠道、结果如何、重试几次、为什么被跳过"。
+     * 投递备注由服务端写入，本身已不含姓名、药名或用量。
+     */
+    public record DeliveryItem(
+        String id,
+        String channel,
+        String status,
+        int attempts,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String note,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String recipientName,
+        String createdAt,
+        String updatedAt) { }
+
+    public record DeliveryPage(
+        long total,
+        int page,
+        int pageSize,
+        List<DeliveryItem> items) { }
 }

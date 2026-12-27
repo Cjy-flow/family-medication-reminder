@@ -139,6 +139,19 @@ public class AdminController {
         return admin.purgeClosedAccounts(user);
     }
 
+    /**
+     * 提醒投递台账（含虚拟短信箱）分页查询。channel / status / keyword 可选。
+     * 只读；模拟短信渠道固定为 channel=SMS_DEMO，由前端筛选项传入。
+     */
+    @GetMapping("/deliveries")
+    public AdminDtos.DeliveryPage deliveries(@RequestParam(required = false) String channel,
+                                             @RequestParam(required = false) String status,
+                                             @RequestParam(required = false) String keyword,
+                                             @RequestParam(defaultValue = "1") int page,
+                                             @RequestParam(defaultValue = "20") int pageSize) {
+        return admin.reminderDeliveries(channel, status, keyword, page, pageSize);
+    }
+
     /** 审计日志分页查询。action / result / keyword 可选。 */
     @GetMapping("/audit-logs")
     public AdminDtos.AuditLogPage auditLogs(@RequestParam(required = false) String action,

@@ -27,6 +27,7 @@ const routes = [
   { path: '/admin/users/new-test', name: 'admin-user-create', component: () => import('../views/admin/AdminTestUserCreateView.vue'), meta: adminMeta('新增测试用户', '设置测试账号与登录密码') },
   { path: '/admin/users/:id', name: 'admin-user-detail', component: () => import('../views/admin/AdminUserDetailView.vue'), meta: adminMeta('用户详情', '查看账号资料，管理封禁、解封与注销') },
   { path: '/admin/audit-logs', name: 'admin-audit-logs', component: () => import('../views/admin/AdminAuditLogListView.vue'), meta: adminMeta('审计日志', '写操作、登录与管理处置的留痕查询') },
+  { path: '/admin/deliveries', name: 'admin-deliveries', component: () => import('../views/admin/AdminDeliveryListView.vue'), meta: adminMeta('提醒投递台账', '站内消息、模拟短信箱与微信订阅的发送结果与跳过原因（只读）') },
 
   /* 药品资料、知识条目、公告与问答审核：写操作由后端统一写入审计日志 */
   { path: '/admin/medicines', name: 'admin-medicines', component: () => import('../views/admin/AdminMedicineListView.vue'), meta: adminMeta('药品资料', '维护药品名称、条码、规格、批号与上下架状态') },

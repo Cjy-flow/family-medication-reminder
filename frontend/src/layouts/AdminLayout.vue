@@ -20,6 +20,7 @@ const menus = [
   { key: 'alarms', label: '安全告警处置', icon: 'warning-o', to: '/admin/alarms' },
   { key: 'users', label: '用户管理', icon: 'friends-o', to: '/admin/users' },
   { key: 'audits', label: '审计日志', icon: 'records', to: '/admin/audit-logs' },
+  { key: 'deliveries', label: '投递台账', icon: 'envelop-o', to: '/admin/deliveries' },
   { key: 'medicines', label: '药品资料', icon: 'shop-o', to: '/admin/medicines' },
   { key: 'categories', label: '分类版本', icon: 'label-o', to: '/admin/categories' },
   { key: 'interactions', label: '相互作用', icon: 'link-o', to: '/admin/interactions' },
