@@ -6,13 +6,9 @@
         <text class="pa-title">计划录入助手</text>
         <text class="pa-sub">整理资料 · 提取草稿 · 人工核对</text>
       </view>
-      <view class="pa-link" bindtap="openPlanList" hover-class="pa-link--hover">
-        <text>计划列表</text>
-        <text class="pa-link-arrow">›</text>
-      </view>
     </view>
 
-    <view class="pa-tabs">
+    <view wx:if="{{!standalone}}" class="pa-tabs">
       <view class="pa-tab" bindtap="goChat" hover-class="pa-tab--hover">智能问答</view>
       <view class="pa-tab pa-tab--on">计划录入助手</view>
     </view>
@@ -26,26 +22,28 @@
         <text class="saved-eyebrow {{savedEnabled ? 'saved-eyebrow--on' : 'saved-eyebrow--off'}}">
           {{savedEnabled ? '提醒已开启' : '已保存 · 未开启提醒'}}
         </text>
-        <text class="result-title">用药计划已保存</text>
-        <text class="result-line">共 {{savedPlans.length}} 个药品{{savedEnabled ? '，将按设定的服药时间提醒。' : '，暂不发送提醒。'}}</text>
+        <text class="result-title">{{savedTargetName ? '已保存到' + savedTargetName + '的档案' : '用药计划已保存'}}</text>
+        <text class="result-line">共 {{savedPlans.length}} 个药品{{savedEnabled ? '，已生成该档案的服药排期。' : '，暂不开启提醒。'}}</text>
         <view wx:for="{{savedPlans}}" wx:key="key" class="saved-row">
           <text class="saved-name">{{item.name}}</text>
           <text class="saved-tag {{item.on ? 'saved-tag--on' : 'saved-tag--off'}}">{{item.statusLabel}}</text>
         </view>
         <view class="primary-btn" bindtap="goPlanList">查看计划列表</view>
         <view class="ghost-btn" bindtap="resetAll">继续录入另一份</view>
-        <text class="field-hint" wx:if="{{!savedEnabled}}">未启用的计划不会提醒，可在「我的用药计划」里随时开启。</text>
+        <text class="field-hint" wx:if="{{!savedEnabled}}">可在该档案的计划列表中开启提醒。</text>
       </view>
     </block>
 
     <!-- 家人模式结果页 -->
-    <block wx:elif="{{inviteCode}}">
+    <block wx:elif="{{sent}}">
       <view class="card result-card">
-        <text class="result-title">家庭计划码已生成</text>
-        <text class="result-code">{{inviteCode}}</text>
-        <text class="result-line">接收账号：{{recipientUsername}}</text>
-        <text class="field-hint">有效期至 {{expiresAt}}。对方在小程序「家庭计划码」里核对药品、用量和时间后接收，届时才会创建对方的计划和提醒。</text>
-        <view class="primary-btn" bindtap="copyCode">复制家庭计划码</view>
+        <text class="result-title">用药计划已发送</text>
+
+        <text class="result-line">接收人：{{sentToName}}</text>
+        <text class="field-hint">{{startReminder
+          ? '已推送到对方的消息中心。对方核对药品、用量和时间并确认后，才会创建计划并开始提醒。'
+          : '已推送到对方的消息中心。对方核对并确认后只保存计划，暂不开启提醒；可在「我的用药计划」里随时开启。'}}</text>
+
         <view class="ghost-btn" bindtap="resetAll">继续录入另一份</view>
       </view>
     </block>
@@ -67,19 +65,38 @@
           class="purpose-item {{purpose === 'family' ? 'purpose-item--on' : ''}}"
           data-mode="family"
           bindtap="setPurpose"
-        >为家人代录非处方药</view>
+        >为家人代录用药计划</view>
       </view>
 
-      <text class="purpose-note">{{purpose === 'family'
-        ? '为家人代录后只生成家庭计划码，不加入你的提醒。对方输入码并确认后，才创建对方的计划和提醒。'
-        : '为本人建立计划，核对后直接保存到本人的提醒，不生成计划码。'}}</text>
+      <view class="purpose-info">
+        <text class="purpose-note">{{purpose === 'family'
+          ? '保存到照护档案，或发给已授权的家人确认。'
+          : '核对后保存到本人档案。'}}</text>
+        <view class="pa-link" bindtap="openPlanList" hover-class="pa-link--hover">
+          <text>{{purpose === 'family' ? '查看家人计划 ›' : '查看本人计划 ›'}}</text>
+        </view>
+      </view>
+      <view wx:if="{{purpose === 'family' && choosingPlanProfile}}" class="card">
+        <view class="pick-head">
+          <text class="card-title">选择要查看的家人档案</text>
+          <text class="pick-close" bindtap="closePlanProfiles">取消</text>
+        </view>
+        <view wx:for="{{familyPlanProfiles}}" wx:key="id" class="profile-row"
+          data-id="{{item.id}}" bindtap="viewFamilyPlans" hover-class="pick-item--hover">
+          <text class="profile-name">{{item.displayName}} · {{item.managed ? '我维护' : '家人授权'}}</text>
+          <text class="pick-meta">查看 ›</text>
+        </view>
+        <view wx:if="{{!familyPlanProfiles.length}}" class="profile-empty" bindtap="goFamilyAuth">
+          暂无可查看的家人档案，去家庭与照护授权 ›
+        </view>
+      </view>
 
       <view class="steps">
         <text class="step {{stage === 1 ? 'step--on' : ''}}">1 提交资料</text>
         <text class="step-sep">›</text>
         <text class="step {{stage === 2 ? 'step--on' : ''}}">2 核对草稿</text>
         <text class="step-sep">›</text>
-        <text class="step {{stage === 3 ? 'step--on' : ''}}">3 确认{{purpose === 'family' ? '计划码' : '保存'}}</text>
+        <text class="step {{stage === 3 ? 'step--on' : ''}}">3 {{purpose === 'family' && !targetManaged ? '确认发送' : '确认保存'}}</text>
       </view>
 
       <view class="card">
@@ -104,7 +121,7 @@
         </view>
       </view>
 
-      <view class="card" wx:if="{{purpose === 'own'}}">
+      <view id="own-profile" class="card" wx:if="{{purpose === 'own'}}">
         <text class="card-title">本人用药档案</text>
         <view
           wx:for="{{profiles}}"
@@ -123,22 +140,42 @@
       </view>
 
       <view class="card" wx:if="{{purpose === 'family'}}">
-        <text class="card-title">指定接收账号</text>
-        <input
-          class="field-input" placeholder-class="ph"
-          value="{{recipientUsername}}"
-          placeholder="填写已注册的登录用户名"
-          maxlength="64"
-          bindinput="onRecipientInput"
-        />
-        <text class="field-hint">对方在小程序「家庭计划码」里输入码并确认后，才会创建计划；不会向你开放对方的档案。</text>
+        <text class="card-title">为哪位家人录入</text>
+
+        <block wx:if="{{careProfiles.length}}">
+          <view
+            wx:for="{{careProfiles}}"
+            wx:key="id"
+            class="profile-row {{targetProfileId === item.id ? 'profile-row--on' : ''}}"
+            data-id="{{item.id}}"
+            data-name="{{item.displayName}}"
+            bindtap="chooseCareProfile"
+          >
+            <text class="profile-name">{{item.displayName}} · {{item.managed ? '仅存原档案' : '发送给本人'}}</text>
+            <view class="check {{targetProfileId === item.id ? 'check--on' : ''}}"></view>
+          </view>
+          <text class="field-hint">{{targetManaged ? '目前由你负责提醒。可稍后在「家庭与照护授权」中转交档案，勾选计划并选择是否开启提醒。' : '计划将发给家人，家人确认后按所选设置启用提醒。'}}</text>
+        </block>
+
+        <view wx:else class="profile-empty" bindtap="goFamilyAuth">
+          <text>还没有可代建计划的家人，先去「家庭与照护」申请授权 ›</text>
+        </view>
       </view>
 
       <view class="card" wx:if="{{sourceType !== 'MANUAL'}}">
         <text class="card-title">{{currentMethod.name}}资料</text>
-        <text class="field-hint">{{sourceHint}}</text>
+        <text class="field-hint {{sourceType === 'VOICE' ? 'voice-intro' : ''}}">{{sourceHint}}</text>
 
         <view class="voice-box" wx:if="{{sourceType === 'VOICE'}}">
+          <view class="voice-guide">
+            <view class="voice-prompt"><text class="voice-label">药名用量</text><text>药叫什么？每次用多少？带上单位。</text></view>
+            <view class="voice-prompt"><text class="voice-label">服药时间</text><text>几点服用？有饭前、饭后或睡前要求吗？</text></view>
+            <view class="voice-prompt"><text class="voice-label">日期周期</text><text>哪天开始？每天服还是每隔几天服？共几天？</text></view>
+          </view>
+          <view class="voice-example">
+            <text class="voice-label">说法示例（仅演示格式）</text>
+            <text>“示例药片，每次一片，饭后服。从一月五日开始，每天早上八点和晚上六点各一次，连续七天。”</text>
+          </view>
           <view
             class="voice-btn {{recording ? 'voice-btn--on' : ''}}"
             bindtouchstart="startRecord"
@@ -151,9 +188,9 @@
               <view class="wave-bar wave-bar--2"></view>
               <view class="wave-bar wave-bar--3"></view>
             </view>
-            <text class="voice-text">{{recording ? (recordCancel ? '松开取消' : '松开发送 · ' + recordSeconds + 's') : (transcribing ? '正在转文字…' : '按住 说话')}}</text>
+            <text class="voice-text">{{recording ? (recordCancel ? '松开取消' : '松开转文字 · ' + recordSeconds + 's') : (transcribing ? '正在转文字…' : '按住 说话')}}</text>
           </view>
-          <text class="voice-hint">松手转成文字并回填下面的输入框，核对后再提取。上滑取消，最长 60 秒。</text>
+          <text class="voice-hint">上滑取消，每段最长 60 秒。松开转文字，可再按住补充。</text>
         </view>
 
         <view class="image-box" wx:if="{{imageMode}}">
@@ -175,6 +212,7 @@
           placeholder="{{imageMode ? '可补充本张图片的说明（选填）' : sourceType === 'VOICE' ? '语音识别的文字会显示在这里，请核对药名、剂量和时间' : '粘贴用药资料或用药聊天记录'}}"
         />
         <view class="count-row"><text>{{textCount}}/12000</text></view>
+        <text wx:if="{{sourceType === 'VOICE'}}" class="field-hint voice-intro">先核对文字，再提取草稿。每盒（袋）的数量和单位、盒（袋）数及有效期，请对照包装在草稿中填写。</text>
 
         <view class="consent" bindtap="toggleConsent">
           <view class="check {{consent ? 'check--on' : ''}}"></view>
@@ -292,19 +330,17 @@
             <text class="field-hint">多数药每天服，留空即可；需要隔天或更久时再填，1 为每天、2 为隔天。</text>
           </view>
 
-          <view class="stock-toggle" data-index="{{ci}}" bindtap="toggleStock">
-            <text class="stock-toggle-label">库存与有效期（选填）</text>
-            <text class="stock-toggle-action">{{item.stockOpen ? '收起' : '补充'}}</text>
-          </view>
-          <view class="stock-body" wx:if="{{item.stockOpen}}">
+          <view id="stock-{{ci}}" class="stock-toggle">库存与有效期</view>
+          <view class="stock-body">
+            <text wx:if="{{inventoryError && inventoryErrorIndex === ci}}" class="draft-feedback draft-feedback--failed">{{inventoryError}}</text>
             <view class="stock-note">填每盒（袋）规格与盒（袋）数，合计自动换算成片/粒；统计按合计扣减并在到期前预警。</view>
             <view class="stock-note" wx:if="{{item.doseAmount}}">每次剂量：{{item.doseAmount}} {{item.doseUnit || '片'}}（在上方「用法用量」修改）</view>
             <view class="stock-note" wx:else>先在上方「用法用量」填写一次剂量，剩余量的估算会更准确。</view>
             <view class="stock-field">
               <text class="stock-field-label">每盒 / 袋规格</text>
               <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.packageSize}}" data-index="{{ci}}" data-field="packageSize" bindinput="onStockInput" placeholder="如 24" maxlength="8" />
-              <picker class="stock-unit-picker" range="{{doseUnits}}" value="{{item.quantityUnitIndex}}" data-index="{{ci}}" bindchange="onQuantityUnitChange">
-                <view class="stock-unit">{{item.quantityUnit || item.doseUnit || '片'}}<text class="stock-unit-arrow">▾</text></view>
+              <picker class="stock-unit-picker" range="{{stockUnits}}" value="{{item.quantityUnitIndex}}" data-index="{{ci}}" bindchange="onQuantityUnitChange">
+                <view class="stock-unit">{{item.quantityUnit || '选单位'}}<text class="stock-unit-arrow">▾</text></view>
               </picker>
             </view>
             <view class="stock-field">
@@ -317,7 +353,7 @@
               <text wx:else class="stock-total-hint">填规格与盒（袋）数后自动计算</text>
             </view>
             <view class="stock-date">
-              <picker class="stock-date-picker" mode="date" value="{{item.expiryDate}}" start="{{today}}" data-index="{{ci}}" bindchange="onExpiry">
+              <picker class="stock-date-picker" mode="date" value="{{item.expiryDate}}" data-index="{{ci}}" bindchange="onExpiry">
                 <view class="field-input {{item.expiryDate ? '' : 'field-input--empty'}}">{{item.expiryDate || '选择有效期（药盒上的到期日）'}}</view>
               </picker>
               <text wx:if="{{item.expiryDate}}" class="stock-date-clear" data-index="{{ci}}" catchtap="clearExpiry">清空</text>
@@ -326,7 +362,7 @@
 
           <view class="consent" wx:if="{{!item.medicineId}}" data-index="{{ci}}" bindtap="toggleOtc">
             <view class="check {{item.customOtcConfirmed ? 'check--on' : ''}}"></view>
-            <text class="consent-text">已核对该药属于非处方药；目录外录入不会发布为公共药品资料</text>
+            <text class="consent-text">已核对药品名称与原始资料；目录外录入不会发布为公共药品资料</text>
           </view>
         </view>
 
@@ -342,9 +378,44 @@
             : '先保存计划，不发送提醒；之后可在「我的用药计划」里开启。'}}</text>
         </view>
 
-        <view class="primary-btn {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">
-          {{purpose === 'family' ? '核对并生成家庭计划码' : (startReminder ? '核对并保存用药计划' : '核对并保存（暂不提醒）')}}
+        <view class="reminder-choice" wx:if="{{purpose === 'family' && !targetManaged && targetProfileId}}">
+          <text class="reminder-choice-title">{{replacement ? '替换旧计划' : '补充新计划'}}</text>
+          <text class="reminder-choice-hint">{{replacement ? '被替换的计划为 ' + replacement.label + '。接收人确认后才切换。' : '保留原有计划和提醒。'}}</text>
         </view>
+        <view class="reminder-choice" wx:if="{{purpose === 'family'}}">
+          <text class="reminder-choice-title">提醒设置</text>
+          <view
+            class="reminder-option {{!startReminder ? 'reminder-option--on' : ''}}"
+            data-value="off"
+            bindtap="chooseReminder"
+          >
+            <view class="radio {{!startReminder ? 'radio--on' : ''}}"></view>
+            <view class="reminder-copy">
+              <text class="reminder-option-label">仅用药计划，暂不开启提醒</text>
+              <text class="reminder-option-hint">{{targetManaged ? '保存到家属档案，暂不提醒你。' : '家人确认后仅保存计划，可稍后开启提醒。'}}</text>
+            </view>
+          </view>
+          <view
+            class="reminder-option {{startReminder ? 'reminder-option--on' : ''}}"
+            data-value="on"
+            bindtap="chooseReminder"
+          >
+            <view class="radio {{startReminder ? 'radio--on' : ''}}"></view>
+            <view class="reminder-copy">
+              <text class="reminder-option-label">用药计划，并按计划开启提醒</text>
+              <text class="reminder-option-hint">{{targetManaged ? '保存后由你接收提醒并记录，家人无需注册。' : '家人确认接收后开始提醒。'}}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="action-row {{reserveOrb ? 'save-with-ai' : ''}}">
+          <button class="secondary-btn" bindtap="saveDraft" disabled="{{busy}}" loading="{{draftSaving}}">{{draftSaving ? '保存中…' : '保存为草稿'}}</button>
+          <view wx:if="{{purpose === 'family'}}" class="primary-btn action-primary {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">{{targetManaged ? '保存到被照护档案' : '确认并发送给被照护人'}}</view>
+          <view wx:else class="primary-btn action-primary {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">
+            {{startReminder ? '保存并应用计划提醒' : '核对并保存（暂不提醒）'}}
+          </view>
+        </view>
+        <text wx:if="{{draftFeedback}}" class="draft-feedback {{draftFailed ? 'draft-feedback--failed' : ''}}">{{draftFeedback}}</text>
         <text class="foot-note">识别只生成草稿，计划以你的核对结果为准。不会把说明书通用用法自动认定为个人用药方案。</text>
       </block>
     </block>
@@ -408,3 +479,9 @@
     </view>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PLAN" scope="{{purpose}}"
+  profile-id="{{purpose === 'family' ? (boundTargetId || targetProfileId) : profileId}}"
+  profile-name="{{purpose === 'family' ? targetProfileName : ownProfileName}}"
+  voice-busy="{{recording || transcribing}}"
+  bind:floatlayout="onFloatLayout" />

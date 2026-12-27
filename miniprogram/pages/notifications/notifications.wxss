@@ -1,0 +1,160 @@
+.head {
+  margin: 6rpx 6rpx 24rpx;
+}
+
+.head-sub {
+  margin-top: 6rpx;
+  font-size: 23rpx;
+  color: #8a919e;
+}
+
+.read-all {
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  background: #e8f1fe;
+  color: #2f7bf6;
+  font-size: 24rpx;
+}
+
+.error-card {
+  border-left: 6rpx solid #f0a35e;
+}
+
+.error-title {
+  display: block;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.error-tip {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.retry-btn {
+  margin-top: 22rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  font-size: 26rpx;
+}
+
+.loading-card {
+  text-align: center;
+  padding: 60rpx 28rpx;
+}
+
+.msg {
+  margin-bottom: 18rpx;
+}
+
+.msg--unread {
+  border-left: 6rpx solid #2f7bf6;
+}
+
+.msg-top {
+  align-items: flex-start;
+}
+
+.msg-title-wrap {
+  display: flex;
+  align-items: center;
+}
+
+.msg-title {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: #16191f;
+  line-height: 1.4;
+}
+
+.dot {
+  width: 14rpx;
+  height: 14rpx;
+  margin-left: 12rpx;
+  border-radius: 50%;
+  background: #f0a35e;
+  flex-shrink: 0;
+}
+
+.msg-time {
+  margin-left: 16rpx;
+  font-size: 21rpx;
+  color: #a1a8b4;
+  flex-shrink: 0;
+}
+
+.msg-body {
+  display: block;
+  margin-top: 14rpx;
+  font-size: 25rpx;
+  line-height: 1.65;
+  color: #5b6474;
+  word-break: break-all;
+}
+
+.msg-foot {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.msg-state {
+  font-size: 21rpx;
+  color: #a1a8b4;
+}
+
+.msg-mark {
+  font-size: 23rpx;
+  color: #2f7bf6;
+}
+
+.msg-foot-right {
+  display: flex;
+  align-items: center;
+}
+
+.msg-foot-right .msg-mark {
+  margin-right: 20rpx;
+}
+
+.msg-action {
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #2f7bf6;
+}
+
+.empty {
+  text-align: center;
+  padding: 90rpx 28rpx;
+}
+
+.empty-icon {
+  width: 110rpx;
+  height: 110rpx;
+  margin: 0 auto 24rpx;
+  border-radius: 34rpx;
+  background: #eef2f8;
+  color: #8a919e;
+  font-size: 42rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.empty-title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #5b6474;
+}
+
+.empty-tip {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: #a1a8b4;
+}

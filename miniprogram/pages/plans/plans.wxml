@@ -1,80 +1,30 @@
 <view class="page plans-page">
-  <view class="card tip-card">
-    <text class="h2">按计划管理</text>
-    <text class="tiny muted">这里列出当前档案仍在服的计划。改时间点或周期会重算排期：缺失的剂次补上，多余的作废，已确认过的记录原样保留。</text>
-  </view>
-
-  <view wx:if="{{loading}}" class="empty">正在加载…</view>
-  <view wx:elif="{{!plans.length}}" class="empty">暂无可调整的在服计划</view>
-
-  <view wx:for="{{plans}}" wx:key="planId" class="card plan-card">
-    <view class="between plan-head" data-index="{{index}}" bindtap="toggle">
-      <view class="grow">
-        <text class="h2">{{item.medicineName}}</text>
-        <text class="plan-sub">{{item.dosageText}} · {{item.frequencyText}}</text>
-        <text class="plan-sub">服药时间 {{item.timesText}}</text>
-        <text class="plan-sub">开始 {{item.startDate || '—'}} · 待处理 {{item.taskCount}} 个剂次</text>
-      </view>
-      <text class="expand-text">{{item.expanded ? '收起' : '调整'}}</text>
+  <view wx:if="{{loading}}" class="empty">读取计划中…</view>
+    <view wx:if="{{revisionForm}}" class="card stock-edit">
+      <view class="stock-row"><text class="h2">编辑计划</text><text class="link" bindtap="cancelRevision">取消编辑</text></view>
+      <text class="stock-tip" wx:if="{{detail.shared}}">保存后由接收人在消息中心核对。确认后才更新未来安排，原服药记录保留。</text>
+      <text class="stock-tip" wx:else>保存后更新未来安排，保留历史记录。</text>
+      <view class="stock-row"><text>药品名称</text><input disabled="{{managing}}" type="text" placeholder="药品名称" value="{{revisionForm.medicineName}}" data-field="medicineName" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>用法用量</text><input disabled="{{managing}}" type="text" placeholder="用法用量" value="{{revisionForm.dosageText}}" data-field="dosageText" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>单次剂量</text><input disabled="{{managing}}" type="digit" placeholder="单次剂量" value="{{revisionForm.doseAmount}}" data-field="doseAmount" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>剂量单位</text><input disabled="{{managing}}" type="text" placeholder="剂量单位" value="{{revisionForm.doseUnit}}" data-field="doseUnit" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>服药时间</text><input disabled="{{managing}}" type="text" placeholder="如 08:00、18:00" value="{{revisionForm.times}}" data-field="times" bindinput="changeRevision"/></view>
+      <picker mode="date" disabled="{{managing}}" value="{{revisionForm.startDate}}" data-field="startDate" bindchange="changeRevision"><view class="stock-row"><text>开始日期</text><text class="link">{{revisionForm.startDate || '请选择'}} ›</text></view></picker>
+      <view class="stock-row"><text>持续天数</text><input disabled="{{managing}}" type="number" placeholder="持续天数" value="{{revisionForm.durationDays}}" data-field="durationDays" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>间隔天数</text><input disabled="{{managing}}" type="number" placeholder="间隔天数" value="{{revisionForm.intervalDays}}" data-field="intervalDays" bindinput="changeRevision"/></view>
+      <block wx:if="{{changingMedicine}}">
+        <text class="stock-tip">更换药品后新旧库存分开，原计划及药盒保留在历史中。请核对新药品的用法与剂量。</text>
+      <view class="stock-row"><text>每盒规格</text><input disabled="{{managing}}" type="digit" placeholder="每盒规格" value="{{revisionForm.packageSize}}" data-field="packageSize" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>库存单位</text><input disabled="{{managing}}" type="text" placeholder="库存单位" value="{{revisionForm.quantityUnit}}" data-field="quantityUnit" bindinput="changeRevision"/></view>
+      <view class="stock-row"><text>盒数</text><input disabled="{{managing}}" type="number" placeholder="盒数" value="{{revisionForm.packageCount}}" data-field="packageCount" bindinput="changeRevision"/></view>
+      <picker mode="date" disabled="{{managing}}" value="{{revisionForm.expiryDate}}" data-field="expiryDate" bindchange="changeRevision"><view class="stock-row"><text>有效期</text><text class="link">{{revisionForm.expiryDate || '请选择'}} ›</text></view></picker>
+        <view class="stock-row">已按原始资料核对新药品<switch checked="{{revisionForm.customOtcConfirmed}}" disabled="{{managing}}" data-field="customOtcConfirmed" bindchange="changeRevision"/></view>
+      </block>
+      <button class="btn btn--primary {{reserveOrb ? 'ai-orb-space' : ''}}" disabled="{{managing}}" loading="{{managing}}" bindtap="saveRevision">{{detail.shared ? '提交接收人确认' : '保存计划'}}</button>
     </view>
-
-    <view wx:if="{{item.expanded}}" class="edit">
-      <text class="edit-label">服药时间点（多个用逗号分隔）</text>
-      <input
-        class="input"
-        value="{{item.editTimes}}"
-        placeholder="08:00,20:00"
-        data-index="{{index}}"
-        bindinput="onTimesInput"
-      />
-
-      <view class="edit-row">
-        <view class="grow">
-          <text class="edit-label">持续天数（1~365）</text>
-          <input
-            class="input"
-            type="number"
-            value="{{item.editDuration}}"
-            data-index="{{index}}"
-            bindinput="onDurationInput"
-          />
-        </view>
-        <view class="grow">
-          <text class="edit-label">间隔天数（1~30）</text>
-          <input
-            class="input"
-            type="number"
-            value="{{item.editInterval}}"
-            data-index="{{index}}"
-            bindinput="onIntervalInput"
-          />
-        </view>
-      </view>
-
-      <view class="edit-actions">
-        <button class="btn btn--primary btn--sm" data-index="{{index}}" catchtap="saveTimes">保存时间点</button>
-        <button class="btn btn--ghost btn--sm" data-index="{{index}}" catchtap="saveCycle">保存周期</button>
-      </view>
-      <button
-        wx:if="{{!item.paused}}"
-        class="btn btn--ghost btn--sm btn--full"
-        data-index="{{index}}"
-        data-mode="pause"
-        catchtap="pauseResume"
-      >暂停提醒（可恢复）</button>
-      <button
-        wx:else
-        class="btn btn--primary btn--sm btn--full"
-        data-index="{{index}}"
-        data-mode="resume"
-        catchtap="pauseResume"
-      >恢复提醒</button>
-      <button class="btn btn--danger btn--sm btn--full" data-index="{{index}}" catchtap="stopPlan">停止计划</button>
-    </view>
-  </view>
-
-  <view class="foot-note">
-    <text>停止计划是软删除：已发生的服药记录不会被抹掉，可在「过往计划」里查看与溯源。</text>
-    <text>处方药与特殊管理药品计划不在此处开放调整。</text>
-  </view>
+  <view wx:if="{{stockError}}" class="stock-alert">{{stockError}}</view>
+  <button wx:if="{{!loading && !revisionForm && stockError}}" bindtap="load" class="btn btn--ghost">重新读取</button>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="PLANS" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

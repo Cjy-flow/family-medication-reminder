@@ -28,43 +28,115 @@
   color: #2f6fd0;
 }
 
-/* ---------------- 档案卡片 ---------------- */
-.pcard {
-  padding: 30rpx 30rpx 26rpx;
-  border-radius: 20rpx;
+/* ---------------- 成员横滑条 ---------------- */
+.member-strip {
+  width: 100%;
+  margin-bottom: 18rpx;
+  white-space: nowrap;
 }
 
-.pcard--hover {
-  background: #fafcff;
-}
-
-.pcard + .pcard {
-  margin-top: 22rpx;
-}
-
-.pcard-head {
+.member-list {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
 }
 
-.pcard-name-row {
+.member {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  width: 132rpx;
+  margin-right: 16rpx;
+}
+
+.member-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 50%;
+  background: #e8edf5;
+  font-size: 36rpx;
+  font-weight: 600;
+  color: #6b7789;
+  border: 4rpx solid transparent;
+  box-sizing: border-box;
+}
+
+.member--active .member-avatar {
+  background: #2f7bf6;
+  color: #ffffff;
+  border-color: #c9dcff;
+}
+
+.member--add .member-avatar {
+  background: #f4f6f9;
+  border: 2rpx dashed #c2ccda;
+  color: #8a919e;
+  font-size: 40rpx;
+}
+
+.member--hover .member-avatar {
+  opacity: 0.82;
+}
+
+.member-name {
+  margin-top: 8rpx;
+  max-width: 124rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 23rpx;
+  color: #5c6472;
+  text-align: center;
+}
+
+.member--active .member-name {
+  color: #2f7bf6;
+  font-weight: 600;
+}
+
+/* ---------------- 分区标题 ---------------- */
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 30rpx 6rpx 14rpx;
+}
+
+.section-name {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #2b3038;
+}
+
+.section-actions {
   display: flex;
   align-items: center;
 }
 
-.pcard-name {
-  font-size: 34rpx;
-  font-weight: 600;
-  color: #16191f;
-  margin-right: 14rpx;
+.section-action {
+  font-size: 24rpx;
+  color: #2f7bf6;
 }
 
-.pcard-sub {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: #8a919e;
+.section-action--divider {
+  margin-left: 18rpx;
+  padding-left: 18rpx;
+  border-left: 1rpx solid #d8dde6;
+}
+
+/* ---------------- 卡片 ---------------- */
+.card {
+  margin: 0 4rpx;
+  padding: 26rpx 28rpx;
+  border-radius: 20rpx;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
 }
 
 .chip {
@@ -83,9 +155,45 @@
   color: #2f7bf6;
 }
 
-.chip--status {
-  margin-top: 4rpx;
-  border: 1rpx solid #d8dde6;
+/* 分区 1：当前成员 */
+.profile-head {
+  display: flex;
+  align-items: center;
+  padding-bottom: 20rpx;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.profile-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 88rpx;
+  height: 88rpx;
+  margin-right: 20rpx;
+  border-radius: 50%;
+  background: #eaf2ff;
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #2f7bf6;
+}
+
+.profile-name-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 8rpx;
+}
+
+.profile-name {
+  margin-right: 14rpx;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.profile-sub {
+  display: block;
+  font-size: 23rpx;
   color: #8a919e;
 }
 
@@ -93,8 +201,6 @@
   display: flex;
   align-items: flex-start;
   margin-top: 18rpx;
-  padding-top: 18rpx;
-  border-top: 1rpx solid #f2f4f7;
 }
 
 .kv-label {
@@ -112,46 +218,161 @@
   color: #16191f;
 }
 
-/* 创建原因可能是一整句，右对齐会折成锯齿状，这里允许换行并保持左对齐边界 */
-.kv-value--wrap {
-  text-align: right;
-  line-height: 1.6;
-  word-break: break-all;
-}
-
-.pcard-actions {
+/* 分区 2：药品列表 */
+.med-row {
   display: flex;
   align-items: center;
-  gap: 18rpx;
-  margin-top: 24rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #f2f4f7;
 }
 
-.pbtn {
-  padding: 0 26rpx;
-  height: 60rpx;
-  line-height: 58rpx;
+.med-row:first-child {
+  padding-top: 4rpx;
+}
+
+.med-row:last-child {
+  border-bottom: none;
+  padding-bottom: 4rpx;
+}
+
+.med-row--hover {
+  background: #fafcff;
+}
+
+.med-name {
+  display: block;
+  font-size: 27rpx;
+  color: #16191f;
+}
+
+.med-meta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #9aa1ac;
+}
+
+.med-right {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.med-expiry {
+  margin-right: 12rpx;
+  font-size: 22rpx;
+  color: #8a919e;
+}
+
+.med-expiry--urgent {
+  color: #e54545;
+}
+
+.med-expiry--empty {
+  color: #b6bcc6;
+}
+
+.fchev {
+  flex-shrink: 0;
+  width: 14rpx;
+  height: 14rpx;
+  margin-left: 8rpx;
+  border-right: 3rpx solid #c2c8d2;
+  border-bottom: 3rpx solid #c2c8d2;
+  transform: rotate(-45deg);
+}
+
+/* 分区 3：预警 */
+.warn-row {
+  display: flex;
+  align-items: center;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.warn-row:last-child {
+  border-bottom: none;
+  padding-bottom: 4rpx;
+}
+
+.warn-days {
+  flex-shrink: 0;
+  min-width: 96rpx;
+  margin-right: 18rpx;
+  padding: 8rpx 0;
   border-radius: 8rpx;
-  border: 1rpx solid transparent;
-  font-size: 25rpx;
+  background: #f4f8ff;
+  font-size: 23rpx;
+  color: #2f7bf6;
   text-align: center;
 }
 
-.pbtn--current {
-  border-color: #d6e4fb;
-  background: #f4f8ff;
-  color: #9dbcf5;
+.warn-days--urgent {
+  background: #fff0f0;
+  color: #e54545;
 }
 
-.pbtn--primary {
-  border-color: #2f7bf6;
-  background: #2f7bf6;
-  color: #ffffff;
+.warn-name {
+  display: block;
+  font-size: 26rpx;
+  color: #16191f;
 }
 
-.pbtn--plain {
-  border-color: #d8dde6;
-  background: #ffffff;
-  color: #3a4048;
+.warn-meta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #9aa1ac;
+}
+
+/* 分区 4：病史与过敏史 */
+.health-row {
+  display: flex;
+  align-items: center;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid #f2f4f7;
+}
+
+.health-row:last-child {
+  border-bottom: none;
+  padding-bottom: 4rpx;
+}
+
+.health-label {
+  flex-shrink: 0;
+  width: 150rpx;
+  font-size: 25rpx;
+  color: #8a919e;
+}
+
+.health-value {
+  flex: 1;
+  min-width: 0;
+  margin-right: 12rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 25rpx;
+  color: #16191f;
+}
+
+.health-value--empty {
+  color: #b6bcc6;
+}
+
+.section-empty {
+  padding: 36rpx 10rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #9aa1ac;
+}
+
+.empty {
+  padding: 100rpx 40rpx;
+  text-align: center;
+  font-size: 27rpx;
+  color: #9aa1ac;
 }
 
 /* ---------------- 固定底栏 ---------------- */
@@ -187,3 +408,9 @@
   font-size: 34rpx;
   line-height: 1;
 }
+
+.draft-list { margin-bottom: 24rpx; padding: 12rpx 24rpx; background: #fff; border-radius: 22rpx; }
+.draft-heading { padding: 12rpx 0; color: #47566c; font-size: 26rpx; }
+.draft-row { display: flex; align-items: center; gap: 14rpx; min-height: 82rpx; color: #075ecf; font-size: 24rpx; }
+.draft-name { flex: 1; min-width: 0; color: #172840; font-size: 28rpx; overflow-wrap: break-word; }
+.draft-badge { padding: 5rpx 12rpx; border-radius: 12rpx; background: #eaf2ff; }

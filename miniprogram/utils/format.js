@@ -105,9 +105,9 @@ function recordActionText(action) {
 const AUTHORIZATION_LABELS = {
   VIEW_PROFILE: '查看档案',
   VIEW_REMINDERS: '查看提醒',
-  ADD_OTC_REMINDER: '代录非处方药',
+  ADD_OTC_REMINDER: '代录用药计划',
   EDIT_OWN_REMINDER: '调整计划',
-  DELETE_OWN_REMINDER: '停止计划',
+  DELETE_OWN_REMINDER: '停止或撤回计划',
   CONFIRM_MEDICATION: '确认服药',
   VIEW_MEDICATION_RECORDS: '查看记录',
   MANAGE_EMERGENCY_CONTACT: '紧急联系人'
@@ -117,7 +117,36 @@ function authorizationLabels(codes) {
   return (codes || []).map((code) => AUTHORIZATION_LABELS[code] || code)
 }
 
+/* ---------------- 档案字段常量（与后端 V39 / ProfileDtos 保持一致） ---------------- */
+/** 档案类型只保留本人型与被照护型 */
+const PROFILE_TYPE_LABELS = { SELF: '本人型', DEPENDENT: '照护型' }
+
+/** 性别：只有男/女，可空表示未填写 */
+const GENDER_OPTIONS = [{ key: 'MALE', label: '男' }, { key: 'FEMALE', label: '女' }]
+const GENDER_LABELS = { MALE: '男', FEMALE: '女' }
+
+/** 被照护家属关系（15 项），码值与数据库 CHECK、后端 @Pattern 一致 */
+const DEPENDENT_RELATION_OPTIONS = [
+  { key: 'FATHER', label: '爸爸' }, { key: 'MOTHER', label: '妈妈' },
+  { key: 'HUSBAND', label: '老公' }, { key: 'WIFE', label: '老婆' },
+  { key: 'SON', label: '儿子' }, { key: 'DAUGHTER', label: '女儿' },
+  { key: 'OLDER_BROTHER', label: '哥哥' }, { key: 'YOUNGER_BROTHER', label: '弟弟' },
+  { key: 'OLDER_SISTER', label: '姐姐' }, { key: 'YOUNGER_SISTER', label: '妹妹' },
+  { key: 'PATERNAL_GRANDFATHER', label: '爷爷' }, { key: 'PATERNAL_GRANDMOTHER', label: '奶奶' },
+  { key: 'MATERNAL_GRANDFATHER', label: '外公' }, { key: 'MATERNAL_GRANDMOTHER', label: '外婆' },
+  { key: 'OTHER', label: '其他' }
+]
+const DEPENDENT_RELATION_LABELS = DEPENDENT_RELATION_OPTIONS.reduce((map, item) => {
+  map[item.key] = item.label
+  return map
+}, {})
+
 module.exports = {
+  PROFILE_TYPE_LABELS,
+  GENDER_OPTIONS,
+  GENDER_LABELS,
+  DEPENDENT_RELATION_OPTIONS,
+  DEPENDENT_RELATION_LABELS,
   todayStr,
   parse,
   timeText,

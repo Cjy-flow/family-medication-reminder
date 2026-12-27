@@ -1,0 +1,89 @@
+/* 全部定位都用逻辑 px。透明拖动层放行页面点击与滚动，只有原生球自己接收手势。 */
+.ball-area { position: fixed; z-index: 9000; pointer-events: none; }
+.ball {
+  pointer-events: auto; touch-action: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+  background: linear-gradient(145deg, #539dff 0%, #246cfa 56%, #1057db 100%);
+  box-shadow: 0 8rpx 26rpx rgba(20,83,191,.34); border: 2rpx solid #fff;
+  color: #fff; font-size: 24rpx; font-weight: 700; line-height: 1;
+}
+
+.window { position: fixed; z-index: 8999; top: 0; left: 0; pointer-events: auto; }
+.window-card {
+  position: relative; display: flex; flex-direction: column; box-sizing: border-box;
+  overflow: hidden; background: #fff; color: #172c49; padding: 14px 0;
+  border-radius: 24rpx; border: 1rpx solid #e9eef6;
+  box-shadow: 0 18rpx 56rpx rgba(23,53,103,.24), 0 4rpx 14rpx rgba(23,53,103,.10);
+  opacity: 0; transform: scale(.96); transition: opacity .18s ease, transform .18s ease;
+}
+.window-card.visible { opacity: 1; transform: scale(1); }
+.grip { position: absolute; height: 14px; width: 34px; touch-action: none; }
+.grip-top, .grip-bottom { width: auto; left: 34px; right: 34px; }
+.grip-top, .grip-tl { top: 0; }
+.grip-bottom, .grip-bl, .grip-br { bottom: 0; }
+.grip-br { right: 0; }
+.grip-tl, .grip-bl { left: 0; }
+.grip-top::after, .grip-bottom::after {
+  content: ''; display: block; margin: 5px auto; height: 4px; width: 36px;
+  background: #ced8e7; border-radius: 2px;
+}
+.grip-tl::after, .grip-bl::after, .grip-br::after {
+  content: ''; position: absolute; width: 10px; height: 7px; border: solid #bdcbe0;
+}
+.grip-tl::after { left: 6px; top: 4px; border-width: 2px 0 0 2px; border-top-left-radius: 7px; }
+.grip-bl::after { left: 6px; bottom: 4px; border-width: 0 0 2px 2px; border-bottom-left-radius: 7px; }
+.grip-br::after { right: 6px; bottom: 4px; border-width: 0 2px 2px 0; border-bottom-right-radius: 7px; }
+
+.topbar, .top-actions, .notice, .context { display: flex; align-items: center; }
+.topbar { flex: none; height: 40px; padding: 0 9px 4px; border-bottom: 1px solid #eef2f8; }
+.top-actions { flex: none; width: 70px; justify-content: space-between; }
+.heading {
+  flex: 1; min-width: 0; color: #20304a; font-size: 15px; font-weight: 600; text-align: center;
+  line-height: 40px; touch-action: none; white-space: nowrap;
+}
+.tool {
+  display: flex; justify-content: center; align-items: center; width: 32px; height: 32px;
+  margin: 0; padding: 0; color: #64758f; font-size: 17px; line-height: 1; background: transparent;
+}
+.tool::after { border: none; }
+.history, .new { border-radius: 9px; background: #f4f6fa; border: 1px solid #edf1f6; }
+.lines, .lines::before, .lines::after, .plus, .plus::after {
+  display: block; content: ''; width: 14px; height: 1px; background: currentColor;
+}
+.lines { width: 8px; margin-right: 6px; }
+.lines::before { transform: translateY(-4px); }
+.lines::after { transform: translateY(3px); }
+.plus::after { transform: rotate(90deg); }
+.close { font-size: 22px; font-weight: 400; }
+.body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.context { flex: none; height: 29px; padding: 0 12px; color: #52657e; font-size: 12px; }
+.scope, .history-title view { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scope.active { color: #205cb6; }
+.action { color: #155ccb; margin-left: 12px; line-height: 28px; flex: none; }
+.compact .context { height: 24px; }
+.compact .topbar { height: 34px; }
+.compact .heading { line-height: 34px; }
+.history-drawer {
+  position: absolute; top: 0; bottom: 0; left: 0; right: 0; display: flex; flex-direction: column;
+  background: white; z-index: 3; transform: translateX(-100%); pointer-events: none;
+  transition: transform .2s ease;
+}
+.history-drawer.shown { transform: translateX(0); pointer-events: auto; }
+.history-title text { flex: none; padding-left: 10px; }
+.history-feed, .window-feed { flex: 1 1 auto; height: 0; min-height: 0; background: #fff; }
+.guide { margin: 16rpx 20rpx 0; padding: 14rpx 18rpx; background: #f7f9fc; border-radius: 14rpx; font-size: 21rpx; line-height: 32rpx; color: #748094; }
+.profile { font-size: 24rpx; font-weight: 600; color: #2a3d5c; margin-bottom: 4rpx; }
+.row { display: flex; padding: 10rpx 22rpx; }
+.user { flex-direction: column; align-items: flex-end; }
+.bubble { white-space: pre-wrap; word-break: break-all; border-radius: 22rpx 22rpx 22rpx 8rpx; background: #f3f6fa; font-size: 26rpx; line-height: 38rpx; padding: 14rpx 20rpx; max-width: 84%; }
+.user .bubble { color: #fff; background: #2f7bf6; border-radius: 22rpx 22rpx 8rpx 22rpx; }
+.anchor { height: 8rpx; }
+.notice { justify-content: space-between; padding: 8rpx 20rpx; color: #994216; background: #fff5eb; font-size: 21rpx; }
+.retry { color: #155ccb; padding-left: 16rpx; flex: none; }
+.photo { width: 200rpx; height: 160rpx; border-radius: 18rpx; margin-bottom: 8rpx; }
+.dock { flex: none; display: block; }
+
+.history-title { display: flex; justify-content: space-between; padding: 18rpx 24rpx; font-size: 24rpx; color: #52657e; border-bottom: 1rpx solid #edf1f7; }
+.history-title text { color: #2262bd; }
+.past { padding: 20rpx 24rpx; border-bottom: 1rpx solid #edf1f7; font-size: 26rpx; color: #243147; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.past.is-pinned { color: #2f7bf6; font-weight: 600; }

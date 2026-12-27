@@ -35,3 +35,6 @@
 
   <view wx:else class="empty">还没有服药记录</view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="RECORDS" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

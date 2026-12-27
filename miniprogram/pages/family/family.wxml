@@ -1,66 +1,277 @@
 <view class="page">
+  <view class="card relation" wx:if="{{receipt}}">
+    <text class="name">{{receipt.profileName}} · {{historical ? '已接收' : receipt.startReminder ? '提醒已开启' : receipt.hasPlanBundle ? '已接收，暂未开启提醒' : '已授权'}}</text>
+    <button class="sheet-btn" bindtap="viewReceipt">{{receipt.startReminder ? '查看用药提醒' : receipt.hasPlanBundle ? '查看用药计划' : '查看已接收档案'}}</button>
+  </view>
   <view class="intro">
     <text class="intro-title">家庭照护授权</text>
-    <text class="intro-sub">家属使用普通账号，经你授权后只能查看指定档案的用药提醒与服药记录；授权可随时撤销，撤销后立即失效。</text>
+    <text class="intro-sub">家属使用普通账号。填写对方手机号或用户名发起照护申请，对方在消息中心同意并选择共享档案后授权生效；不需要邀请码。授权可随时撤销，撤销后立即失效。</text>
   </view>
 
   <view wx:if="{{loading}}" class="empty">正在加载…</view>
 
-  <block wx:elif="{{list.length}}">
-    <view class="card relation" wx:for="{{list}}" wx:key="id">
+  <!-- 待我处理：家属发起、等我确认 -->
+  <block wx:if="{{incoming.length}}">
+    <view class="section-title">待我处理的申请与计划</view>
+    <view class="card relation" wx:for="{{incoming}}" wx:key="id">
       <view class="between">
         <view class="col">
           <view class="name-row">
-            <text class="name">{{item.relatedUserName}}</text>
+            <text class="name">{{item.requesterName}}</text>
             <text class="relation">{{item.relationText}}</text>
           </view>
-          <text class="profile">照护档案 · {{item.profileName}}</text>
+          <text class="profile">{{item.plansOnly ? '发来用药计划' : item.hasPlanBundle ? '申请照护并附带计划' : '申请照护你'}} · {{item.createdText}}</text>
         </view>
-        <text class="tag {{item.active ? 'tag--green' : 'tag--gray'}}">{{item.active ? '生效中' : '已撤销'}}</text>
+        <text class="tag tag--blue">待确认</text>
       </view>
-
-      <view class="auth-list">
-        <text class="auth-chip" wx:for="{{item.labels}}" wx:for-item="label" wx:key="*this">{{label}}</text>
-      </view>
-
-      <view class="between foot">
-        <text class="foot-text">确认于 {{item.confirmedText}}</text>
-        <text class="revoke" wx:if="{{item.active}}" data-item="{{item}}" bindtap="revoke">撤销授权</text>
+      <text wx:if="{{item.note}}" class="note-text">{{item.note}}</text>
+      <view class="act-row">
+        <view class="act act--plain" data-id="{{item.id}}" bindtap="rejectIncoming">拒绝</view>
+        <view class="act act--primary" data-item="{{item}}" bindtap="openApprove">{{item.hasPlanBundle ? '核对计划' : '同意照护'}}</view>
       </view>
     </view>
   </block>
 
-  <view wx:else class="empty">还没有家庭照护关系，可邀请家属后由对方确认</view>
+  <view wx:if="{{history.length}}" class="section-title">发送记录</view>
+  <view wx:for="{{history}}" wx:key="id" class="card relation">
+    <text class="name">{{item.targetName}} · {{item.statusText}}</text>
+    <text class="profile">{{item.offeredProfileName || item.profileName}} · {{item.plansOnly ? '补发计划' : item.hasPlanBundle ? '档案和计划' : item.offeredProfileId ? '仅档案' : '照护授权'}} · {{item.createdText}}</text>
+  </view>
+  <!-- 我发起的：等对方确认，可撤回 -->
+  <block wx:if="{{outgoing.length}}">
+    <view class="section-title">我发起的申请</view>
+    <view class="card relation" wx:for="{{outgoing}}" wx:key="id">
+      <view class="between">
+        <view class="col">
+          <view class="name-row">
+            <text class="name">{{item.targetName}}</text>
+            <text class="relation">{{item.relationText}}</text>
+          </view>
+          <text class="profile">{{item.statusText}} · {{item.createdText}}</text>
+        </view>
+        <text class="revoke" data-id="{{item.id}}" bindtap="revokeOutgoing">撤回</text>
+      </view>
+      <text class="foot-text">{{item.hasPlanBundle ? (item.startReminder ? '对方确认后开启提醒' : '暂不开启提醒') : '已发送到对方消息中心，等待授权。'}}</text>
+    </view>
+  </block>
 
-  <button class="invite-btn" bindtap="openInvite">邀请家属照护</button>
-  <view class="claim-link" bindtap="claimInvite">收到邀请码？点此接受照护授权</view>
+  <!-- 已生效的照护关系 -->
+  <view wx:if="{{list.length}}" class="section-title">已授权的照护关系</view>
+  <view class="card relation" wx:for="{{list}}" wx:key="id">
+    <view class="between">
+      <view class="col">
+        <view class="name-row">
+          <text class="name">{{item.displayName}}</text>
+          <text class="relation">{{item.relationText}}</text>
+        </view>
+        <text wx:if="{{item.profileLine}}" class="profile">{{item.profileLine}}</text>
+        <text wx:if="{{item.contactLine}}" class="profile">{{item.contactLine}}</text>
+      </view>
+      <text class="tag {{item.active ? 'tag--green' : 'tag--gray'}}">{{item.active ? '生效中' : '已撤销'}}</text>
+    </view>
+
+    <!-- 已发送给这份被照护人档案的计划：发送后它不在我的计划列表里，需要在这里回看 -->
+    <view wx:if="{{item.sentPlans.length}}" class="sent-plans">
+      <text class="sent-title">已发送的用药计划</text>
+      <view wx:for="{{item.sentPlans}}" wx:for-item="plan" wx:key="id" class="sent-item">
+        <view class="sent-main">
+          <text class="sent-name">{{plan.nameText}}</text>
+          <text class="sent-meta">{{plan.metaText}}</text>
+        </view>
+        <text wx:if="{{plan.statusCls === 'pending'}}" class="revoke" data-id="{{plan.id}}" bindtap="withdrawPlan">撤回</text>
+        <text class="sent-status sent-status--{{plan.statusCls}}">{{plan.statusText}}</text>
+      </view>
+    </view>
+
+    <view class="auth-list">
+      <text class="auth-chip" wx:for="{{item.labels}}" wx:for-item="label" wx:key="*this">{{label}}</text>
+    </view>
+
+    <block wx:if="{{item.active && item.myRole === 'CARED'}}">
+      <view class="plan-link">
+        <text class="plan-link-text">允许对方代记和补记服药</text>
+        <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantConfirm}}" data-id="{{item.id}}" data-code="CONFIRM_MEDICATION" bindchange="togglePlanGrant"/>
+      </view>
+      <view class="plan-link">
+        <text class="plan-link-text">允许对方编辑、暂停或恢复其发送的计划</text>
+        <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantEdit}}" data-id="{{item.id}}" data-code="EDIT_OWN_REMINDER" bindchange="togglePlanGrant"/>
+      </view>
+      <view class="plan-link">
+        <text class="plan-link-text">允许对方停止提醒或撤回其发送的计划</text>
+        <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantEnd}}" data-id="{{item.id}}" data-code="DELETE_OWN_REMINDER" bindchange="togglePlanGrant"/>
+      </view>
+    </block>
+    <view wx:if="{{item.canViewPlans}}" class="plan-link" bindtap="goCareSettings">
+      <text class="plan-link-text">接收家属预警需在设置中开启「接收授权照护预警」 ›</text>
+    </view>
+    <!-- 照护人可直接查看这份档案的用药计划；被照护人视角不出现（自己的计划就是自己的） -->
+    <view
+      wx:if="{{item.canViewPlans}}"
+      class="plan-link"
+      data-profile="{{item.profileId}}"
+      data-name="{{item.planName}}"
+      bindtap="openPlans"
+    >
+      <text class="plan-link-text">查看用药计划</text>
+      <text class="plan-link-arrow">›</text>
+    </view>
+
+    <view wx:if="{{item.prior}}" class="plan-link" data-prior="{{item.prior}}" bindtap="openLater">
+      <text class="plan-link-text">发送用药计划</text>
+      <text class="plan-link-arrow">›</text>
+    </view>
+    <view class="between foot">
+      <text class="foot-text">确认于 {{item.confirmedText}}</text>
+      <text class="revoke" wx:if="{{item.active}}" data-item="{{item}}" bindtap="revoke">撤销授权</text>
+    </view>
+  </view>
+
+  <view wx:if="{{!loading && !list.length && !incoming.length && !outgoing.length}}" class="empty">还没有家庭照护关系。填写对方手机号或用户名发起照护申请，对方在消息中心同意后授权生效。</view>
+
+  <button class="invite-btn" bindtap="openApply">申请照护家人</button>
+  <view class="invite-sub">不需要邀请码，申请会直接送到对方消息中心</view>
 
   <view class="notice">
-    <text>照护授权只开放查看提醒、确认服药与查看服药记录，不能修改用药计划，也不能查看你的私人问答内容。</text>
+    <text>照护授权默认只开放查看档案与用药提醒；勾选「允许代为建立用药计划」后，对方才能代录用药计划（处方药与非处方药均可）。</text>
     <text>每次切换档案，后端都会重新校验授权，前端只负责展示。</text>
   </view>
 
-  <view wx:if="{{showInvite}}" class="mask" bindtap="closeInvite"></view>
-  <view wx:if="{{showInvite}}" class="sheet">
+  <!-- 申请照护家人 -->
+  <view wx:if="{{showApply}}" class="mask" bindtap="closeApply"></view>
+  <view wx:if="{{showApply}}" class="sheet">
     <view class="sheet-head">
-      <text class="sheet-title">邀请家属照护</text>
-      <text class="sheet-close" bindtap="closeInvite">关闭</text>
+      <text class="sheet-title">{{later ? '发送计划给' + later.name : '申请照护家人'}}</text>
+      <text class="sheet-close" bindtap="closeApply">关闭</text>
+    </view>
+    <block wx:if="{{!later}}">
+    <text class="sheet-tip">填写对方注册时用的手机号或登录用户名：申请会直接送到对方的消息中心，对方点开消息同意后，授权立即生效。</text>
+
+    <view class="recipient-tabs">
+      <view class="recipient-tab {{applyMode === 'phone' ? 'recipient-tab--on' : ''}}" data-mode="phone" bindtap="setApplyMode">手机号</view>
+      <view class="recipient-tab {{applyMode === 'username' ? 'recipient-tab--on' : ''}}" data-mode="username" bindtap="setApplyMode">登录用户名</view>
     </view>
 
-    <text class="field-label">选择要共享的档案</text>
-    <picker range="{{profileNames}}" value="{{profileIndex}}" bindchange="onProfileChange">
-      <view class="field {{profileIndex < 0 ? 'field--empty' : ''}}">{{profileName || '请选择用药档案'}}</view>
+    <text class="field-label">{{applyMode === 'phone' ? '对方手机号' : '对方登录用户名'}}</text>
+    <input
+      wx:if="{{applyMode === 'phone'}}"
+      class="field" type="number"
+      value="{{applyPhone}}" bindinput="onApplyPhone"
+      placeholder="11 位手机号" placeholder-class="field-ph" maxlength="11"
+    />
+    <input
+      wx:else
+      class="field"
+      value="{{applyUsername}}" bindinput="onApplyUsername"
+      placeholder="例如：liday" placeholder-class="field-ph" maxlength="64"
+    />
+
+    <text class="field-label">你是对方的</text>
+    <picker range="{{applyRelationNames}}" value="{{applyRelationIndex}}" bindchange="onApplyRelation">
+      <view class="field {{applyRelationIndex < 0 ? 'field--empty' : ''}}">{{applyRelationName || '请选择关系'}}</view>
     </picker>
 
-    <text class="field-label">对方与你的关系</text>
-    <picker range="{{relationNames}}" value="{{relationIndex}}" bindchange="onRelationChange">
-      <view class="field {{relationIndex < 0 ? 'field--empty' : ''}}">{{relationName || '请选择关系'}}</view>
+    <text class="field-label">说明（选填）</text>
+    <input class="field" value="{{applyNote}}" bindinput="onApplyNote" placeholder="例如：爸，我来帮你管理用药" placeholder-class="field-ph" maxlength="200" />
+
+    <text class="field-label">附上我代写的用药档案（选填）</text>
+    <picker range="{{offerNames}}" value="{{applyOfferIndex}}" bindchange="onApplyOffer">
+      <view class="field {{applyOfferId ? '' : 'field--empty'}}">{{offerNames[applyOfferIndex]}}</view>
     </picker>
+    <text class="sheet-tip">选择为家人建立的照护档案。接收后双方共用同一份档案。</text>
+    <view wx:if="{{!offerProfiles.length}}" class="offer-create" bindtap="goCreateProfile">还没有代写档案？先建一份 ›</view>
 
-    <text class="field-label">对方称呼（选填）</text>
-    <input class="field" value="{{inviteeName}}" bindinput="onNameInput" placeholder="例如：女儿、老伴" placeholder-class="field-ph" />
+    </block>
+    <block wx:if="{{canAttach}}">
+      <text class="field-label">{{later ? '选择要发送的计划' : '同时发送用药计划（可多选）'}}</text>
+      <text wx:if="{{loadingPlans}}" class="sheet-tip">正在读取计划…</text>
+      <view wx:elif="{{plansFailed}}" class="offer-create" bindtap="retryPlans">计划读取失败，点击重试</view>
+      <text wx:elif="{{!planChoices.length}}" class="sheet-tip">暂无可发送的未接收计划。</text>
+      <block wx:else>
+        <text class="sheet-tip">仅勾选的计划会交给家人。首次接收档案时未选计划停止排期，授权后可补发。</text>
+        <view wx:for="{{planChoices}}" wx:key="token" class="transfer {{item.selected ? 'transfer--on' : ''}}" data-index="{{index}}" bindtap="toggleChoice">
+          <text class="transfer-title">{{item.selected ? '☑' : '☐'}} {{item.medicineName}}</text>
+          <text>{{item.dosage}} · {{item.frequency}}</text>
+          <text>{{item.timeText}} · {{item.startDate}} 起</text>
+        </view>
+      </block>
+      <view class="between" wx:if="{{planCount}}">
+        <text>{{startReminder ? '对方确认后开启提醒' : '暂不开启提醒'}}</text>
+        <switch checked="{{startReminder}}" bindchange="toggleReminder" disabled="{{busy}}" />
+      </view>
+      <text wx:if="{{!later}}" class="sheet-tip">不勾选就只发送档案，获得代建计划授权后可以另发。</text>
+    </block>
+    <button class="sheet-btn" bindtap="submitApply" loading="{{busy}}" disabled="{{busy || loadingPlans || (later && !planCount)}}">{{later ? '发送用药计划' : planCount ? '发送档案和计划' : applyOfferId ? '仅发送档案' : '发送照护申请'}}</button>
+  </view>
 
-    <button class="sheet-btn" bindtap="createInvite" loading="{{busy}}" disabled="{{busy}}">生成邀请码</button>
-    <text class="sheet-tip">生成后把邀请码发给家属，对方在小程序「家庭与照护」中输入即可建立授权。</text>
+  <!-- 审批照护申请 -->
+  <view wx:if="{{showApprove}}" class="mask" bindtap="closeApprove"></view>
+  <view wx:if="{{showApprove}}" class="sheet">
+    <view class="sheet-head">
+      <text class="sheet-title">{{approveRequest.plansOnly ? '核对用药计划' : '同意照护申请'}}</text>
+      <text class="sheet-close" bindtap="closeApprove">关闭</text>
+    </view>
+
+    <view class="apply-who">
+      <text class="apply-name">{{approveRequest.requesterName}}</text>
+      <text class="apply-rel">{{approveRequest.plansOnly ? '发来用药计划' : '申请照护你'}}（{{approveRequest.relationText}}）</text>
+    </view>
+    <text wx:if="{{approveRequest.note}}" class="note-text">{{approveRequest.note}}</text>
+
+    <text wx:if="{{approveRequest.plansOnly}}" class="field-label">接收档案 · {{approveRequest.profileName}}</text>
+    <block wx:elif="{{approveRequest.offeredProfileId}}">
+      <view class="offer-card">
+        <text class="offer-label">对方附带的用药档案</text>
+        <text class="offer-name">{{approveRequest.offeredProfileName}}</text>
+        <text class="offer-tip">接收后共用这份档案。对方可查看档案与用药提醒。未附带的计划需另行接收。</text>
+
+      </view>
+    </block>
+    <block wx:else>
+      <text class="field-label">选择要共享的用药档案</text>
+      <picker range="{{profileNames}}" value="{{approveProfileIndex}}" bindchange="onApproveProfile">
+        <view class="field {{approveProfileIndex < 0 ? 'field--empty' : ''}}">{{approveProfileName || '请选择用药档案'}}</view>
+      </picker>
+      <block wx:if="{{!profiles.length}}">
+        <text class="sheet-tip">你还没有用药档案，先建一份才能把档案共享给对方。</text>
+        <view class="act act--primary act--block" bindtap="goCreateProfile">去新建用药档案</view>
+      </block>
+    </block>
+
+    <block wx:if="{{approveRequest.hasPlanBundle}}">
+      <text class="field-label">请核对用药计划</text>
+      <text wx:if="{{!approveRequest.attachedPlans.length}}" class="offer-warn">计划或授权已失效，请拒绝本次申请并联系对方重新发送。</text>
+      <block wx:else>
+        <view wx:for="{{approveRequest.attachedPlans}}" wx:key="token" class="transfer">
+          <text class="transfer-title">{{item.medicineName}}</text>
+          <text>{{item.dosage}} · {{item.frequency}}</text>
+          <text>{{item.startDate}} 至 {{item.endDate || '长期'}}</text>
+          <text>提醒时间 {{item.timeText}}</text>
+        </view>
+        <text class="sheet-tip">{{approveRequest.startReminder ? '同意后按计划开启提醒，预警按你的设置计时，不补发过去的提醒。' : '仅接收计划，暂不开启提醒。'}}</text>
+      </block>
+    </block>
+    <text wx:if="{{!approveRequest.offeredProfileId}}" class="sheet-tip">授权对方查看所选档案与用药提醒。</text>
+    <view wx:if="{{!approveRequest.plansOnly}}" class="switch-row" bindtap="toggleAllowConfirm">
+      <view class="switch-copy">
+        <text class="switch-title">允许对方代记和补记服药</text>
+        <text class="switch-tip">包括确认、延后、跳过和更正本档案的服药情况。可随时关闭，不含查看历史记录的权限。</text>
+      </view>
+      <view class="switch {{approveAllowConfirm ? 'switch--on' : ''}}"><view class="switch-dot"></view></view>
+    </view>
+    <view wx:if="{{!approveRequest.plansOnly}}" class="switch-row" bindtap="toggleAllowPlan">
+      <view class="switch-copy">
+        <text class="switch-title">允许今后代为建立用药计划</text>
+        <text class="switch-tip">对方可录入处方药或非处方药计划并发送给你，需你确认后才开始提醒</text>
+      </view>
+      <view class="switch {{approveAllowPlan ? 'switch--on' : ''}}"><view class="switch-dot"></view></view>
+    </view>
+
+    <view class="act-row act-row--gap {{approveRequest.hasPlanBundle ? 'bundle-actions' : ''}}">
+      <view class="act act--plain" bindtap="rejectApprove">拒绝</view>
+      <view wx:if="{{!approveRequest.hasPlanBundle || approveRequest.attachedPlans.length}}" class="act act--primary" bindtap="submitApprove">{{busy ? '处理中…' : approveRequest.startReminder ? (approveRequest.plansOnly ? '确认并开启提醒' : '同意授权并开启提醒') : (approveRequest.plansOnly ? '确认接收计划' : '确认接收并授权')}}</view>
+    </view>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="FAMILY" profile-id="{{showApply ? (later ? later.source : applyOfferId) : (showApprove && approveProfileIndex >= 0 ? profiles[approveProfileIndex].id : '')}}"
+  profile-name="{{showApply && !later && applyOfferId ? offerNames[applyOfferIndex] : (showApprove ? approveProfileName : '')}}" />

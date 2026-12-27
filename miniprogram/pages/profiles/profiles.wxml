@@ -1,52 +1,153 @@
 <view class="page page--footer">
   <view class="notice">
     <text class="notice-icon">ⓘ</text>
-    <text class="notice-text">账号与用药档案是解耦的：一个账号可以管理本人档案，也可以在获得照护授权后查看被照护者档案。</text>
+    <text class="notice-text">这里可查看本人和照护档案。切换查看不会改变首页、本人计划或本人提醒。</text>
   </view>
+
+  <view wx:if="{{drafts.length}}" class="draft-list">
+    <view class="draft-heading">档案草稿</view>
+    <view wx:for="{{drafts}}" wx:key="id" class="draft-row" aria-role="button" data-id="{{item.id}}" bindtap="openDraft">
+      <text class="draft-name">{{item.displayName}}</text><text class="draft-badge">草稿</text><text>继续填写 ›</text>
+    </view>
+  </view>
+  <view wx:if="{{draftListError}}" class="draft-heading" bindtap="loadDrafts">草稿加载失败，点击重试</view>
 
   <view wx:if="{{loading}}" class="empty">正在加载…</view>
 
   <block wx:elif="{{list.length}}">
-    <view
-      wx:for="{{list}}"
-      wx:key="id"
-      class="card pcard"
-      data-id="{{item.id}}"
-      bindtap="openDetail"
-      hover-class="pcard--hover"
-      hover-stay-time="80"
-    >
-      <view class="pcard-head">
-        <view class="grow">
-          <view class="pcard-name-row">
-            <text class="pcard-name">{{item.displayName}}</text>
-            <text wx:if="{{item.isCurrent}}" class="chip chip--current">当前档案</text>
-          </view>
-          <text class="pcard-sub">{{item.typeText}} · {{item.relationText}}</text>
+    <scroll-view class="member-strip" scroll-x enable-flex>
+      <view class="member-list">
+        <view
+          wx:for="{{list}}"
+          wx:key="id"
+          class="member {{item.isCurrent ? 'member--active' : ''}}"
+          data-item="{{item}}"
+          bindtap="switchMember"
+          hover-class="member--hover"
+          hover-stay-time="80"
+        >
+          <view class="member-avatar">{{item.avatarText}}</view>
+          <text class="member-name">{{item.displayName}}</text>
         </view>
-        <text class="chip chip--status">{{item.statusText}}</text>
+        <view class="member member--add" bindtap="openCreate" hover-class="member--hover" hover-stay-time="80">
+          <view class="member-avatar member-avatar--add">＋</view>
+          <text class="member-name">添加</text>
+        </view>
       </view>
+    </scroll-view>
 
+    <!-- 分区 1：家庭成员档案 -->
+    <view class="section-title">
+      <text class="section-name">家庭成员档案</text>
+      <text class="section-action" bindtap="editProfile">编辑资料 ›</text>
+    </view>
+    <button wx:if="{{!current.isOwner && !current.ownerUserId && current.primaryContactUserId && current.editableFields.length}}" class="btn btn--primary" bindtap="sendProfile">发送档案</button>
+    <view class="card profile-card">
+      <view class="profile-head">
+        <view class="profile-avatar">{{current.avatarText}}</view>
+        <view class="grow">
+          <view class="profile-name-row">
+            <text class="profile-name">{{current.displayName}}</text>
+            <text wx:if="{{current.isCurrent}}" class="chip chip--current">正在查看</text>
+          </view>
+          <text class="profile-sub">{{current.typeText}}{{current.ageText ? ' · ' + current.ageText : ''}}</text>
+        </view>
+      </view>
       <view class="kv">
         <text class="kv-label">出生日期</text>
-        <text class="kv-value">{{item.birthText}}</text>
+        <text class="kv-value">{{current.birthText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">性别 / 身高 / 体重</text>
+        <text class="kv-value">{{current.genderText}} / {{current.heightText}} / {{current.weightText}}</text>
+      </view>
+      <view wx:if="{{current.profileType === 'DEPENDENT'}}" class="kv">
+        <text class="kv-label">家属关系</text>
+        <text class="kv-value">{{current.dependentRelationText}}</text>
       </view>
       <view class="kv">
         <text class="kv-label">紧急联系人</text>
-        <text class="kv-value">{{item.contactText}}</text>
+        <text class="kv-value">{{current.contactText}}</text>
       </view>
-      <view class="kv">
-        <text class="kv-label">创建原因</text>
-        <text class="kv-value kv-value--wrap">{{item.reasonText}}</text>
-      </view>
+    </view>
 
-      <view class="pcard-actions">
+    <view class="section-title">
+      <text class="section-name">用药计划与提醒</text>
+      <text class="section-action" bindtap="goPlans">查看和管理 ›</text>
+    </view>
+
+    <!-- 分区 2：药品信息管理 -->
+    <view class="section-title">
+      <text class="section-name">药品信息管理</text>
+      <view class="section-actions">
+        <text class="section-action" bindtap="addMedicineScan">扫码添加</text>
+        <text class="section-action section-action--divider" bindtap="addMedicine">手动添加</text>
+      </view>
+    </view>
+    <view class="card">
+      <view wx:if="{{medLoading}}" class="section-empty">正在加载药品资料…</view>
+      <block wx:elif="{{medicines.length}}">
         <view
-          class="pbtn {{item.isCurrent ? 'pbtn--current' : 'pbtn--primary'}}"
+          wx:for="{{medicines}}"
+          wx:key="id"
+          class="med-row"
           data-item="{{item}}"
-          catchtap="choose"
-        >{{item.isCurrent ? '当前档案' : '设为当前档案'}}</view>
-        <view class="pbtn pbtn--plain" data-id="{{item.id}}" catchtap="openDetail">查看详情</view>
+          bindtap="editMedicine"
+          hover-class="med-row--hover"
+          hover-stay-time="80"
+        >
+          <view class="grow">
+            <text class="med-name">{{item.displayName}}</text>
+            <text class="med-meta">{{item.spec || '规格未填'}}{{item.batchNo ? ' · 批号 ' + item.batchNo : ''}}</text>
+          </view>
+          <view class="med-right">
+            <text class="med-expiry {{item.hasExpiry ? (item.daysLabel === '已过期' ? 'med-expiry--urgent' : '') : 'med-expiry--empty'}}">
+              {{item.hasExpiry ? item.expiryText + ' · ' + item.daysLabel : '有效期待补充'}}
+            </text>
+            <view class="fchev"></view>
+          </view>
+        </view>
+      </block>
+      <view wx:else class="section-empty">
+        <text>暂无药品资料，点右上角扫码或手动添加</text>
+      </view>
+    </view>
+
+    <!-- 分区 3：有效期预警 -->
+    <view class="section-title">
+      <text class="section-name">有效期预警（30 天内）</text>
+      <text class="section-action" bindtap="goStatistics">查看统计 ›</text>
+    </view>
+    <view class="card">
+      <block wx:if="{{expiring.length}}">
+        <view wx:for="{{expiring}}" wx:key="recordId" class="warn-row">
+          <view class="warn-days {{item.urgent ? 'warn-days--urgent' : ''}}">{{item.daysLabel}}</view>
+          <view class="grow">
+            <text class="warn-name">{{item.medicineName}}</text>
+            <text class="warn-meta">{{item.expiryDate}} 到期{{item.source === 'MEDICINE' ? ' · 档案药品' : ''}}</text>
+          </view>
+        </view>
+      </block>
+      <view wx:else class="section-empty">
+        <text>近 30 天没有到期的药品</text>
+      </view>
+    </view>
+
+    <!-- 分区 4：病史与过敏史（沿用自由文本，不新增字段） -->
+    <view class="section-title">
+      <text class="section-name">病史与过敏史</text>
+      <text class="section-action" bindtap="editProfile">编辑 ›</text>
+    </view>
+    <view class="card">
+      <view class="health-row" bindtap="editProfile" hover-class="med-row--hover" hover-stay-time="80">
+        <text class="health-label">病史</text>
+        <text class="health-value {{current.medicalHistory ? '' : 'health-value--empty'}}">{{current.medicalHistory || '待补充'}}</text>
+        <view class="fchev"></view>
+      </view>
+      <view class="health-row" bindtap="editProfile" hover-class="med-row--hover" hover-stay-time="80">
+        <text class="health-label">过敏史</text>
+        <text class="health-value {{current.allergyHistory ? '' : 'health-value--empty'}}">{{current.allergyHistory || '待补充'}}</text>
+        <view class="fchev"></view>
       </view>
     </view>
   </block>
@@ -60,3 +161,6 @@
     </view>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PROFILES" profile-id="{{current.id}}"
+  profile-name="{{current.displayName}}" />

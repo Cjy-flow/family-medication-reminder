@@ -318,3 +318,4 @@
   color: #ffffff;
   font-size: 24rpx;
 }
+.care-code { display: block; color: #596981; font-size: 24rpx; margin-top: 6rpx; }

@@ -32,28 +32,54 @@
   </view>
 
   <view class="notice">
-    <text>来源信息用于追溯：剂量与频次只来自用药计划原文或你自行核对的非处方药说明。</text>
+    <text>来源信息用于追溯：剂量与频次只来自用药计划原文或你自行核对的药品说明与处方资料。</text>
     <text>系统不提供补服建议，也不会自动调整下一次服药时间。</text>
   </view>
 
-  <view class="actions" wx:if="{{item.status === 'PENDING' || item.status === 'POSTPONED'}}">
+  <view class="card" wx:if="{{item.canRecord && (item.canConfirm || item.canCorrect)}}">
+    <text>实际服用量{{item.status === 'COMPLETED' ? '（更正）' : '（与计划不同时填写）'}}</text>
+    <view class="action-row">
+      <input class="action-half intake-field" type="digit" placeholder="数量" value="{{actualQuantity}}" data-field="actualQuantity" bindinput="intakeInput"/>
+      <input class="action-half intake-field" placeholder="单位，如片" value="{{actualUnit}}" maxlength="16" data-field="actualUnit" bindinput="intakeInput"/>
+    </view>
+  </view>
+  <view class="done-note" wx:if="{{!item.canRecord}}">
+    <text>你可以查看提醒。如需代记，请家人在「家庭与照护授权」中开启代记权限。</text>
+  </view>
+  <view class="actions" wx:elif="{{item.status === 'PENDING'}}">
     <button wx:if="{{item.canConfirm}}" class="btn btn--primary" data-action="TAKEN" loading="{{busy}}" bindtap="act">确认已服药</button>
     <view class="action-row">
-      <button class="btn btn--ghost action-half" data-action="POSTPONED" disabled="{{busy}}" bindtap="act">延后 30 分钟</button>
+      <button class="btn btn--ghost action-half" data-action="POSTPONED" disabled="{{busy || !item.canPostpone}}" bindtap="act">延后 30 分钟</button>
       <button class="btn btn--danger action-half" data-action="MISSED" disabled="{{busy}}" bindtap="act">标记漏服</button>
     </view>
+    <button class="btn btn--ghost skip-btn" data-action="SKIPPED" disabled="{{busy}}" bindtap="act">跳过本次</button>
+    <view wx:if="{{!item.canPostpone}}" class="makeup-note">最多延后两次，延后 30 分钟不能晚于漏服预警时间。</view>
   </view>
 
   <view class="actions" wx:elif="{{item.status === 'MISSED'}}">
     <button class="btn btn--primary" data-action="TAKEN" loading="{{busy}}" bindtap="act">确认已服药（补记）</button>
     <view class="makeup-note">
-      <text>系统已按超时自动记了一次漏服；补记只会追加一条服药记录，原漏服记录保留。</text>
+      <text>如此前曾标记漏服，仍可补录实际服用情况。</text>
     </view>
   </view>
 
-  <view class="done-note" wx:else>
-    <text>这一剂已处理，记录不可覆盖。如需调整后续计划，请修改用药计划。</text>
+  <view class="done-note" wx:elif="{{item.status === 'CANCELLED'}}">
+    <text>这一剂已作废（计划调整或取消延后），无需处理；记录保留仅供追溯。</text>
   </view>
+  <view class="done-note" wx:elif="{{item.planDeletedAt}}">
+    <text>所属用药计划已停止，这条历史信息仅供追溯；如需继续用药请联系医生或重新录入计划。</text>
+  </view>
+  <view class="actions {{reserveOrb ? 'ai-orb-space' : ''}}" wx:elif="{{item.canCorrect}}">
+    <button class="btn btn--primary" disabled="{{busy}}" bindtap="correctIntake">保存更正</button>
+    <button class="btn btn--ghost" disabled="{{busy}}" bindtap="undoIntake">撤销服用记录</button>
+  </view>
+  <view class="done-note" wx:elif="{{item.status === 'COMPLETED'}}">
+    <text>已记录服用。只有原记录人可以更正或撤销。</text>
+  </view>
+  <view class="done-note" wx:else>
+    <text>这一剂已处理。如需调整后续计划，请修改用药计划。</text>
+  </view>
+  <button wx:if="{{item.status === 'PENDING'}}" class="btn btn--ghost calendar-btn" bindtap="addToCalendar">添加到手机日历</button>
 </view>
 
 <view class="page" wx:elif="{{loading}}">
@@ -61,5 +87,12 @@
 </view>
 
 <view class="page" wx:else>
-  <view class="empty">没有找到这条提醒，可能已被处理</view>
+  <view class="empty">{{emptyReason === 'network' ? '加载失败，请检查网络后重试' : '该提醒已不可用，或你已失去这份档案的访问权限'}}</view>
+  <view class="empty-actions">
+    <button class="btn btn--primary" bindtap="backToNotifications">返回消息中心</button>
+    <button class="btn btn--ghost" bindtap="goRecords">查看服药记录</button>
+  </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="REMINDER_DETAIL" profile-id="{{item.profileId}}"
+  profile-name="{{item.profileName}}" />

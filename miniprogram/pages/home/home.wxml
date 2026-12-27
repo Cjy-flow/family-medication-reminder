@@ -10,19 +10,20 @@
 
     <view class="head-profile" bindtap="goProfiles">
       <text class="head-profile-dot"></text>
-      <text class="head-profile-name">当前档案 · {{profileName}}</text>
-      <text class="head-profile-switch">切换</text>
+      <text class="head-profile-name">{{role || '本人型'}} · {{profileName}}</text>
+      <text class="head-profile-switch">管理</text>
     </view>
   </view>
 
   <view class="home-body">
-    <view class="card create-hint" wx:if="{{!hasProfile}}">
+    <view class="card empty" wx:if="{{loadError}}" bindtap="load">档案或提醒读取失败，点此重试</view>
+    <view class="card create-hint" wx:elif="{{!hasProfile && !careEntries.length}}">
       <text class="create-hint-title">还没有用药档案</text>
       <text class="create-hint-sub">新建档案后即可接收提醒、记录服药</text>
       <view class="create-hint-btn" bindtap="goProfiles">去新建</view>
     </view>
 
-    <view class="hero">
+    <view wx:if="{{!loadError && (hasProfile || !careEntries.length)}}" class="hero">
       <view class="between">
         <text class="hero-label">今日待服药</text>
         <text class="hero-date">{{today}} {{weekday}}</text>
@@ -35,24 +36,29 @@
         <text class="hero-next-time">{{next.time}}</text>
         <text class="hero-next-name">{{next.medicineName}} · {{next.dosageText}}</text>
       </view>
+      <view class="hero-next" wx:elif="{{firstAt}}">
+        <text class="hero-next-name">计划已启用，首次提醒：{{firstAt}}</text>
+      </view>
       <view class="hero-next" wx:else>
         <text class="hero-next-name">今天没有待服药提醒，注意按计划复查。</text>
       </view>
-      <view class="hero-action" bindtap="goReminders">去确认服药</view>
+      <view class="hero-action" bindtap="goReminders">{{viewOnly ? '查看家属提醒' : '去确认服药'}}</view>
+    </view>
+
+    <view wx:if="{{careEntries.length}}" class="card list-card">
+      <view wx:for="{{careEntries}}" wx:key="id" class="item" data-id="{{item.id}}" bindtap="goCareReminders">
+        <view class="item-main">
+          <text class="item-name">{{item.name}} · {{item.label}}</text>
+          <text class="care-code">档案号 …{{item.shortId}}</text>
+        </view>
+        <text class="section-more">查看提醒 ›</text>
+      </view>
     </view>
 
     <view class="quick">
-      <view class="quick-item" bindtap="goPlanCode">
-        <view class="quick-icon quick-icon--mint">码</view>
-        <text class="quick-text">接收计划</text>
-      </view>
       <view class="quick-item" bindtap="goRecords">
         <view class="quick-icon quick-icon--sand">记</view>
         <text class="quick-text">服药记录</text>
-      </view>
-      <view class="quick-item" bindtap="goCreate">
-        <view class="quick-icon quick-icon--blue">加</view>
-        <text class="quick-text">新建提醒</text>
       </view>
       <view class="quick-item" bindtap="goFamily">
         <view class="quick-icon quick-icon--rose">家</view>
@@ -61,6 +67,10 @@
       <view class="quick-item" bindtap="goStatistics">
         <view class="quick-icon quick-icon--violet">统</view>
         <text class="quick-text">用药统计</text>
+      </view>
+      <view class="quick-item" bindtap="goNotifications">
+        <view class="quick-icon quick-icon--rose" style="position:relative">消<text wx:if="{{unreadCount > 0}}" style="position:absolute;top:-8rpx;right:-10rpx;min-width:32rpx;height:32rpx;line-height:32rpx;text-align:center;border-radius:16rpx;background:#f0a35e;color:#fff;font-size:18rpx;">{{unreadCount > 99 ? '99+' : unreadCount}}</text></view>
+        <text class="quick-text">消息中心</text>
       </view>
     </view>
 
@@ -89,7 +99,8 @@
       </view>
     </view>
 
-    <view class="card empty" wx:else>今天还没有待服药提醒</view>
+    <view class="card empty" wx:elif="{{!hasProfile && careEntries.length}}">请从上方选择家属查看提醒</view>
+    <view class="card empty" wx:elif="{{!loadError}}">今天还没有待服药提醒</view>
 
     <view class="foot-note">
       <text>本系统只传达用药计划与提醒，不提供诊断、处方或剂量建议。</text>
@@ -97,3 +108,6 @@
     </view>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="HOME" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

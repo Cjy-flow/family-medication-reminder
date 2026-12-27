@@ -123,6 +123,9 @@
 }
 
 .sheet {
+  max-height: 85vh;
+  box-sizing: border-box;
+  overflow-y: auto;
   position: fixed;
   left: 0;
   right: 0;
@@ -198,3 +201,326 @@
   line-height: 1.7;
   color: #98a0ad;
 }
+
+/* 分区标题：待我处理 / 我发起的 / 已授权 */
+.section-title {
+  margin: 26rpx 6rpx 12rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.note-text {
+  display: block;
+  margin-top: 16rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 12rpx;
+  background: #f7f9fc;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #5b6474;
+}
+
+/* 卡片内的动作条：审批、撤回、码确认共用 */
+.act-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22rpx;
+}
+
+.act-row--gap {
+  justify-content: space-between;
+}
+
+.act {
+  min-width: 180rpx;
+  height: 76rpx;
+  line-height: 76rpx;
+  padding: 0 30rpx;
+  border-radius: 14rpx;
+  text-align: center;
+  font-size: 27rpx;
+}
+
+.act--plain {
+  margin-right: 16rpx;
+  background: #f4f6fa;
+  color: #5b6474;
+}
+
+.act--primary {
+  background: #2f7bf6;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.act-row--gap .act {
+  flex: 1;
+}
+
+/* 弹层里整行按钮：没有档案时"去新建"是唯一出路，不能让它缩成小胶囊 */
+.act--block {
+  display: block;
+  width: 100%;
+  margin-top: 18rpx;
+  box-sizing: border-box;
+}
+
+/* 主动邀请改为次级入口 */
+.invite-sub {
+  margin-top: 20rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+/* 手机号 / 用户名 切换：两种登录标识二选一 */
+.recipient-tabs {
+  display: flex;
+  margin: 22rpx 0 4rpx;
+  padding: 6rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+}
+
+.recipient-tab {
+  flex: 1;
+  height: 66rpx;
+  line-height: 66rpx;
+  border-radius: 12rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.recipient-tab--on {
+  background: #ffffff;
+  color: #2f7bf6;
+  font-weight: 600;
+  box-shadow: 0 2rpx 8rpx rgba(47, 123, 246, 0.12);
+}
+
+/* 审批弹层 */
+.apply-who {
+  display: flex;
+  align-items: baseline;
+  margin-top: 14rpx;
+}
+
+.apply-name {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: #16191f;
+  margin-right: 12rpx;
+}
+
+.apply-rel {
+  font-size: 23rpx;
+  color: #8a919e;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 26rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+}
+
+.switch-copy {
+  flex: 1;
+  min-width: 0;
+  padding-right: 20rpx;
+}
+
+.switch-title {
+  display: block;
+  font-size: 26rpx;
+  color: #16191f;
+}
+
+.switch-tip {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  line-height: 1.6;
+  color: #98a0ad;
+}
+
+.switch {
+  flex-shrink: 0;
+  width: 86rpx;
+  height: 48rpx;
+  border-radius: 999rpx;
+  background: #dfe4ec;
+  padding: 4rpx;
+  box-sizing: border-box;
+  transition: background 0.15s;
+}
+
+.switch--on {
+  background: #2f7bf6;
+}
+
+.switch-dot {
+  width: 40rpx;
+  height: 40rpx;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.15s;
+}
+
+.switch--on .switch-dot {
+  transform: translateX(38rpx);
+}
+
+/* 附带代写档案：申请入口与审批预览 */
+.offer-create {
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: #2f7bf6;
+}
+
+.offer-card {
+  margin-top: 20rpx;
+  padding: 22rpx 24rpx;
+  border-radius: 16rpx;
+  background: #f5f8ff;
+}
+
+.offer-label {
+  display: block;
+  font-size: 22rpx;
+  color: #8a919e;
+}
+
+.offer-name {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #16191f;
+}
+
+.offer-tip {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  line-height: 1.7;
+  color: #6b7280;
+}
+
+.offer-warn {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 1.7;
+  color: #b23c33;
+}
+
+/* ---------- 已发送的用药计划 ---------- */
+.sent-plans {
+  margin-top: 18rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid #f2f4f7;
+}
+
+.sent-title {
+  display: block;
+  font-size: 22rpx;
+  color: #98a0ad;
+}
+
+.sent-item {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 12rpx;
+}
+
+.sent-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.sent-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 24rpx;
+  color: #3c4453;
+}
+
+.sent-meta {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: #a1a8b4;
+}
+
+.sent-status {
+  flex-shrink: 0;
+  margin-left: 14rpx;
+  padding: 3rpx 12rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+}
+
+.sent-status--pending {
+  background: #fff4e6;
+  color: #b26a24;
+}
+
+.sent-status--accepted {
+  background: #e8f7ee;
+  color: #0f7a43;
+}
+
+.sent-status--expired {
+  background: #f0f2f5;
+  color: #8a919e;
+}
+
+/* ---------- 查看对方的用药计划 ---------- */
+.plan-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: #f5f8ff;
+  border: 1rpx solid #e2ecff;
+}
+
+.plan-link-text {
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #2f7bf6;
+}
+
+.plan-link-arrow {
+  font-size: 30rpx;
+  color: #2f7bf6;
+  line-height: 1;
+}
+
+.transfer {
+  display: flex;
+  flex-direction: column;
+  padding: 20rpx 24rpx;
+  margin-top: 14rpx;
+  background: #f6f8fc;
+  border: 2rpx solid #e5ebf4;
+  border-radius: 16rpx;
+  font-size: 25rpx;
+  color: #485978;
+  line-height: 1.65;
+  word-break: break-all;
+}
+.transfer--on { border-color: #2f7bf6; background: #eff6ff; }
+.transfer-title { color: #135fc9; font-size: 28rpx; font-weight: 600; }
+.bundle-actions .act { min-width: 0; padding: 0 10rpx; }
+.bundle-actions .act--primary { flex: 3; }

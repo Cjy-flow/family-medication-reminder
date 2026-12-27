@@ -1,0 +1,193 @@
+/* 档案内药品资料编辑：分组表单 + 固定底栏，风格对齐 profile-create */
+.page {
+  min-height: 100vh;
+  padding: 18rpx 30rpx calc(180rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  margin: 6rpx 20rpx 4rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: #eaf2ff;
+}
+
+.notice-icon {
+  flex-shrink: 0;
+  margin-right: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: #2f7bf6;
+}
+
+.notice-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #42608c;
+}
+
+.group-title {
+  margin: 30rpx 20rpx 14rpx;
+  font-size: 25rpx;
+  color: #8a919e;
+}
+
+.group {
+  margin: 0 20rpx;
+  border-radius: 18rpx;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.frow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 108rpx;
+  padding: 0 28rpx;
+  box-sizing: border-box;
+}
+
+.frow::before {
+  content: '';
+  position: absolute;
+  left: 28rpx;
+  right: 0;
+  top: 0;
+  height: 1rpx;
+  background: #f0f2f5;
+}
+
+.group > .frow:first-child::before,
+.group > picker:first-child .frow::before {
+  display: none;
+}
+
+.frow--hover {
+  background: #fafcff;
+}
+
+.flabel {
+  flex-shrink: 0;
+  width: 200rpx;
+  font-size: 29rpx;
+  color: #16191f;
+}
+
+.finput {
+  flex: 1;
+  min-width: 0;
+  font-size: 29rpx;
+  color: #16191f;
+}
+
+.fph {
+  color: #b6bcc6;
+}
+
+.fvalue {
+  flex: 1;
+  min-width: 0;
+  font-size: 29rpx;
+  color: #16191f;
+}
+
+.fvalue--empty {
+  color: #b6bcc6;
+}
+
+.scan-btn {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  padding: 10rpx 20rpx;
+  border-radius: 999rpx;
+  background: #eaf2ff;
+  font-size: 24rpx;
+  color: #2f7bf6;
+}
+
+.fchev {
+  flex-shrink: 0;
+  width: 16rpx;
+  height: 16rpx;
+  margin-left: 12rpx;
+  border-right: 3rpx solid #c2c8d2;
+  border-bottom: 3rpx solid #c2c8d2;
+  transform: rotate(45deg);
+}
+
+.clear-row {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 28rpx 20rpx;
+  background: #ffffff;
+}
+
+.clear-text {
+  font-size: 24rpx;
+  color: #8a919e;
+  text-decoration: underline;
+}
+
+.tip-card {
+  margin: 26rpx 20rpx 0;
+  padding: 22rpx 24rpx;
+  border-radius: 16rpx;
+  background: #f6f7f9;
+}
+
+.tip-text {
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #78808d;
+}
+
+.empty {
+  padding: 100rpx 40rpx;
+  text-align: center;
+  font-size: 27rpx;
+  color: #9aa1ac;
+}
+
+.footer-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: 20rpx;
+  padding: 18rpx 30rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: #ffffff;
+  box-shadow: 0 -2rpx 16rpx rgba(20, 30, 50, 0.06);
+  box-sizing: border-box;
+}
+
+.footer-btn {
+  flex: 1;
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.footer-btn--primary {
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+.footer-btn--danger {
+  flex: 0 0 34%;
+  background: #fff0f0;
+  color: #e54545;
+}
+
+.footer-btn--hover {
+  opacity: 0.86;
+}

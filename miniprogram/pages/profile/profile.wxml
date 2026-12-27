@@ -1,29 +1,30 @@
 <view class="page">
-  <view class="me-card">
+  <view class="me-card" hover-class="{{user.mustChangePassword ? 'none' : 'me-card--tap'}}" bindtap="openAccount">
     <view class="me-avatar">{{initial}}</view>
     <view class="me-info">
-      <text class="me-name">{{user.displayName || '未获取到昵称'}}</text>
-      <text class="me-sub">@{{user.username || '—'}} · {{roleText || '普通用户'}}</text>
+      <text class="me-name">{{user.displayName || user.username || (loading ? '正在加载…' : '未获取到昵称')}}</text>
+      <text class="me-sub">{{accountLine}}</text>
     </view>
-    <view class="me-tag">已登录</view>
+    <view class="me-side">
+      <view class="me-tag">{{user.mustChangePassword ? '待修改密码' : '已登录'}}</view>
+      <text wx:if="{{!user.mustChangePassword}}" class="me-edit">编辑 ›</text>
+    </view>
   </view>
 
-  <!-- 后端不可达时：静态内容与功能入口照常显示，另给可见原因与重试入口 -->
+  <block wx:if="{{!user.mustChangePassword}}">
   <view wx:if="{{loadError}}" class="card error-card">
-    <text class="error-title">账号资料没加载出来</text>
-    <text class="error-tip">昵称、档案数和家庭关系来自后端。请确认后端已启动，且小程序当前使用的地址可达：</text>
-    <text class="error-url">{{baseUrlText}}</text>
-    <text class="error-tip">下方功能入口仍可正常使用，也可以点按钮重试。</text>
+    <text class="error-title">部分资料未加载</text>
+    <text class="error-tip">请检查网络连接，稍后重试。</text>
     <button class="btn btn--primary retry-btn" bindtap="retry" loading="{{loading}}">重新加载</button>
   </view>
 
-  <view class="card profile-card" bindtap="goProfiles">
+  <view wx:if="{{!loadError && !loading}}" class="card profile-card" bindtap="goProfiles">
     <view class="between">
       <view class="col">
-        <text class="profile-label">当前用药档案</text>
+        <text class="profile-label">{{profileRole || '本人'}}用药档案</text>
         <text class="profile-name">{{profileName}}</text>
       </view>
-      <text class="profile-switch">切换 ›</text>
+      <text class="profile-switch">管理 ›</text>
     </view>
     <view class="profile-stats">
       <view class="stat">
@@ -50,30 +51,44 @@
       <text class="menu-text">服药记录</text>
       <text class="menu-arrow">›</text>
     </view>
+    <view class="menu-item" bindtap="goNotifications">
+      <view class="menu-icon menu-icon--mint">消</view>
+      <text class="menu-text">消息中心</text>
+      <text wx:if="{{unreadCount > 0}}" style="min-width:36rpx;height:36rpx;line-height:36rpx;text-align:center;border-radius:18rpx;background:#f0a35e;color:#fff;font-size:20rpx;margin-right:14rpx;">{{unreadCount > 99 ? '99+' : unreadCount}}</text>
+      <text class="menu-arrow">›</text>
+    </view>
     <view class="menu-item" bindtap="goFamily">
       <view class="menu-icon menu-icon--rose">家</view>
       <text class="menu-text">家庭与照护授权</text>
       <text class="menu-arrow">›</text>
     </view>
-    <view class="menu-item" bindtap="goPlanCode">
-      <view class="menu-icon menu-icon--blue">码</view>
-      <text class="menu-text">接收用药计划</text>
+    <view class="menu-item" bindtap="goReminderSettings">
+      <view class="menu-icon menu-icon--mint">设</view>
+      <text class="menu-text">设置</text>
+      <text class="menu-hint">漏服提醒、AI 助手</text>
       <text class="menu-arrow">›</text>
     </view>
-    <view class="menu-item" bindtap="goReminderSettings">
-      <view class="menu-icon menu-icon--mint">漏</view>
-      <text class="menu-text">漏服提醒设置</text>
+  </view>
+
+  <view class="section-title">账号与安全</view>
+  <view class="card menu">
+    <view class="menu-item" bindtap="goRealName">
+      <view class="menu-icon menu-icon--mint">实</view>
+      <text class="menu-text">实名认证</text>
+      <text class="menu-status menu-status--{{user.realNameStatus}}">{{realNameText}}</text>
+      <text class="menu-arrow">›</text>
+    </view>
+    <!-- 手机号账号开户时没有密码，这里显示「设置密码」；设置后自动变成「修改密码」 -->
+    <view class="menu-item" bindtap="openPassword">
+      <view class="menu-icon menu-icon--blue">密</view>
+      <text class="menu-text">{{user.hasPassword ? '修改密码' : '设置密码'}}</text>
+      <text class="menu-status {{user.hasPassword ? 'menu-status--VERIFIED' : 'menu-status--UNVERIFIED'}}">{{user.hasPassword ? '已设置' : '未设置'}}</text>
       <text class="menu-arrow">›</text>
     </view>
   </view>
 
   <view class="section-title">其他</view>
   <view class="card menu">
-    <view class="menu-item" bindtap="openPassword">
-      <view class="menu-icon menu-icon--blue">密</view>
-      <text class="menu-text">修改密码</text>
-      <text class="menu-arrow">›</text>
-    </view>
     <view class="menu-item" bindtap="about">
       <view class="menu-icon menu-icon--gray">关</view>
       <text class="menu-text">关于系统</text>
@@ -81,27 +96,64 @@
     </view>
   </view>
 
-  <button class="btn btn--ghost logout" bindtap="logout">退出登录</button>
-
-  <view class="version">家庭用药智能问答提醒系统 · 小程序端 v0.1.0</view>
-
-  <view wx:if="{{showPassword}}" class="mask" bindtap="closePassword"></view>
-  <view wx:if="{{showPassword}}" class="sheet">
+  <view wx:if="{{showAccount}}" class="mask" bindtap="closeAccount"></view>
+  <view wx:if="{{showAccount}}" class="sheet">
     <view class="sheet-head">
-      <text class="sheet-title">修改密码</text>
-      <text class="sheet-close" bindtap="closePassword">关闭</text>
+      <text class="sheet-title">编辑个人资料</text>
+      <text class="sheet-close" bindtap="closeAccount">关闭</text>
     </view>
 
-    <text class="field-label">当前密码</text>
-    <input class="field" password value="{{pwd.currentPassword}}" data-key="currentPassword" bindinput="onPwdInput" placeholder="请输入当前密码" placeholder-class="field-ph" />
+    <text class="field-label">昵称</text>
+    <input class="field" value="{{account.displayName}}" data-key="displayName" bindinput="onAccountInput" maxlength="100" cursor-spacing="24" placeholder="例如：李二" placeholder-class="field-ph" />
+    <text class="sheet-tip">昵称显示在「我的」页面与家庭照护关系中，可以随时修改。</text>
+
+    <text class="field-label">用户名</text>
+    <input class="field" value="{{account.username}}" data-key="username" bindinput="onAccountInput" maxlength="64" cursor-spacing="24" placeholder="4-64 位字母、数字或下划线" placeholder-class="field-ph" />
+    <text class="sheet-tip">{{accountNameTip}}</text>
+
+    <button class="sheet-btn {{reserveOrb ? 'ai-orb-space' : ''}}" bindtap="submitAccount" loading="{{accountBusy}}" disabled="{{accountBusy}}">保存资料</button>
+  </view>
+
+  <view wx:if="{{showPassword}}" class="mask" bindtap="closePassword"></view>
+  </block>
+
+  <view wx:if="{{user.mustChangePassword || showPassword}}" class="{{user.mustChangePassword ? 'card password-required' : 'sheet'}}">
+    <view class="sheet-head">
+      <text class="sheet-title">{{user.mustChangePassword ? '请修改临时密码' : (pwdMode === 'set' ? '设置登录密码' : '修改密码')}}</text>
+      <text wx:if="{{!user.mustChangePassword}}" class="sheet-close" bindtap="closePassword">关闭</text>
+    </view>
+    <text wx:if="{{user.mustChangePassword}}" class="password-instruction">管理员已重置你的密码。请输入管理员提供的临时密码，再设置新密码。保存后请重新登录。</text>
+
+    <block wx:if="{{pwdMode === 'set'}}">
+      <text class="field-label">绑定手机号</text>
+      <view class="field field--readonly">{{user.phoneMasked || '未绑定手机号'}}</view>
+
+      <text class="field-label">短信验证码</text>
+      <view class="code-row">
+        <input class="field code-input" type="number" maxlength="6" value="{{smsCode}}" bindinput="onSmsInput" cursor-spacing="24" placeholder="6 位验证码" placeholder-class="field-ph" />
+        <button class="code-btn" bindtap="sendPasswordCode" loading="{{smsSending}}" disabled="{{smsLeft > 0 || smsSending}}">{{smsLeft > 0 ? smsLeft + 's' : '获取验证码'}}</button>
+      </view>
+      <text wx:if="{{demoCode}}" class="sheet-tip">演示环境验证码 {{demoCode}} 已自动填入。</text>
+    </block>
+
+    <block wx:else>
+      <text class="field-label">{{user.mustChangePassword ? '临时密码' : '当前密码'}}</text>
+      <input class="field" password value="{{pwd.currentPassword}}" data-key="currentPassword" bindinput="onPwdInput" cursor-spacing="24" placeholder="{{user.mustChangePassword ? '请输入管理员提供的临时密码' : '请输入当前密码'}}" placeholder-class="field-ph" />
+    </block>
 
     <text class="field-label">新密码</text>
-    <input class="field" password value="{{pwd.newPassword}}" data-key="newPassword" bindinput="onPwdInput" placeholder="8 至 72 位" placeholder-class="field-ph" />
+    <input class="field" password value="{{pwd.newPassword}}" data-key="newPassword" bindinput="onPwdInput" cursor-spacing="24" placeholder="8 至 72 位" placeholder-class="field-ph" />
 
     <text class="field-label">确认新密码</text>
-    <input class="field" password value="{{pwd.confirmPassword}}" data-key="confirmPassword" bindinput="onPwdInput" placeholder="再次输入新密码" placeholder-class="field-ph" />
+    <input class="field" password value="{{pwd.confirmPassword}}" data-key="confirmPassword" bindinput="onPwdInput" cursor-spacing="24" placeholder="再次输入新密码" placeholder-class="field-ph" />
 
-    <button class="sheet-btn" bindtap="submitPassword" loading="{{busy}}" disabled="{{busy}}">保存新密码</button>
-    <text class="sheet-tip">修改成功后当前登录状态不变；下次登录请使用新密码。</text>
+    <button class="sheet-btn {{reserveOrb ? 'ai-orb-space' : ''}}" bindtap="submitPassword" loading="{{busy}}" disabled="{{busy}}">{{pwdMode === 'set' ? '设置密码' : '保存新密码'}}</button>
+    <text wx:if="{{!user.mustChangePassword}}" class="sheet-tip">{{pwdMode === 'set' ? '设置后可用「手机号 + 新密码」登录，也可继续用短信验证码登录。' : '保存后需要重新登录，请使用新密码。'}}</text>
   </view>
+
+  <button class="btn btn--ghost logout" bindtap="logout" disabled="{{busy}}">退出登录</button>
+  <view class="version">家庭用药智能问答提醒系统 · 小程序端 v0.1.0</view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="ACCOUNT" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

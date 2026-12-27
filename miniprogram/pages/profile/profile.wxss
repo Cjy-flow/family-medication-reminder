@@ -8,6 +8,11 @@
   box-shadow: 0 16rpx 40rpx rgba(20, 60, 140, 0.18);
 }
 
+/* 整张卡片都是「编辑资料」入口，按下时给一点反馈，否则看不出可点 */
+.me-card--tap {
+  opacity: 0.9;
+}
+
 .me-avatar {
   width: 108rpx;
   height: 108rpx;
@@ -23,6 +28,7 @@
 
 .me-info {
   flex: 1;
+  min-width: 0;
   margin-left: 24rpx;
 }
 
@@ -30,6 +36,9 @@
   display: block;
   font-size: 38rpx;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .me-sub {
@@ -37,6 +46,18 @@
   margin-top: 6rpx;
   font-size: 23rpx;
   color: rgba(255, 255, 255, 0.72);
+}
+
+.me-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.me-edit {
+  margin-top: 12rpx;
+  font-size: 21rpx;
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .me-tag {
@@ -70,17 +91,6 @@
   font-size: 23rpx;
   line-height: 1.7;
   color: #6b7280;
-}
-
-.error-url {
-  display: block;
-  margin: 14rpx 0;
-  padding: 16rpx 20rpx;
-  border-radius: 14rpx;
-  background: #f4f6fa;
-  font-size: 22rpx;
-  color: #2f7bf6;
-  word-break: break-all;
 }
 
 .retry-btn {
@@ -199,6 +209,12 @@
   color: #16191f;
 }
 
+.menu-hint {
+  margin-right: 12rpx;
+  font-size: 24rpx;
+  color: #5b6b84;
+}
+
 .menu-arrow {
   font-size: 30rpx;
   color: #c5cad3;
@@ -218,6 +234,19 @@
 /* 自定义悬浮 tabBar 占位 */
 .page {
   padding-bottom: calc(190rpx + env(safe-area-inset-bottom));
+}
+
+.password-required {
+  margin-top: 24rpx;
+  padding: 36rpx 32rpx;
+}
+
+.password-instruction {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 25rpx;
+  line-height: 1.65;
+  color: #5b6474;
 }
 
 /* 修改密码弹层 */
@@ -281,6 +310,44 @@
   color: #a1a8b4;
 }
 
+/* 绑定手机号只读展示：号码来自账号，不可编辑 */
+.field--readonly {
+  color: #5b6474;
+}
+
+/* 验证码输入 + 获取验证码按钮同一行 */
+.code-row {
+  display: flex;
+  align-items: center;
+}
+
+.code-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.code-btn {
+  margin-left: 16rpx;
+  width: 214rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  padding: 0;
+  border-radius: 16rpx;
+  background: #e8f1fe;
+  color: #2f7bf6;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.code-btn::after {
+  border: none;
+}
+
+.code-btn[disabled] {
+  background: #f0f2f5;
+  color: #a1a8b4;
+}
+
 .sheet-btn {
   margin-top: 34rpx;
   height: 90rpx;
@@ -296,10 +363,52 @@
   border: none;
 }
 
+/* 解绑等高风险操作用红色主按钮，与蓝色「确认绑定」区分 */
+.sheet-btn--danger {
+  background: #d64450;
+}
+
 .sheet-tip {
   display: block;
   margin-top: 20rpx;
   font-size: 21rpx;
   line-height: 1.7;
   color: #98a0ad;
+}
+
+/* ---------- 账号与安全：实名 / 微信状态 ---------- */
+.menu-status {
+  margin-right: 10rpx;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  background: #f0f2f5;
+  font-size: 21rpx;
+  color: #6b7280;
+}
+
+.menu-status--VERIFIED {
+  background: #e8f7ee;
+  color: #0f7a43;
+}
+
+.menu-status--PENDING {
+  background: #fff4e6;
+  color: #b26a24;
+}
+
+.menu-status--FAILED {
+  background: #fdecea;
+  color: #b23c33;
+}
+
+.menu-status--UNVERIFIED {
+  background: #f0f2f5;
+  color: #6b7280;
+}
+
+.wechat-error {
+  display: block;
+  color: #a42735;
+  margin-top: 12rpx;
+  font-size: 26rpx;
 }

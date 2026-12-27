@@ -26,7 +26,11 @@
     </view>
   </view>
 
-  <view class="card detail-card" wx:if="{{detail}}">
+  <view wx:if="{{loading}}" class="empty">正在加载…</view>
+  <view wx:elif="{{!items.length}}" class="empty">没有符合条件的历史计划</view>
+
+  <block wx:for="{{items}}" wx:key="id">
+  <view class="card detail-card" wx:if="{{detail && detailId === item.id}}">
     <view class="between">
       <text class="h2">{{detail.medicineName}} · 溯源</text>
       <text class="link" bindtap="closeDetail">收起</text>
@@ -37,6 +41,8 @@
     <view class="kv"><text class="kv-label">起止</text><text class="kv-value">{{detail.startDate || '—'}} 至 {{detail.endDate || '—'}}</text></view>
     <view class="kv"><text class="kv-label">来源</text><text class="kv-value">{{detail.sourceLabel || '历史录入计划'}}</text></view>
     <view class="kv"><text class="kv-label">确认时间</text><text class="kv-value">{{detail.confirmedAt || '—'}}</text></view>
+    <view wx:if="{{detail.historyStatus === 'STOPPED'}}" class="notice">该计划已停止：停止的是小程序提醒，不代表停止用药；已记录的服药历史保留。</view>
+    <view wx:if="{{detail.historyStatus === 'WITHDRAWN'}}" class="notice">该计划已撤回：撤回的是小程序提醒，不代表停止用药；既往服药记录与照护授权保留。</view>
 
     <block wx:if="{{detail.canViewRecords}}">
       <text class="edit-label">服药记录</text>
@@ -51,12 +57,7 @@
     <view wx:else class="notice">当前账号没有查看该档案服药记录的授权。</view>
   </view>
 
-  <view wx:if="{{loading}}" class="empty">正在加载…</view>
-  <view wx:elif="{{!items.length}}" class="empty">没有符合条件的历史计划</view>
-
-  <view
-    wx:for="{{items}}"
-    wx:key="key"
+  <view wx:else
     class="card ph-item"
     data-id="{{item.id}}"
     bindtap="openDetail"
@@ -70,7 +71,7 @@
     <text class="ph-line">{{item.startDate || '—'}} 至 {{item.endText}}</text>
     <text class="ph-line ph-source">{{item.sourceText}}</text>
     <button
-      wx:if="{{item.historyStatus === 'PAUSED'}}"
+      wx:if="{{item.canManage && item.historyStatus === 'PAUSED'}}"
       class="ph-resume-btn"
       data-id="{{item.id}}"
       data-name="{{item.medicineName}}"
@@ -79,6 +80,7 @@
     <text class="ph-more">{{detailId === item.id ? '收起溯源' : '查看溯源 ›'}}</text>
   </view>
 
+  </block>
   <view class="pager" wx:if="{{total > pageSize}}">
     <view class="pager-btn {{page <= 1 ? 'pager-btn--off' : ''}}" data-delta="-1" bindtap="changePage">上一页</view>
     <text class="pager-info">{{page}} / {{totalPages}}</text>
@@ -89,3 +91,6 @@
     <text>历史资料只用于核对，不构成诊断或用药建议；演示数据均为虚构数据。</text>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PLAN_HISTORY" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

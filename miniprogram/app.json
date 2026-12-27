@@ -1,9 +1,10 @@
 {
   "pages": [
+    "pages/login/login",
+    "pages/password-reset/password-reset",
     "pages/home/home",
     "pages/reminders/reminders",
     "pages/reminder-detail/reminder-detail",
-    "pages/reminder-create/reminder-create",
     "pages/records/records",
     "pages/statistics/statistics",
     "pages/calendar/calendar",
@@ -13,14 +14,20 @@
     "pages/plan-history/plan-history",
     "pages/plan-code/plan-code",
     "pages/ai/ai",
+    "pages/plan-entry/plan-entry",
     "pages/profile/profile",
+    "pages/notifications/notifications",
     "pages/reminder-settings/reminder-settings",
     "pages/profiles/profiles",
     "pages/profile-create/profile-create",
     "pages/profile-detail/profile-detail",
+    "pages/profile-medicine-edit/profile-medicine-edit",
     "pages/family/family",
-    "pages/login/login"
+    "pages/real-name/real-name"
   ],
+  "usingComponents": {
+    "ai-float-ball": "/components/ai-float-ball/index"
+  },
   "window": {
     "navigationBarTitleText": "家庭用药提醒",
     "navigationBarBackgroundColor": "#2f7bf6",

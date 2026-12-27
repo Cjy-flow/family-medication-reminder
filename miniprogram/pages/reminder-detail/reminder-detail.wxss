@@ -82,6 +82,11 @@
   margin-top: 44rpx;
 }
 
+.actions > .btn {
+  display: block;
+  width: 100%;
+}
+
 .action-row {
   display: flex;
   margin-top: 18rpx;
@@ -94,6 +99,14 @@
 
 .action-half:first-child {
   margin-right: 16rpx;
+}
+
+.skip-btn {
+  margin-top: 40rpx;
+}
+
+.calendar-btn {
+  margin-top: 18rpx;
 }
 
 .makeup-note {
@@ -113,3 +126,20 @@
   color: #8a919e;
   line-height: 1.8;
 }
+
+/* 空态出口：说明原因之外，还要给用户两个可去的地方 */
+.empty-actions {
+  margin-top: 32rpx;
+  padding: 0 24rpx;
+}
+
+.empty-actions .btn {
+  display: block;
+  width: 100%;
+}
+
+.empty-actions .btn + .btn {
+  margin-top: 18rpx;
+}
+
+.intake-field { background: #f4f7fc; box-sizing: border-box; min-width: 0; height: 72rpx; padding: 0 14rpx; }

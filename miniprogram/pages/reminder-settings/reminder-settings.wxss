@@ -1,3 +1,26 @@
+.save-hint {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 18rpx 22rpx;
+  border-radius: 16rpx;
+  background: #e7f0ff;
+  color: #1956ad;
+  font-size: 25rpx;
+  line-height: 1.55;
+}
+
+.save-hint.pending {
+  background: #fff1da;
+  color: #884700;
+  font-weight: 600;
+}
+
+.auto-note {
+  font-size: 24rpx;
+  color: #2761aa;
+}
+
 .field {
   padding: 8rpx 0;
 }
@@ -67,5 +90,5 @@
 }
 
 .save-btn {
-  margin-top: 32rpx;
+  margin-top: 24rpx;
 }

@@ -34,21 +34,37 @@
       <view class="ch-icon ch-icon--sand">短</view>
       <view class="grow">
         <text class="ch-name">手机短信</text>
-        <text class="ch-desc">需真实短信网关 + 已验证手机号</text>
+        <text class="ch-desc">{{settings.simulatedSms ? '仅在投递记录中模拟，不发至手机' : '需配置短信网关并验证手机号'}}</text>
       </view>
-      <text class="tag {{settings.smsEnabled ? 'tag--green' : 'tag--gray'}}">{{settings.smsEnabled ? '已开启' : '未开启'}}</text>
+      <text class="tag {{settings.smsEnabled ? 'tag--green' : 'tag--gray'}}">{{settings.simulatedSms ? '模拟中' : settings.smsEnabled ? '已开启' : '未开启'}}</text>
     </view>
 
     <view class="ch-note">
-      <text>ICS 日历文件请在 Web 端「提醒渠道」页下载后导入手机日历；小程序不直接导出带登录态的订阅链接，避免令牌泄露。短信记录只代表网关已接收，不代表手机已收到。</text>
+      <text>ICS 日历文件请在 Web 端「提醒渠道」页下载后导入手机日历；小程序不直接导出带登录态的订阅链接，避免令牌泄露。可在单次提醒详情添加手机日历。网关受理后仍需确认手机是否收到。</text>
     </view>
   </view>
 
   <view class="card">
+    <text class="h2">微信订阅消息</text>
+    <block wx:if="{{settings.wechatTemplate}}">
+      <text class="ch-desc">同意后向当前微信发送一次到点提醒或预警，先发生的先发送。仅发送提醒类别和时间，不含姓名、药名或用量。</text>
+      <text class="ch-desc">剩余订阅 {{settings.wechatCredits || 0}} 次，用完可再次订阅。</text>
+      <button class="btn btn--primary ch-verify" bindtap="subscribe" disabled="{{subscribing}}" loading="{{subscribing}}">订阅一次微信提醒</button>
+    </block>
+    <view wx:elif="{{!loading}}" class="notice">服务端尚未配置微信订阅模板。请在消息中心查看提醒。</view>
+    <button wx:if="{{settings.hasSubscription}}" class="btn btn--ghost ch-verify" bindtap="cancelSubscription" disabled="{{subscribing}}">停止微信提醒并清除剩余次数</button>
+    <view wx:if="{{subscriptionError}}" class="notice">{{subscriptionError}}</view>
+  </view>
+
+  <view class="card" wx:if="{{settings.simulatedSms}}">
+    <text class="h2">模拟短信</text>
+    <text class="ch-desc">到点、漏服、库存和有效期提醒会在下方留下模拟记录，不会发送真实短信。</text>
+  </view>
+  <view class="card" wx:else>
     <text class="h2">短信设置</text>
 
     <view wx:if="{{!settings.smsConfigured}}" class="notice">
-      尚未配置短信网关（SMS_GATEWAY_URL），验证码发送与短信提醒均不可用。
+      短信提醒服务尚未配置，暂时无法验证提醒手机号。
     </view>
 
     <view class="ch-phone">
@@ -112,3 +128,5 @@
     <text>系统不提供诊断、处方或剂量建议；提醒只传达已登记的用药计划。</text>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="CHANNELS" />

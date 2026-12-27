@@ -1,0 +1,80 @@
+<block wx:if="{{enabled}}">
+  <!-- 原生拖动范围只覆盖合法位置。透明部分不接管页面手势。 -->
+  <movable-area class="ball-area" style="left:{{areaX}}px;top:{{areaY}}px;width:{{areaWidth}}px;height:{{areaHeight}}px">
+    <movable-view class="ball" aria-role="button" aria-label="{{open ? '收起助手' : 'AI问答'}}"
+      direction="all" inertia="{{false}}" out-of-bounds="{{false}}" animation="{{false}}"
+      x="{{nativeX}}" y="{{nativeY}}" style="width:{{ballSize}}px;height:{{ballSize}}px"
+      bindtouchstart="startBall" bindchange="changeBall" bindtouchend="endBall" bindtouchcancel="cancelBall">AI</movable-view>
+  </movable-area>
+
+  <view wx:if="{{mounted}}" class="window" style="width:{{winW}}px;transform:translate3d({{winX}}px,{{winY}}px,0)">
+    <view class="window-card {{visible ? 'visible' : ''}} {{compact ? 'compact' : ''}}" style="height:{{winH}}px">
+      <!-- 两条边和三个角各占独立热区，标题中部保留整窗移动。 -->
+      <view wx:for="{{edges}}" wx:key="*this" data-edge="{{item}}" class="grip grip-{{item}}"
+        catchtouchstart="handleStart" catchtouchmove="handleMove" catchtouchend="handleEnd" catchtouchcancel="handleEnd" />
+      <view class="topbar">
+        <view class="top-actions">
+          <button class="tool history" aria-label="历史对话" disabled="{{sending || recording || transcribing || uploading}}"
+            catchtap="openHistory"><view class="lines" /></button>
+          <button class="tool new" aria-label="新建对话" disabled="{{sending || recording || transcribing || uploading}}"
+            catchtap="switchThread"><view class="plus" /></button>
+        </view>
+        <view class="heading" data-edge="move" catchtouchstart="handleStart" catchtouchmove="handleMove"
+          catchtouchend="handleEnd" catchtouchcancel="handleEnd">AI问答</view>
+        <view class="top-actions">
+          <button class="tool top-sound" aria-label="{{ttsEnabled ? '静音' : '开启自动播报'}}"
+            bindtouchstart="soundStart" bindlongpress="stopSound" catchtap="toggleSound">{{ttsEnabled ? '🔊' : '🔇'}}</button>
+          <button class="tool close" catchtap="closePanel" aria-label="关闭助手">×</button>
+        </view>
+      </view>
+
+      <view class="body">
+        <view class="context">
+          <view wx:if="{{profileId}}" class="scope {{consult ? 'active' : ''}}" bindtap="toggleConsult">
+            {{consult ? (profileName || '当前档案') + ' · ' + suffix : '切换为档案问答'}}
+          </view>
+          <text wx:else class="scope">页面问答</text>
+          <text wx:if="{{sound === 'ready' || sound === 'playing' || sound === 'paused'}}" class="action"
+            bindtap="playback">{{sound === 'playing' ? '暂停' : (sound === 'paused' ? '继续' : '播放')}}</text>
+          <text class="action" catchtap="toggleSize">{{expanded ? '缩小' : '放大'}}</text>
+        </view>
+        <scroll-view class="window-feed" scroll-y="{{true}}" enhanced="{{true}}" bounces="{{false}}"
+          show-scrollbar="{{false}}" scroll-into-view="{{anchor}}">
+          <view wx:if="{{!messages.length}}" class="guide">
+            <view class="profile">{{consult ? '按档案提问' : '仅问页面用法'}}</view>
+            <text>{{consult ? '默认按档案咨询，确认后写入历史对话，可在「历史」中继续提问。' : '当前为页面问答，仅在本窗临时显示，不写入历史。'}}</text>
+            <text>语音转文字后请核对再发送。选图会上传到本系统，发送后交给模型解读。</text>
+          </view>
+          <view wx:for="{{messages}}" wx:key="id" class="row {{item.role}}">
+            <image wx:if="{{item.imagePath}}" class="photo" src="{{item.imagePath}}" mode="aspectFill"
+              data-src="{{item.imagePath}}" bindtap="previewImage" />
+            <text wx:elif="{{item.imageId}}" class="guide">图片暂不可用</text>
+            <text wx:if="{{item.content || item.status === 'loading'}}" class="bubble" user-select>{{item.content || '正在思考…'}}{{item.status === 'loading' && item.content ? ' ▍' : ''}}</text>
+          </view>
+          <view id="end-a" class="anchor"></view><view id="end-b" class="anchor"></view>
+        </scroll-view>
+        <view wx:if="{{notice || retryable}}" class="notice"><text>{{notice}}</text><text wx:if="{{retryable}}" class="retry" bindtap="retry">重试</text></view>
+        <ai-composer class="dock" id="composer" question="{{question}}" attachment="{{attachment}}" voice-mode="{{voiceMode}}"
+          uploading="{{uploading}}" sending="{{sending}}" bind:draft="onDraft" bind:submit="onComposerSubmit"
+          bind:action="onComposerAction" floating="{{true}}" compact="{{compact}}" bind:keyboardchange="keyboardChange" />
+
+        <view class="history-drawer {{historyOpen ? 'shown' : ''}}" aria-hidden="{{!historyOpen}}">
+          <view class="history-title">
+            <view>历史对话{{profileId ? ' · ' + (profileName || suffix) : ''}}</view>
+            <text catchtap="closeHistory">返回</text>
+          </view>
+          <scroll-view class="history-feed" scroll-y="{{true}}">
+            <view wx:if="{{historyLoading}}" class="guide">正在加载历史对话…</view>
+            <view wx:elif="{{historyError}}" class="guide">{{historyError}}<text class="action" bindtap="loadHistory">重试</text></view>
+            <view wx:elif="{{!profileId}}" class="guide">本页没有选定问答档案。请在选定档案后查看历史对话。</view>
+            <view wx:elif="{{!history.length}}" class="guide">当前档案暂无历史对话</view>
+            <block wx:else>
+              <view wx:for="{{history}}" wx:key="id" class="past {{item.pinned ? 'is-pinned' : ''}}"
+                data-id="{{item.id}}" bindtap="openConversation">{{item.title}}</view>
+            </block>
+          </scroll-view>
+        </view>
+      </view>
+    </view>
+  </view>
+</block>

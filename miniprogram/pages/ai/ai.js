@@ -1,6 +1,6 @@
 const api = require('../../utils/api')
-const audio = require('../../utils/audio')
-const recorderHub = require('../../utils/recorder')
+const { createReplySpeech } = require('../../utils/reply-speech')
+const media = require('../../utils/ai-media')
 const { getBaseUrl } = require('../../utils/config')
 
 const app = getApp()
@@ -12,9 +12,40 @@ const QUICK = [
   { key: 'recent', icon: 'list', text: '最近的服药记录有哪些？' }
 ]
 
+const CARE_QUICK = [
+  { key: 'today', icon: 'clock', text: '今天有哪些用药安排？' },
+  { key: 'source', icon: 'doc', text: '这些用药计划来自哪里？' },
+  { key: 'plans', icon: 'list', text: '正在执行的用药计划有哪些？' }
+]
+
+// 与问答接口的读取条件一致。代录计划权限不参与问答，提问时服务端会再次鉴权。
+function chatProfiles(me, profiles) {
+  const options = new Map()
+  const canRead = (codes) => Array.isArray(codes) && codes.includes('VIEW_PROFILE') && codes.includes('VIEW_REMINDERS')
+  // 只决定同一个 profile_id 的显示身份，不合并授权码或同名档案。
+  const priority = { '本人': 3, '我维护': 2, '家人授权': 1 }
+  const add = (id, name, role, type) => {
+    if (!id) return
+    const previous = options.get(id)
+    if (previous && priority[previous.role] >= priority[role]) return
+    const displayName = name || '用药档案'
+    const personal = role === '本人'
+    const kind = !personal ? '照护型档案' : type === 'DEPENDENT' ? '被照护型档案'
+      : type === 'SELF' ? (personal ? '我的本人档案' : '家属的本人档案') : '用药档案'
+    options.set(id, { id, displayName, role, personal, kind, shortId: id.slice(-6),
+      label: displayName + ' · ' + role })
+  }
+  for (const p of profiles) {
+    if (p.status !== 'ACTIVE') continue
+    const name = p.displayName || p.personName
+    if (p.isOwner) add(p.id, name, '本人', p.profileType)
+    else if (me.id && p.primaryContactUserId === me.id) add(p.id, name, '我维护', p.profileType)
+    else if (canRead(p.authorizations)) add(p.id, name, '家人授权', p.profileType)
+  }
+  return Array.from(options.values())
+}
+
 const GROUP_ORDER = ['置顶', '今天', '昨天', '更早']
-const RECORD_SECONDS = 60
-const CANCEL_DISTANCE = 60
 
 const pad2 = (n) => (n < 10 ? '0' + n : String(n))
 
@@ -56,12 +87,21 @@ function buildGroups(items) {
 }
 
 Page({
+  onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     // 'chat'：智能问答；'assistant'：计划录入助手（同一个页面内切换，不 push 新页面）
     mode: 'chat',
     profileName: '',
+    profileRole: '',
+    profileOptions: [],
+    profilePickerOpen: false,
+    selectedProfileId: '',
+    profileLoading: true,
+    profileError: false,
+    caring: false,
     avatarChar: '我',
     messages: [],
+    speakingId: '',
     quick: QUICK,
     question: '',
     sending: false,
@@ -76,40 +116,35 @@ Page({
 
     voiceMode: false,
     recording: false,
-    recordCancel: false,
-    recordSeconds: 0,
+    uploading: false,
     transcribing: false,
 
-    attachment: null
+    attachment: null,
+    // 底部输入条右侧「+」展开的更多操作
+    moreOpen: false
   },
 
   onLoad() {
-    this.profiles = []
+    this.chatProfileId = null
+    this.profileSeq = 0
     this.flatConversations = []
     this.imageCache = {}
-    this.recordTimer = null
-    this.recordStartY = 0
-    this.recordCancelled = false
-    // 底层已 start、但还没收到 onStop/onError 时为 true，用来避免重复 start
-    this.recordBusy = false
-    // 授权弹窗期间用户已经松手，起录前要放弃
-    this.pendingStop = false
-    // 本视图是否真的发起过录音，用来认领 onStop
-    this.recordArmed = false
     // 每次提问/切换对话分配一个序号；迟到的回答只认最后一次请求
     this.requestSeq = 0
     this.longPressedAt = 0
-    this.setupRecorder()
+    this.replySpeech = createReplySpeech(speakingId => this.setData({ speakingId }),
+      title => wx.showToast({ title, icon: 'none' }))
+    this.stopReplySpeech = () => this.replySpeech.stop()
   },
 
   onShow() {
-    if (!wx.getStorageSync('token')) {
-      wx.reLaunch({ url: '/pages/login/login' })
-      return
-    }
+    if (!app.requireSession()) return
+    this.replyPageVisible = true
+    app.stopAiSpeech = this.stopReplySpeech
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 2, hidden: false })
     }
+    if (media.returning(this)) return
     this.loadAccount()
 
     /*
@@ -118,79 +153,138 @@ Page({
      */
     if (app.globalData.aiEntryMode === 'assistant') {
       app.globalData.aiEntryMode = ''
+      const careTarget = app.globalData.carePlanTarget || ''
+      app.globalData.carePlanTarget = ''
+      const publication = app.globalData.planPublication
+      app.globalData.planPublication = null
+      this.openAssistant(publication ? '' : careTarget)
+      if (publication) this.beginPublication(publication, 0)
+    }
+    /*
+     * 从「我的用药计划 → 待核对草稿」进来：切到助手后把草稿恢复成可编辑状态。
+     * 组件可能这次才首次渲染，所以要等它挂载后再交棒（见 resumeDraftInAssistant）。
+     */
+    const draftId = app.globalData.pendingDraftId || ''
+    if (draftId) {
+      app.globalData.pendingDraftId = ''
       this.openAssistant()
+      this.resumeDraftInAssistant(draftId, 0)
     }
   },
 
   onHide() {
-    this.abortRecording()
+    this.replyPageVisible = false
+    if (this.data.profilePickerOpen) this.closeProfilePicker()
+    if (this.replySpeech) this.replySpeech.stop()
+    media.hide(this)
     if (this.data.historyOpen) this.closeHistory()
   },
 
   onUnload() {
-    this.abortRecording()
-    if (this.releaseRecorder) {
-      this.releaseRecorder()
-      this.releaseRecorder = null
-    }
+    this.replyPageVisible = false
+    if (this.replySpeech) this.replySpeech.stop()
+    if (app.stopAiSpeech === this.stopReplySpeech) delete app.stopAiSpeech
+    this.profileSeq += 1
+    this.requestSeq += 1
+    this.resetComposer()
     this.setTabHidden(false)
   },
 
   /* ---------- 账号与档案 ---------- */
 
   loadAccount() {
-    Promise.all([api.getMe(), api.listProfiles()])
+    const seq = ++this.profileSeq
+    this.setData({ profileLoading: true, profileError: false })
+    // 档案接口按当前账号和来源关系隐藏已转交的副本，并已包含其余授权档案。
+    // 家庭关系仍指向接收人的本人档案，不能再把关系行追加进问答选择器。
+    return Promise.all([api.getMe(), api.listProfiles()])
       .then(([me, profiles]) => {
-        this.profiles = profiles || []
-        const wanted = app.globalData.profileId || (me && me.currentProfileId) || ''
-        const current = this.profiles.find((p) => p.id === wanted) || this.profiles[0]
-        if (current) app.globalData.profileId = current.id
-        const name = current ? current.displayName : '尚未创建档案'
-        const changed = this.lastProfileId && current && current.id !== this.lastProfileId
-        this.lastProfileId = current ? current.id : ''
-        if (changed && this.data.conversationId) this.newChat()
+        if (seq !== this.profileSeq) return
+        const options = chatProfiles(me, profiles || [])
+        const previous = options.find((p) => p.id === this.chatProfileId)
+        const current = previous || options.find((p) => p.id === me.currentProfileId)
+          || options.find((p) => p.personal) || options[0]
+        if (this.chatProfileId && !previous) {
+          wx.showToast({ title: '原问答档案已不可用，请核对当前档案', icon: 'none' })
+        }
+        this.applyChatProfile(current)
         this.setData({
-          profileName: name,
-          avatarChar: String(name || '我').slice(0, 1)
+          profileOptions: options,
+          profileLoading: false
         })
       })
-      .catch(() => {})
+      .catch(() => {
+        if (seq === this.profileSeq) this.setData({ profileLoading: false, profileError: true })
+      })
   },
 
-  chooseProfile() {
-    if (!this.profiles.length) {
-      wx.showToast({ title: '还没有可用的用药档案', icon: 'none' })
-      return
-    }
-    const names = this.profiles.slice(0, 6).map((p) => p.displayName)
-    if (names.length === 1) {
-      wx.showToast({ title: '当前只有一个档案', icon: 'none' })
-      return
-    }
-    wx.showActionSheet({
-      itemList: names,
-      success: (res) => {
-        const target = this.profiles[res.tapIndex]
-        if (!target || target.id === app.globalData.profileId) return
-        api.switchProfile(target.id)
-          .then(() => {
-            app.globalData.profileId = target.id
-            this.setData({
-              profileName: target.displayName,
-              avatarChar: String(target.displayName || '我').slice(0, 1)
-            })
-            this.newChat()
-            wx.showToast({ title: '已切换到 ' + target.displayName, icon: 'none' })
-          })
-          .catch(() => {})
-      }
+  // 只切换智能问答，不改首页、本人提醒或计划录入助手的目标。
+  applyChatProfile(profile) {
+    const id = profile ? profile.id : ''
+    if (this.chatProfileId !== null && id !== this.chatProfileId) this.newChat()
+    this.chatProfileId = id
+    const caring = !!profile && !profile.personal
+    this.setData({
+      selectedProfileId: id,
+      profileName: profile ? profile.displayName : '',
+      profileRole: profile ? profile.role : '',
+      avatarChar: profile ? profile.displayName.slice(0, 1) : '我',
+      caring,
+      quick: caring ? CARE_QUICK : QUICK
     })
+  },
+
+  openProfilePicker() {
+    if (!this.profilesReady() || this.data.profileOptions.length < 2) return
+    if (wx.hideKeyboard) wx.hideKeyboard()
+    this.setTabHidden(true)
+    this.setData({ profilePickerOpen: true, moreOpen: false })
+  },
+
+  closeProfilePicker() {
+    this.setData({ profilePickerOpen: false })
+    this.setTabHidden(false)
+  },
+
+  chooseProfile(e) {
+    const id = e.currentTarget.dataset.profileId
+    this.closeProfilePicker()
+    if (!this.profilesReady() || id === this.chatProfileId) return
+    const target = this.data.profileOptions.find(p => p.id === id)
+    if (!target) return
+    this.applyChatProfile(target)
+    wx.showToast({ title: '已切换到' + target.kind, icon: 'none' })
+  },
+
+  profilesReady() {
+    if (!this.data.profileLoading && !this.data.profileError) return true
+    wx.showToast({ title: this.data.profileError ? '请先重试加载问答档案' : '正在加载问答档案，请稍候', icon: 'none' })
+    return false
   },
 
   /* ---------- 消息 ---------- */
 
-  onInput(e) {
-    this.setData({ question: e.detail.value })
+  onDraft(e) {
+    const patch = e.detail
+    if (patch.attachment) this.imageCache[patch.attachment.id] = patch.attachment.path
+    if (patch.recording && this.replySpeech) this.replySpeech.stop()
+    this.setData(patch)
+  },
+  onComposerSubmit(e) { this.submit(e.detail.text) },
+  onComposerMenu(e) {
+    this.setTabHidden(e.detail.open)
+    this.setData({ moreOpen: e.detail.open })
+  },
+  onComposerAction(e) {
+    const key = e.detail.key
+    if (key === 'assistant') this.openAssistant()
+    else if (key === 'history') this.openHistory()
+    else if (key === 'new') this.newChat()
+  },
+  resetComposer() {
+    const composer = this.selectComponent && this.selectComponent('#composer')
+    if (composer) composer.reset()
+    this.setData({ recording: false, transcribing: false, uploading: false, moreOpen: false })
   },
 
   useQuick(e) {
@@ -200,7 +294,7 @@ Page({
   submit(textArg) {
     const text = (typeof textArg === 'string' ? textArg : this.data.question || '').trim()
     const attachment = this.data.attachment
-    if (this.data.sending || this.data.transcribing) return
+    if (this.data.sending || this.data.recording || this.data.transcribing || this.data.uploading || !this.profilesReady()) return
     if (!text && !attachment) {
       wx.showToast({ title: '先说说你想查什么', icon: 'none' })
       return
@@ -222,12 +316,14 @@ Page({
       loading: true
     }
 
+    if (this.data.moreOpen) this.setTabHidden(false)
     this.setData({
       messages: this.data.messages.concat([userMsg, loadingMsg]),
       question: '',
       attachment: null,
       sending: true,
       voiceMode: false,
+      moreOpen: false,
       scrollTo: 'msg-' + loadingMsg.id
     })
 
@@ -235,7 +331,7 @@ Page({
 
     api.askAi({
       question: text,
-      profileId: app.globalData.profileId || undefined,
+      profileId: this.chatProfileId || undefined,
       conversationId: this.data.conversationId || undefined,
       imageId: attachment ? attachment.id : undefined
     })
@@ -248,9 +344,14 @@ Page({
           content: (res && res.answer) || '这次没有生成回答。',
           refusal: !!(res && res.refusal),
           refusalReason: (res && res.refusalReason) || '',
-          citations: (res && res.citations) || []
+          citations: (res && res.citations) || [],
+          citationsOpen: false
         })
-        this.loadConversations(true)
+        if (res && res.answer && this.replyPageVisible && this.data.mode === 'chat'
+          && require('../../utils/ai-float').autoSpeak()) {
+          this.replySpeech.play(loadingMsg.id, res.answer)
+        }
+        if (res && res.refusalReason === 'NOT_AUTHORIZED') this.loadAccount()
       })
       .catch((err) => {
         if (requestId !== this.requestSeq) return
@@ -262,12 +363,26 @@ Page({
           id: loadingMsg.id,
           role: 'assistant',
           content: friendly,
-          citations: []
+          speechUnavailable: true,
+          citations: [],
+          citationsOpen: false
         })
       })
       .then(() => {
         if (requestId === this.requestSeq) this.setData({ sending: false })
       })
+  },
+
+  toggleReplySpeech(e) {
+    const id = e.currentTarget.dataset.id
+    if (String(this.data.speakingId) === String(id)) {
+      this.replySpeech.stop()
+      return
+    }
+    const message = this.data.messages.find(item => String(item.id) === String(id))
+    if (message && message.role === 'assistant' && !message.loading && message.content) {
+      this.replySpeech.play(message.id, message.content)
+    }
   },
 
   replace(id, next) {
@@ -277,53 +392,29 @@ Page({
     })
   },
 
+  // 资料来源默认折叠；每条回答各自记忆展开状态，互不影响
+  toggleCitations(e) {
+    const id = e.currentTarget.dataset.id
+    const index = this.data.messages.findIndex((m) => String(m.id) === String(id))
+    if (index < 0) return
+    this.setData({
+      ['messages[' + index + '].citationsOpen']: !this.data.messages[index].citationsOpen
+    })
+  },
+
   copyAnswer(e) {
     wx.setClipboardData({ data: e.currentTarget.dataset.content })
   },
 
-  previewImage(e) {
-    const src = e.currentTarget.dataset.src
-    if (src) wx.previewImage({ current: src, urls: [src] })
-  },
-
-  /* ---------- 拍照 / 相册 ---------- */
-
-  pickImage() {
-    if (this.data.sending || this.data.transcribing) return
-    wx.chooseMedia({
-      count: 1,
-      mediaType: ['image'],
-      sourceType: ['camera', 'album'],
-      sizeType: ['compressed'],
-      success: (res) => {
-        const file = res.tempFiles && res.tempFiles[0]
-        if (!file) return
-        if (file.size && file.size > 6 * 1024 * 1024) {
-          wx.showToast({ title: '图片不能超过 6MB，请压缩后重试', icon: 'none' })
-          return
-        }
-        wx.showLoading({ title: '上传图片…', mask: true })
-        api.uploadAiImage(file.tempFilePath)
-          .then((body) => {
-            wx.hideLoading()
-            if (!body || !body.id) throw new Error('上传未返回图片 id')
-            this.imageCache[body.id] = file.tempFilePath
-            this.setData({ attachment: { id: body.id, path: file.tempFilePath }, voiceMode: false })
-          })
-          .catch(() => wx.hideLoading())
-      }
-    })
-  },
-
-  removeAttachment() {
-    this.setData({ attachment: null })
-  },
+  previewImage(e) { media.preview(e.currentTarget.dataset.src) },
 
   /**
    * 历史消息里的图片需要带 Bearer 才能读，<image> 不能自定义请求头，
    * 所以先用 wx.downloadFile 换成临时文件，再把临时路径挂到消息上。
    */
   hydrateImages(messages) {
+    const session = app.requireSession()
+    if (!session) return
     messages.forEach((message, index) => {
       if (!message.imageId) return
       const cached = this.imageCache[message.imageId]
@@ -333,8 +424,13 @@ Page({
       }
       wx.downloadFile({
         url: getBaseUrl() + '/ai/images/' + encodeURIComponent(message.imageId),
-        header: { Authorization: 'Bearer ' + wx.getStorageSync('token') },
+        header: { Authorization: 'Bearer ' + session.token },
         success: (res) => {
+          if (app.getSession() !== session) return
+          if (res.statusCode === 401) {
+            app.redirectToLogin()
+            return
+          }
           if (res.statusCode !== 200 || !res.tempFilePath) return
           this.imageCache[message.imageId] = res.tempFilePath
           const current = this.data.messages[index]
@@ -349,7 +445,9 @@ Page({
   /* ---------- 历史对话 ---------- */
 
   openHistory() {
-    this.setData({ historyOpen: true, managing: false })
+    if (!this.profilesReady()) return
+    this.resetComposer()
+    this.setData({ historyOpen: true, managing: false, groups: [] })
     this.setTabHidden(true)
     this.loadConversations(false)
   },
@@ -359,20 +457,26 @@ Page({
     this.setTabHidden(false)
   },
 
+  onFloatLayout: require('../../utils/ai-float').onFloatLayout,
+
   setTabHidden(hidden) {
     const bar = typeof this.getTabBar === 'function' ? this.getTabBar() : null
     if (bar) bar.setData({ hidden })
   },
 
   loadConversations(silent) {
+    const requestId = this.requestSeq
     if (!silent) this.setData({ historyLoading: true })
     api.listAiConversations()
       .then((list) => {
-        this.flatConversations = (list || []).map((item) => {
+        if (requestId !== this.requestSeq) return
+        const labels = new Map(this.data.profileOptions.map((p) => [p.id, p.label]))
+        this.flatConversations = (list || []).filter((item) => labels.has(item.profileId)).map((item) => {
           const at = parseTime(item.createdAt)
           return {
             id: item.id,
             title: item.title || '新对话',
+            profileLabel: labels.get(item.profileId),
             group: item.pinned ? '置顶' : groupLabel(at),
             dateText: dateTimeText(at),
             countText: (item.messageCount || 0) + ' 条',
@@ -405,24 +509,20 @@ Page({
   },
 
   openConversation(id) {
+    if (!this.profilesReady()) return
+    const requestId = ++this.requestSeq
     wx.showLoading({ title: '加载对话…', mask: true })
     api.getAiConversation(id)
       .then((detail) => {
         wx.hideLoading()
-        /*
-         * 历史对话可能属于另一个档案。打开它就等于切换档案上下文，
-         * 否则继续提问时后端会因 profileId 与对话不一致而返回 409。
-         */
-        if (detail.profileId && detail.profileId !== app.globalData.profileId) {
-          app.globalData.profileId = detail.profileId
-          this.lastProfileId = detail.profileId
-          const profile = this.profiles.find((p) => p.id === detail.profileId)
-          const name = profile ? profile.displayName : detail.profileName
-          if (name) {
-            this.setData({ profileName: name, avatarChar: String(name).slice(0, 1) })
-          }
-          api.switchProfile(detail.profileId).catch(() => {})
+        if (requestId !== this.requestSeq) return
+        const profile = this.data.profileOptions.find((p) => p.id === detail.profileId)
+        if (!profile) {
+          wx.showToast({ title: '该对话的档案已不可用', icon: 'none' })
+          return
         }
+        this.applyChatProfile(profile)
+        if (this.replySpeech) this.replySpeech.stop()
         const messages = (detail.messages || []).map((m) => ({
           id: m.id,
           role: String(m.role || '').toLowerCase(),
@@ -430,6 +530,7 @@ Page({
           refusal: !!m.refusalReason,
           refusalReason: m.refusalReason || '',
           citations: m.citations || [],
+          citationsOpen: false,
           imageId: m.imageId || '',
           imagePath: '',
           loading: false
@@ -450,14 +551,17 @@ Page({
   },
 
   newChat() {
+    if (this.replySpeech) this.replySpeech.stop()
     // 清空的同时让仍在路上的回答失效，避免它回填到新对话里
     this.requestSeq += 1
+    this.resetComposer()
     this.setData({
       messages: [],
       conversationId: '',
       question: '',
       attachment: null,
       voiceMode: false,
+      transcribing: false,
       sending: false,
       scrollTo: ''
     })
@@ -467,14 +571,40 @@ Page({
   /* ---------- 模式切换 ---------- */
 
   /** 计划录入助手在本页内切换：不 push 新页面，也不覆盖底部标签栏 */
-  openAssistant() {
+  openAssistant(careTarget) {
     if (this.data.mode === 'assistant') return
-    this.abortRecording()
+    if (this.replySpeech) this.replySpeech.stop()
+    this.resetComposer()
     if (this.data.historyOpen) this.closeHistory()
     this.setTabHidden(false)
     if (wx.hideKeyboard) wx.hideKeyboard()
-    this.setData({ mode: 'assistant', voiceMode: false })
+    this.setData({ mode: 'assistant', voiceMode: false, moreOpen: false,
+      careTarget: typeof careTarget === 'string' ? careTarget : '' })
     wx.setNavigationBarTitle({ title: '计划录入助手' })
+  },
+
+  /**
+   * 把「继续编辑某份草稿」交给助手组件。
+   *
+   * 首次切到助手时组件还没挂载，selectComponent 会返回 null；
+   * 轮询几次等它出现，比在页面里猜渲染时机可靠。
+   */
+  beginPublication(publication, attempt) {
+    const assistant = this.selectComponent('#assistant')
+    if (assistant) return assistant.beginPublication(publication)
+    if (attempt < 12) return setTimeout(() => this.beginPublication(publication, attempt + 1), 60)
+    wx.showToast({ title: '录入助手未就绪，请从原计划重试', icon: 'none' })
+  },
+
+  resumeDraftInAssistant(id, attempt) {
+    const assistant = this.selectComponent('#assistant')
+    if (assistant && typeof assistant.resumeDraftById === 'function') {
+      assistant.resumeDraftById(id)
+      return
+    }
+    if (attempt < 12) {
+      setTimeout(() => this.resumeDraftInAssistant(id, attempt + 1), 60)
+    }
   },
 
   switchToChat() {
@@ -484,15 +614,7 @@ Page({
     this.setTabHidden(false)
   },
 
-  openPlanList(e) {
-    const purpose = (e && e.detail && e.detail.purpose) || 'own'
-    if (purpose === 'family') {
-      wx.navigateTo({ url: '/pages/plan-code/plan-code' })
-      return
-    }
-    // 计划列表是保存结果与开启提醒的落脚点，不再跳到以"今日待办"为主的提醒页
-    wx.navigateTo({ url: '/pages/plan-list/plan-list' })
-  },
+  openPlanList: require('../../utils/open-plan-list'),
 
   /* ---------- 管理 ---------- */
 
@@ -590,215 +712,6 @@ Page({
     api.pinAiConversation(item.id, !item.pinned)
       .then(() => this.loadConversations(true))
       .catch(() => {})
-  },
-
-  /* ---------- 语音输入 ---------- */
-
-  setupRecorder() {
-    if (!wx.getRecorderManager) return
-    this.recorder = recorderHub.get()
-    if (!this.recorder) return
-    // 计划录入助手与问答页共用同一个 RecorderManager，交给 hub 按可见视图分发
-    if (this.releaseRecorder) this.releaseRecorder()
-    this.releaseRecorder = recorderHub.acquire({
-      onStart: () => {
-        this.recordBusy = true
-      },
-      onStop: (res) => this.afterRecord(res),
-      onError: (err) => {
-        this.clearRecordTimer()
-        this.recordBusy = false
-        this.recordArmed = false
-        // onError 之后可能还会触发 onStop，标记为已取消，避免再弹一次"没有录到声音"
-        this.recordCancelled = true
-        this.setData({ recording: false, recordCancel: false })
-        audio.showError(err)
-      }
-    })
-  },
-
-  toggleVoice() {
-    if (this.data.recording) return
-    if (this.data.transcribing) {
-      wx.showToast({ title: '正在识别上一段语音…', icon: 'none' })
-      return
-    }
-    this.setData({ voiceMode: !this.data.voiceMode })
-  },
-
-  startRecord(e) {
-    if (!this.recorder) {
-      wx.showToast({ title: '当前环境不支持录音', icon: 'none' })
-      return
-    }
-    if (this.data.transcribing) return
-    if (this.data.sending) {
-      wx.showToast({ title: '正在等待回答，请稍候', icon: 'none' })
-      return
-    }
-    const touch = e.touches && e.touches[0]
-    this.recordStartY = touch ? touch.clientY : 0
-    this.recordCancelled = false
-    this.pendingStop = false
-    this.setData({ recording: true, recordCancel: false, recordSeconds: 0 })
-    this.startRecordTimer()
-
-    audio.ensureRecordReady()
-      .then(() => this.beginRecording(0))
-      .catch(() => {
-        this.clearRecordTimer()
-        this.setData({ recording: false, recordCancel: false })
-      })
-  },
-
-  beginRecording(retry) {
-    // 手指在授权弹窗期间已经松开了，就不要再起录，否则会一直录到 60 秒
-    if (this.pendingStop || !this.data.recording) {
-      this.pendingStop = false
-      this.clearRecordTimer()
-      this.setData({ recording: false })
-      return
-    }
-    if (this.recordBusy) {
-      if (retry >= 2) {
-        this.clearRecordTimer()
-        this.setData({ recording: false })
-        wx.showToast({ title: '麦克风被占用，请稍后再试', icon: 'none' })
-        return
-      }
-      // 上一段还没收到 onStop，先停掉再重排一次
-      try { this.recorder.stop() } catch (err) {}
-      setTimeout(() => this.beginRecording(retry + 1), 320)
-      return
-    }
-
-    this.recordBusy = true
-    // 只有本视图真正 start 过，才认领随后的 onStop；避免切模式时把上一段录音算到自己头上
-    this.recordArmed = true
-    try {
-      this.recorder.start(audio.recordOptions(RECORD_SECONDS * 1000))
-    } catch (err) {
-      this.recordArmed = false
-      this.recordBusy = false
-      this.clearRecordTimer()
-      this.setData({ recording: false, recordCancel: false })
-      audio.showError({ errMsg: (err && err.message) || 'start failed' })
-    }
-  },
-
-  onRecordMove(e) {
-    if (!this.data.recording) return
-    const touch = e.touches && e.touches[0]
-    if (!touch) return
-    const cancel = this.recordStartY - touch.clientY > CANCEL_DISTANCE
-    if (cancel !== this.data.recordCancel) this.setData({ recordCancel: cancel })
-  },
-
-  stopRecord() {
-    if (!this.data.recording) return
-    this.recordCancelled = this.data.recordCancel
-    this.pendingStop = true
-    this.setData({ recording: false, recordCancel: false })
-    this.clearRecordTimer()
-    try {
-      this.recorder.stop()
-    } catch (e) {
-      // 已经开始自动停止时再调用 stop 会抛错，忽略即可
-    }
-  },
-
-  cancelRecord() {
-    if (!this.data.recording) return
-    this.recordCancelled = true
-    this.pendingStop = true
-    this.setData({ recording: false, recordCancel: false })
-    this.clearRecordTimer()
-    try {
-      this.recorder.stop()
-    } catch (e) {}
-  },
-
-  abortRecording() {
-    this.clearRecordTimer()
-    if (!this.data.recording) return
-    this.recordCancelled = true
-    this.pendingStop = true
-    this.setData({ recording: false, recordCancel: false, recordSeconds: 0 })
-    try {
-      this.recorder.stop()
-    } catch (e) {}
-  },
-
-  startRecordTimer() {
-    this.clearRecordTimer()
-    this.recordTimer = setInterval(() => {
-      this.setData({ recordSeconds: Math.min(this.data.recordSeconds + 1, RECORD_SECONDS) })
-    }, 1000)
-  },
-
-  clearRecordTimer() {
-    if (this.recordTimer) {
-      clearInterval(this.recordTimer)
-      this.recordTimer = null
-    }
-  },
-
-  afterRecord(res) {
-    if (!this.recordArmed) return
-    this.recordArmed = false
-    this.clearRecordTimer()
-    this.recordBusy = false
-    const cancelled = this.recordCancelled
-    this.recordCancelled = false
-    this.setData({ recording: false, recordCancel: false })
-    if (cancelled) return
-    if (!res || !res.tempFilePath) {
-      wx.showToast({ title: '没有录到声音，请重试', icon: 'none' })
-      return
-    }
-    if (res.duration && res.duration < 600) {
-      wx.showToast({ title: '说话时间太短', icon: 'none' })
-      return
-    }
-    if (res.fileSize && res.fileSize > 8 * 1024 * 1024) {
-      wx.showToast({ title: '录音太大，请缩短到 60 秒以内', icon: 'none' })
-      return
-    }
-    this.prepareAudio(res.tempFilePath)
-  },
-
-  /** 裸 PCM 补 WAV 头后再上传；已经是 WAV 就直接用 */
-  prepareAudio(filePath) {
-    audio.toWav(filePath).then((result) => {
-      // EBML(webm)：开发者工具基于 Chromium，format 被忽略，后端不收这种容器
-      if (result.kind === 'webm') {
-        wx.showToast({ title: '开发者工具不支持录音，请用手机预览', icon: 'none', duration: 2600 })
-        return
-      }
-      this.transcribe(result.path)
-    })
-  },
-
-  transcribe(filePath) {
-    this.setData({ transcribing: true })
-    wx.showLoading({ title: '正在转成文字', mask: true })
-    api.transcribeAudio(filePath)
-      .then((res) => {
-        wx.hideLoading()
-        const text = String((res && res.text) || '').trim()
-        this.setData({ transcribing: false })
-        if (!text) {
-          wx.showToast({ title: '没有听清，请再说一次', icon: 'none' })
-          return
-        }
-        const merged = this.data.question ? this.data.question + text : text
-        this.setData({ question: merged, voiceMode: false })
-        wx.showToast({ title: '已转成文字，请核对后发送', icon: 'none', duration: 2200 })
-      })
-      .catch(() => {
-        wx.hideLoading()
-        this.setData({ transcribing: false })
-      })
   },
 
   /* ---------- 其他 ---------- */

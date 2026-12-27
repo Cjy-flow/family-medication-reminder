@@ -308,6 +308,15 @@
   transform: rotate(45deg);
 }
 
+/* 出生日期可手动输入，右侧保留日期选择器入口 */
+.date-pick {
+  flex-shrink: 0;
+  margin-left: 16rpx;
+  padding: 4rpx 0 4rpx 16rpx;
+  font-size: 26rpx;
+  color: #1677ff;
+}
+
 .area-wrap {
   flex: 1;
   min-width: 0;
@@ -369,3 +378,88 @@
 .sbtn.is-busy {
   opacity: 0.7;
 }
+
+.danger-link {
+  margin-top: 18rpx;
+  padding: 12rpx 0;
+  text-align: center;
+  font-size: 26rpx;
+  color: #e5484d;
+}
+
+.danger-link.is-busy {
+  opacity: 0.5;
+}
+
+/* ---------------- 性别 / 被照护家属关系（与 profile-create 一致） ---------------- */
+.gender-options {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  flex: 1;
+}
+
+.gender-tag {
+  min-width: 108rpx;
+  padding: 10rpx 26rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid #d8dde6;
+  background: #ffffff;
+  text-align: center;
+  font-size: 27rpx;
+  color: #3a4048;
+}
+
+.gender-tag.is-active {
+  border-color: #2f7bf6;
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+.gender-tag--hover {
+  opacity: 0.82;
+}
+
+.relation-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18rpx;
+  padding: 12rpx 0 8rpx;
+}
+
+.relation-tag {
+  min-width: 140rpx;
+  padding: 18rpx 12rpx;
+  border-radius: 14rpx;
+  background: #f1f3f9;
+  text-align: center;
+  font-size: 27rpx;
+  color: #3a4048;
+}
+
+.relation-tag.is-active {
+  background: #2f7bf6;
+  color: #ffffff;
+}
+
+.relation-tag--hover {
+  opacity: 0.82;
+}
+
+/* 关系弹层的取消按钮（本页原编辑弹层用 .sbtn，没有 .sheet-cancel） */
+.sheet-cancel {
+  display: block;
+  margin-top: 22rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  border-radius: 999rpx;
+  background: #f4f5f8;
+  text-align: center;
+  font-size: 29rpx;
+  color: #3a4048;
+}
+
+.date-parts { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6rpx; font-size: 24rpx; }
+.date-part { box-sizing: border-box; width: 53rpx; min-width: 0; text-align: center; background: #f3f6fb; border-radius: 8rpx; font-size: 25rpx; }
+.date-year { width: 84rpx; }
+.unit { margin-left: 8rpx; color: #47566c; font-size: 24rpx; }

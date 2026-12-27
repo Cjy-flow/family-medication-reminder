@@ -2,23 +2,25 @@ const api = require('../../utils/api')
 const fmt = require('../../utils/format')
 
 Page({
+  onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     list: [],
     total: 0,
     loading: true
   },
 
+  onLoad(options) {
+    this.profileId = (options && options.profileId) || ''
+  },
+
   onShow() {
-    if (!wx.getStorageSync('token')) {
-      wx.reLaunch({ url: '/pages/login/login' })
-      return
-    }
+    if (!getApp().requireSession()) return
     this.load()
   },
 
   load() {
     return api
-      .listRecords()
+      .listRecords(this.profileId)
       .then((rows) => {
         let lastDate = ''
         const list = (rows || []).map((item) => {
@@ -33,11 +35,15 @@ Page({
             date,
             showDate,
             time: fmt.timeText(item.actualAt),
-            actionText: fmt.recordActionText(action),
+            actionText: action === 'MISSED' && item.actorRole === 'SYSTEM' ? '系统标记漏服' : fmt.recordActionText(action),
             actionCls: cls
           })
         })
-        this.setData({ list, total: list.length, loading: false })
+        const first = list[0] || {}
+        this.setData({
+          list, total: list.length, loading: false,
+          profileId: this.profileId || first.profileId || '', profileName: first.profileName || ''
+        })
       })
       .catch(() => this.setData({ loading: false }))
   }

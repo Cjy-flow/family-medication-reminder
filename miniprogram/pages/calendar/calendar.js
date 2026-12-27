@@ -3,7 +3,7 @@ const fmt = require('../../utils/format')
 
 /**
  * 管理弹窗的动作菜单。基础三项与 Web 端 ReminderCalendarView.vue 的 PLAN_ACTIONS 同源；
- * 「暂停 / 恢复」按计划当前状态二选一，「停止」是软删除（保留历史）。
+ * 「暂停 / 恢复」按计划当前状态二选一，「停止」保留原计划和历史。
  */
 const BASE_ACTIONS = [
   { key: 'times', name: '修改服药时间', subname: '改每天几点吃，应用到计划内每一天' },
@@ -12,15 +12,15 @@ const BASE_ACTIONS = [
 ]
 const PLAN_ACTIONS = BASE_ACTIONS.concat([
   { key: 'pause', name: '暂停提醒', subname: '保留计划与记录，稍后可恢复' },
-  { key: 'delete', name: '停止计划', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
+  { key: 'delete', name: '停止提醒', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
 ])
 const PLAN_ACTIONS_PAUSED = BASE_ACTIONS.concat([
   { key: 'resume', name: '恢复提醒', subname: '按原时间规则继续提醒，暂停期间记为跳过' },
-  { key: 'delete', name: '停止计划', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
+  { key: 'delete', name: '停止提醒', subname: '作废尚未确认的提醒；已记录的事实保留', danger: true }
 ])
 
 /**
- * 与新建提醒、Web 端 ReminderPlanSheet 一致：次数由服药时间数量决定，最多 4 次。
+ * 与 Web 端 ReminderPlanSheet 一致：次数由服药时间数量决定，最多 4 次。
  * 默认时间点也和 Web 端逐字相同，步进器增减时才依次取用。
  */
 const DEFAULT_TIMES = ['08:00', '12:00', '18:00', '21:00']
@@ -116,57 +116,15 @@ function hintTextOf(plan) {
   return '计划内已无待服药提醒（历史记录仍保留）· ' + source
 }
 
-/**
- * 「同一计划只显示一条」。
- *
- * 后端的 planIds 已经 distinct，但同一个药名仍可能对应多个计划——
- * 最典型的是「删掉重建」：一条已删除、只留下历史剂次，一条在服、还有待服提醒。
- * 用户眼里它们是同一个计划，日历上却出现两行同名卡片（颜色还不同）。
- *
- * 因此按「药名 + 起始日 + 周期长度 + 服药间隔」归并，展示一条：
- * 在服且可编辑的优先（它才是能被管理的那条），同组 planId 全部保留，
- * 用于日历标记与当日明细联动——合并展示不等于把历史标记弄丢。
- * 药名相同但周期不同的两次处方不会被合并。
- */
-function groupKeyOf(plan) {
-  return [plan.medicineName || '', plan.startDate || '',
-    plan.durationDays || 0, plan.intervalDays || 1].join('|')
-}
-
-function rankOf(plan) {
-  if (!plan.deleted && plan.canEdit) return 4
-  if (!plan.deleted) return 3
-  if (plan.canEdit) return 2
-  return 1
-}
-
+// 同药同周期也可能是不同计划，日历标记和管理目标仅按计划 ID 对应。
 function dedupePlans(plans) {
-  const groups = {}
-  const order = []
-  ;(plans || []).forEach((plan) => {
-    const key = groupKeyOf(plan)
-    if (!groups[key]) {
-      groups[key] = []
-      order.push(key)
-    }
-    groups[key].push(plan)
-  })
-  return order.map((key) => {
-    const members = groups[key]
-    const sorted = members.slice().sort((a, b) =>
-      rankOf(b) - rankOf(a) || (b.pendingCount || 0) - (a.pendingCount || 0))
-    const lead = sorted[0]
-    const ids = []
-    members.forEach((m) => {
-      if (m.planId && ids.indexOf(m.planId) === -1) ids.push(m.planId)
+  const unique = new Map()
+  for (const plan of plans || []) {
+    if (plan.planId && !unique.has(plan.planId)) unique.set(plan.planId, {
+      ...plan, groupPlanIds: [plan.planId], mergedCount: 1
     })
-    return Object.assign({}, lead, {
-      groupPlanIds: ids,
-      mergedCount: members.length,
-      // 待服次数按组累计，避免合并掉一条后提示的次数变少
-      pendingCount: members.reduce((sum, m) => sum + (Number(m.pendingCount) || 0), 0)
-    })
-  })
+  }
+  return Array.from(unique.values())
 }
 
 function idsToMap(ids) {
@@ -245,6 +203,7 @@ function isTimeText(value) {
 }
 
 Page({
+  onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     weekdays: ['日', '一', '二', '三', '四', '五', '六'],
     actions: PLAN_ACTIONS,
@@ -285,7 +244,8 @@ Page({
     submitting: false
   },
 
-  onLoad() {
+  onLoad(options) {
+    this.profileId = (options && options.profileId) || ''
     const now = new Date()
     this.loadSeq = 0
     this.rawPlans = []
@@ -295,6 +255,7 @@ Page({
   },
 
   onShow() {
+    if (require('../../utils/ai-media').returning(this)) return
     // 从「切换档案」页返回时档案已变，重新取档案名与日历
     this.load({ withProfile: true })
   },
@@ -309,7 +270,7 @@ Page({
     // 自初始化，避免 onLoad 尚未执行时 ++undefined 得到 NaN 而把首个响应也丢掉
     this.loadSeq = (this.loadSeq || 0) + 1
     const seq = this.loadSeq
-    const jobs = [api.getCalendar({ month: this.data.month })]
+    const jobs = [api.getCalendar({ month: this.data.month, ...(this.profileId ? { profileId: this.profileId } : {}) })]
     if (opts.withProfile) jobs.push(api.getMe(), api.listProfiles())
 
     return Promise.all(jobs)
@@ -343,8 +304,9 @@ Page({
         if (opts.withProfile) {
           const me = res[1] || {}
           const profiles = Array.isArray(res[2]) ? res[2] : []
-          const current = profiles.find((p) => p.id === me.currentProfileId) || profiles[0]
-          patch.profileName = current ? current.displayName : '未选择档案'
+          const current = profiles.find((p) => p.id === (this.profileId || me.currentProfileId))
+          patch.profileId = this.profileId || (current && current.id) || ''
+          patch.profileName = current ? current.displayName : (this.profileId ? '授权照护档案' : '尚未创建本人档案')
         }
         this.setData(patch)
       })
@@ -431,13 +393,21 @@ Page({
   /* --------------------- 管理：原地弹窗，不跳页 --------------------- */
 
   /** catchtap 阻止冒泡，避免点「管理」时误触发整条计划的筛选 */
-  managePlan(e) {
+  async managePlan(e) {
     const planId = e.currentTarget.dataset.planId
     const plan = (this.data.plans || []).find((p) => p.planId === planId)
     if (!plan) return
+    let detail
+    try { detail = await api.getPlanHistory(planId) } catch (err) { return }
+    if (!detail || detail.id !== planId || detail.profileId !== this.data.profileId) return
+    if (detail.shared || detail.canStop && !detail.canManage) {
+      wx.navigateTo({ url: '/pages/plan-list/plan-list?profileId=' + encodeURIComponent(detail.profileId)
+        + '&planId=' + encodeURIComponent(planId) })
+      return
+    }
     // 是否可调整由服务端判定（canEdit / blockReason），前端不自作判断；
     // 但每条卡片都有按钮，不可用时把原因说清楚，而不是让按钮点不动。
-    if (!plan.canEdit) {
+    if (!plan.canEdit || !detail.canManage) {
       wx.showModal({
         title: '无法管理该计划',
         content: plan.deleted
@@ -449,8 +419,8 @@ Page({
     }
     this.setData({
       manageOpen: true,
-      managePlan: plan,
-      actions: plan.paused ? PLAN_ACTIONS_PAUSED : PLAN_ACTIONS
+      managePlan: { ...plan, revision: detail.revision, profileId: detail.profileId },
+      actions: (plan.paused ? PLAN_ACTIONS_PAUSED : PLAN_ACTIONS).filter(a => a.key !== 'delete' || detail.canStop)
     })
   },
 
@@ -648,16 +618,20 @@ Page({
 
   confirmDelete(plan) {
     wx.showModal({
-      title: '停止用药计划',
+      title: '停止提醒',
       content: '「' + plan.medicineName + '」计划内尚未确认的提醒会被作废（共 '
-        + (plan.pendingCount || 0) + ' 次）。已经记录的服药事实会保留，并标注为「计划已停止」，不会被删除。若只是暂时不想被提醒，请选「暂停提醒」。',
+        + (plan.pendingCount || 0) + ' 次）。已经记录的服药事实会保留，并标注为「计划已停止」，不会被删除。停止的是小程序提醒，不代表停止用药。',
       cancelText: '取消',
       cancelColor: '#16191f',
       confirmText: '停止',
       confirmColor: '#16191f',
       success: (res) => {
         if (!res.confirm) return
-        this.runSubmit(api.deletePlan(plan.planId), '计划已停止')
+        const job = api.planAction(plan.planId, 'stop', { profileId: plan.profileId, revision: plan.revision })
+          .then(result => {
+            if (!result || result.id !== plan.planId || result.status !== 'STOPPED') throw new Error('请刷新核对计划状态')
+          })
+        this.runSubmit(job, '提醒已停止')
       }
     })
   },

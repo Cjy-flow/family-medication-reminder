@@ -1,63 +1,87 @@
 <view class="page">
-  <view class="intro">
-    <text class="intro-title">输入用药计划码</text>
-    <text class="intro-sub">由家属代录非处方药后生成，只发给指定的接收账号。核对药名、用量和时间后才创建提醒。</text>
+  <view wx:if="{{missing}}" class="empty">
+    <text>请从消息中心打开用药计划</text>
+    <text class="empty-sub">家人发送计划后，消息中心会收到通知，点开核对即可接收。</text>
   </view>
+  <button wx:if="{{missing}}" class="btn btn--primary accept-btn" bindtap="goNotifications">去消息中心</button>
 
-  <view class="card code-card">
-    <input
-      class="code-input"
-      value="{{code}}"
-      maxlength="32"
-      placeholder="16 位用药计划码"
-      placeholder-class="code-ph"
-      bindinput="onCode"
-    />
-    <view class="code-actions">
-      <text class="code-paste" bindtap="paste">从剪贴板粘贴</text>
-      <button class="btn btn--primary code-btn" loading="{{loading}}" bindtap="verify">核 对</button>
+  <block wx:else>
+    <view class="intro">
+      <text class="intro-title">核对用药计划</text>
+      <text class="intro-sub">请核对药品、用法、剂量、服药时间和提醒安排，再决定是否接收。</text>
     </view>
-  </view>
 
-  <block wx:if="{{preview}}">
-    <view class="card preview">
-      <view class="between">
-        <text class="preview-provider">{{preview.providerName}}</text>
-        <text class="tag {{preview.accepted ? 'tag--gray' : 'tag--green'}}">{{preview.accepted ? '已领取' : '待接收'}}</text>
-      </view>
-      <text class="preview-type">{{preview.codeTypeText}}</text>
-      <text class="preview-expire">有效期至 {{preview.expiresText}}</text>
+    <view wx:if="{{loading}}" class="empty">正在核对…</view>
+    <view wx:elif="{{loadError}}" class="empty">这份计划不存在、已过期，或不属于当前账号</view>
 
-      <view class="divider" style="margin: 22rpx 0"></view>
+    <block wx:elif="{{preview}}">
+      <view class="card preview">
+        <view class="between">
+          <text class="preview-provider">{{preview.providerName}}</text>
+          <text class="tag {{preview.accepted ? 'tag--gray' : 'tag--green'}}">{{preview.accepted ? '已接收' : '待接收'}}</text>
+        </view>
+        <text class="preview-type">{{preview.sourceText}}</text>
 
-      <view class="plan" wx:for="{{plans}}" wx:key="index">
-        <text class="plan-name">{{item.medicineName}}</text>
-        <text class="plan-dosage">{{item.dosageText}}</text>
-        <text class="plan-cycle">{{item.startDate}} 起{{item.durationDays ? '，共 ' + item.durationDays + ' 天' : ''}}{{item.intervalDays ? '，每 ' + item.intervalDays + ' 天' : ''}}</text>
-        <text class="plan-times" wx:if="{{item.timeText}}">服药时间：{{item.timeText}}</text>
-      </view>
+        <view class="divider" style="margin: 22rpx 0"></view>
 
-      <view class="divider" style="margin: 22rpx 0"></view>
-
-      <view class="picker-row">
-        <text class="picker-label">接收档案</text>
-        <picker mode="selector" range="{{profileNames}}" value="{{profileIndex}}" bindchange="onProfile">
-          <view class="picker-value">
-            <text>{{profileNames[profileIndex] || '请先创建档案'}}</text>
-            <text class="picker-arrow">›</text>
+        <block wx:if="{{preview.before}}">
+          <view class="notice">{{preview.changeKind === 'REPLACE' ? '替换旧计划' : '计划新版本'}}{{changes ? ' · 变更项为' + changes : ''}}。确认前保留原计划，确认后仅切换未来安排。</view>
+          <view class="plan">
+            <text class="preview-type">原计划 · {{preview.before.statusLabel}} · 编号尾号 {{oldNumber}}</text>
+            <text class="plan-name">{{preview.before.medicineName}}</text>
+            <text class="plan-dosage">{{preview.before.dosageText}}</text>
+            <text class="plan-dosage" wx:if="{{preview.before.doseAmount}}">每次 {{preview.before.doseAmount}} {{preview.before.doseUnit}}</text>
+            <text class="plan-cycle">{{preview.before.startDate}} 起，共 {{preview.before.durationDays}} 天，每 {{preview.before.intervalDays}} 天</text>
+            <text class="plan-times">服药时间：{{oldTimes}}</text>
           </view>
-        </picker>
-      </view>
+          <text class="preview-type">新安排</text>
+        </block>
+        <view class="plan" wx:for="{{plans}}" wx:key="index">
+          <text class="plan-name">{{item.medicineName}}</text>
+          <text class="plan-dosage">{{item.dosageText}}</text>
+          <text class="plan-dosage" wx:if="{{item.doseAmount}}">每次 {{item.doseAmount}} {{item.doseUnit}}</text>
+          <text class="plan-cycle">{{item.startDate}} 起{{item.durationDays ? '，共 ' + item.durationDays + ' 天' : ''}}{{item.intervalDays ? '，每 ' + item.intervalDays + ' 天' : ''}}</text>
+          <text class="plan-times" wx:if="{{item.timeText}}">服药时间：{{item.timeText}}</text>
+        </view>
 
-      <view class="notice" wx:if="{{preview.codeType === 'FAMILY_OTC'}}">
-        家属代录的非处方药计划。确认后由你管理，不向提供人开放档案、记录或聊天权限。
-      </view>
+        <view class="divider" style="margin: 22rpx 0"></view>
 
-      <button class="btn btn--primary accept-btn" loading="{{busy}}" bindtap="accept">确认档案并接收</button>
+        <view class="picker-row" wx:if="{{!preview.targetProfileId}}">
+          <text class="picker-label">接收档案</text>
+          <picker mode="selector" range="{{profileNames}}" value="{{profileIndex}}" bindchange="onProfile">
+            <view class="picker-value">
+              <text>{{profileNames[profileIndex] || '请先创建档案'}}</text>
+              <text class="picker-arrow">›</text>
+            </view>
+          </picker>
+        </view>
+        <view class="picker-row" wx:else>
+          <text class="picker-label">接收档案</text>
+          <text class="picker-value">{{profileNames[profileIndex] || '—'}}</text>
+        </view>
+
+        <view class="notice" wx:if="{{preview.before && preview.changeKind !== 'REPLACE'}}">提醒沿用确认时的状态。当前为{{preview.currentStatus}}。</view>
+        <view class="notice" wx:elif="{{preview.startReminder === false}}">
+          对方选择「仅用药计划，暂不开启提醒」。接收后计划会保存到你的档案，不会发送提醒；可在「我的用药计划」里开启。
+        </view>
+        <view class="notice" wx:elif="{{preview.delivery === 'AUTHORIZATION'}}">
+          这是「{{preview.providerName}}」通过照护授权发给你的用药计划。确认后立即按计划提醒你服药。
+        </view>
+
+        <text wx:if="{{rejected}}">已拒绝本次计划</text>
+        <button wx:elif="{{receipt}}" class="btn btn--primary accept-btn" bindtap="viewReceipt">{{receipt.startReminder ? '查看用药提醒' : '查看用药计划'}}</button>
+        <button wx:else class="btn btn--primary accept-btn" loading="{{busy}}" bindtap="accept">
+          {{preview.before ? '确认新安排' : preview.startReminder === false ? '确认接收计划' : '确认并开始提醒'}}
+        </button>
+        <button wx:if="{{!receipt && !rejected && !preview.accepted && preview.delivery === 'AUTHORIZATION'}}" disabled="{{busy}}" bindtap="reject">拒绝本次计划</button>
+      </view>
+    </block>
+
+    <view class="tip">
+      <text>用药计划只发给指定账号，不等于共享档案。重复确认不会生成重复提醒。</text>
     </view>
   </block>
-
-  <view class="tip">
-    <text>计划码只用于交接计划，不等于共享档案。重复确认不会生成重复提醒。</text>
-  </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PLAN_CODE" profile-id="{{preview.targetProfileId || profiles[profileIndex].id}}"
+  profile-name="{{!preview.targetProfileId || preview.targetProfileId === profiles[profileIndex].id ? profiles[profileIndex].displayName : ''}}" />

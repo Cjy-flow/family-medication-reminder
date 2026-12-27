@@ -17,47 +17,6 @@
   color: #8a919e;
 }
 
-.code-card {
-  padding: 30rpx;
-}
-
-.code-input {
-  height: 100rpx;
-  background: #f6f8fc;
-  border-radius: 18rpx;
-  padding: 0 26rpx;
-  font-size: 36rpx;
-  letter-spacing: 6rpx;
-  color: #2f7bf6;
-  font-weight: 600;
-}
-
-.code-ph {
-  font-size: 26rpx;
-  letter-spacing: 1rpx;
-  color: #b7bdc7;
-  font-weight: 400;
-}
-
-.code-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 22rpx;
-}
-
-.code-paste {
-  font-size: 24rpx;
-  color: #2f7bf6;
-}
-
-.code-btn {
-  width: 220rpx;
-  height: 78rpx;
-  line-height: 78rpx;
-  font-size: 28rpx;
-}
-
 .preview {
   margin-top: 22rpx;
 }
@@ -152,4 +111,15 @@
   font-size: 21rpx;
   line-height: 1.8;
   color: #a1a8b4;
+}
+
+.empty text {
+  display: block;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 1.7;
+  color: #a6acb7;
 }

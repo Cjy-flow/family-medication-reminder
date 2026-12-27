@@ -1,0 +1,153 @@
+<view class="page">
+  <!-- 状态头：四态共用一块，颜色与文案随状态变化 -->
+  <view class="hero hero--{{statusTone}}">
+    <view class="hero-badge">{{statusInitial}}</view>
+    <view class="hero-info">
+      <text class="hero-title">{{statusTitle}}</text>
+      <text class="hero-desc">{{statusDesc}}</text>
+    </view>
+    <text class="hero-link" bindtap="openPrivacy">说明</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="card empty">正在读取认证状态…</view>
+
+  <block wx:elif="{{status === 'VERIFIED'}}">
+    <!-- 已认证 -->
+    <view class="card info-card">
+      <view class="info-row">
+        <text class="info-label">姓名</text>
+        <text class="info-value">{{realNameMasked}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">身份证号</text>
+        <text class="info-value">{{idCardMasked}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">认证时间</text>
+        <text class="info-value info-value--muted">{{verifiedAt || '—'}}</text>
+      </view>
+    </view>
+
+    <view class="card notice-card">
+      <text class="notice-title">信息已受保护</text>
+      <text class="notice-text">证件号在数据库中加密保存，接口与页面只展示脱敏值；日志不记录完整证件信息。如需变更实名信息，请联系管理员处理。</text>
+    </view>
+  </block>
+
+  <block wx:elif="{{status === 'PENDING'}}">
+    <!-- 认证中 -->
+    <view class="card pending-card">
+      <view class="pending-dots">
+        <view class="dot dot--1"></view>
+        <view class="dot dot--2"></view>
+        <view class="dot dot--3"></view>
+      </view>
+      <text class="pending-title">正在核验身份信息</text>
+      <text class="pending-text">演示环境会在 3 秒内返回结果，页面每秒自动刷新一次，无需手动操作。</text>
+      <text wx:if="{{pendingSecondsLeft > 0}}" class="pending-count">预计还需 {{pendingSecondsLeft}} 秒</text>
+    </view>
+
+    <view class="card info-card">
+      <view class="info-row">
+        <text class="info-label">姓名</text>
+        <text class="info-value">{{realNameMasked || '核验中'}}</text>
+      </view>
+      <view class="info-row">
+        <text class="info-label">身份证号</text>
+        <text class="info-value">{{idCardMasked || '核验中'}}</text>
+      </view>
+    </view>
+  </block>
+
+  <block wx:else>
+    <!-- 未认证 / 认证失败 -->
+    <view wx:if="{{status === 'FAILED'}}" class="card fail-card">
+      <text class="fail-title">本次认证未通过</text>
+      <text class="fail-reason">{{failReason || '姓名与证件号核验不匹配'}}</text>
+      <text class="fail-count">还可提交 {{attemptsRemaining}} 次；失败次数用完后需联系管理员处理。</text>
+    </view>
+
+    <view wx:if="{{attemptsRemaining > 0}}" class="card form-card">
+      <text class="form-title">{{status === 'FAILED' ? '核对后重新提交' : '填写实名信息'}}</text>
+      <text class="form-tip">姓名与身份证号仅用于身份核验，采用 AES-256-GCM 加密存储，页面与接口只返回脱敏值。</text>
+
+      <view class="form-field">
+        <text class="form-label">真实姓名</text>
+        <input
+          class="form-input"
+          value="{{form.realName}}"
+          data-key="realName"
+          bindinput="onInput"
+          placeholder="请输入身份证上的姓名"
+          placeholder-class="form-ph"
+          maxlength="30"
+        />
+      </view>
+
+      <view class="form-field">
+        <text class="form-label">身份证号</text>
+        <input
+          class="form-input"
+          type="idcard"
+          value="{{form.idCardNo}}"
+          data-key="idCardNo"
+          bindinput="onInput"
+          placeholder="18 位身份证号，末位可为 X"
+          placeholder-class="form-ph"
+          maxlength="18"
+        />
+      </view>
+
+      <view wx:if="{{formError}}" class="form-error">{{formError}}</view>
+
+      <button
+        class="btn btn--primary form-submit"
+        hover-class="form-submit--hover"
+        loading="{{submitting}}"
+        disabled="{{submitting}}"
+        bindtap="submit"
+      >提交认证</button>
+
+      <text class="form-foot">提交即表示你确认所填信息真实有效，并同意仅将其用于本系统的身份核验。</text>
+    </view>
+
+    <view wx:else class="card notice-card">
+      <text class="notice-title">认证次数已用完</text>
+      <text class="notice-text">失败次数达到上限，请联系管理员重置后再试。</text>
+    </view>
+
+    <!-- 演示数据只在后端确认为 Mock 通道时显示，生产环境不会出现 -->
+    <view wx:if="{{demoMode}}" class="card demo-card">
+      <view class="between">
+        <text class="demo-title">演示测试数据</text>
+        <text class="demo-badge">DEMO</text>
+      </view>
+      <text class="demo-sub">点击任一组合自动填入，用于演示四种认证状态。每个身份证号只能绑定一个账号。</text>
+
+      <view
+        wx:for="{{demoCases}}"
+        wx:key="idCard"
+        class="demo-case"
+        data-item="{{item}}"
+        bindtap="fillDemo"
+      >
+        <text class="demo-tag demo-tag--{{index}}">{{item.tag}}</text>
+        <view class="demo-case-info">
+          <text class="demo-case-name">{{item.name}}</text>
+          <text class="demo-case-id">{{item.idCard}}</text>
+        </view>
+        <text class="demo-case-fill">填入 ›</text>
+      </view>
+
+      <text class="demo-note">规则：姓名含「失败」→ 认证失败；含「审核」→ 认证中并 3 秒后自动通过；出生日期不满 16 周岁 → 直接拒绝；其余合法证件号 → 已认证。</text>
+    </view>
+  </block>
+
+  <view class="foot-actions">
+    <button class="btn btn--ghost" bindtap="goHome">返回首页</button>
+  </view>
+
+  <text class="foot-version">实名信息仅用于本系统身份核验，不对外提供</text>
+</view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="IDENTITY" />

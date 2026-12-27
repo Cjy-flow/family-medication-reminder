@@ -6,7 +6,7 @@
   <view class="hero">
     <text class="hero-type">{{profile.typeText}}</text>
     <text class="hero-name">{{profile.displayName}}</text>
-    <text class="hero-sub">{{profile.relationText}}<text wx:if="{{ageText}}"> · {{ageText}}</text></text>
+    <text class="hero-sub">档案号 · {{profile.shortId}}<text wx:if="{{ageText}}"> · {{ageText}}</text></text>
   </view>
 
   <view class="body">
@@ -16,11 +16,35 @@
         <text class="kv-value">{{profile.statusText}}</text>
       </view>
       <view class="kv">
+        <text class="kv-label">档案类型</text>
+        <text class="kv-value">{{profile.typeText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">{{!profile.isOwner && profile.profileType === 'DEPENDENT' ? '被照护家属姓名' : '姓名'}}</text>
+        <text class="kv-value">{{profile.personNameText}}</text>
+      </view>
+      <view class="kv">
         <text class="kv-label">出生日期</text>
         <view class="kv-value">
           <text>{{profile.birthText}}</text>
           <text wx:if="{{ageText}}" class="kv-age">（{{ageText}}）</text>
         </view>
+      </view>
+      <view class="kv">
+        <text class="kv-label">性别</text>
+        <text class="kv-value">{{profile.genderText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">身高</text>
+        <text class="kv-value">{{profile.heightText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">体重</text>
+        <text class="kv-value">{{profile.weightText}}</text>
+      </view>
+      <view wx:if="{{profile.profileType === 'DEPENDENT'}}" class="kv">
+        <text class="kv-label">家属关系</text>
+        <text class="kv-value">{{profile.dependentRelationText}}</text>
       </view>
       <view class="kv">
         <text class="kv-label">病史</text>
@@ -44,25 +68,20 @@
       </view>
 
       <view class="actions">
-        <view
-          class="abtn abtn--primary {{isCurrent ? 'is-disabled' : ''}}"
-          bindtap="switchTo"
-          hover-class="{{isCurrent ? '' : 'abtn--hover'}}"
-        >{{isCurrent ? '当前档案' : '设为当前档案'}}</view>
-        <view class="abtn abtn--outline" bindtap="addReminder" hover-class="abtn--hover">添加提醒</view>
         <view wx:if="{{canEdit}}" class="abtn abtn--plain" bindtap="openEdit" hover-class="abtn--hover">编辑档案</view>
       </view>
 
       <text wx:if="{{editHint}}" class="hint">{{editHint}}</text>
     </view>
 
+    <button wx:if="{{!profile.isOwner && !profile.ownerUserId && profile.primaryContactUserId && profile.editableFields.length}}" class="btn btn--primary" bindtap="sendProfile">发送档案</button>
     <view class="section-title">该档案的用药入口</view>
     <view class="card entry-card">
       <view class="entry entry--first" bindtap="goReminders" hover-class="entry--hover">
         <view class="entry-icon entry-icon--clock"></view>
         <view class="entry-body">
-          <text class="entry-title">用药提醒</text>
-          <text class="entry-sub">查看、确认或延后本人的服药任务</text>
+          <text class="entry-title">用药计划与提醒</text>
+          <text class="entry-sub">查看这份档案的计划，按授权管理提醒</text>
         </view>
         <view class="chev"></view>
       </view>
@@ -78,7 +97,7 @@
         <view class="entry-icon entry-icon--plan"></view>
         <view class="entry-body">
           <text class="entry-title">录入用药计划</text>
-          <text class="entry-sub">整理用药资料或非处方药说明，核对后生成计划</text>
+          <text class="entry-sub">整理用药资料、处方或药品说明，核对后生成计划</text>
         </view>
         <view class="chev"></view>
       </view>
@@ -93,25 +112,64 @@
   </view>
 
   <scroll-view scroll-y class="sheet-scroll" enhanced show-scrollbar="{{false}}">
+
     <view wx:if="{{can.displayName}}" class="frow">
       <text class="flabel">档案名称</text>
       <input class="finput" value="{{form.displayName}}" data-key="displayName" bindinput="onInput" placeholder="例如：本人或家人的称呼" placeholder-class="fph" maxlength="100" />
     </view>
 
-    <picker wx:if="{{can.birthDate}}" mode="date" value="{{form.birthDate}}" end="{{today}}" bindchange="onBirthDate">
-      <view class="frow">
-        <text class="flabel">出生日期</text>
-        <text class="fvalue {{form.birthDate ? '' : 'fvalue--empty'}}">{{form.birthDate || '用于提醒时的年龄提示'}}</text>
-        <view class="fchev"></view>
+    <view wx:if="{{can.personName}}" class="frow">
+      <text class="flabel">{{!profile.isOwner && profile.profileType === 'DEPENDENT' ? '被照护家属姓名' : '姓名'}}</text>
+      <input class="finput" value="{{form.personName}}" data-key="personName" bindinput="onInput" placeholder="例如：李二" placeholder-class="fph" maxlength="50" />
+    </view>
+
+    <view wx:if="{{can.birthDate}}" class="frow">
+      <text class="flabel">出生日期</text>
+      <view class="date-parts">
+        <input class="date-part date-year" type="number" aria-label="出生年" value="{{form.birthYear}}" data-key="birthYear" bindinput="onInput" maxlength="4" /><text>年</text>
+        <input class="date-part" type="number" aria-label="出生月" value="{{form.birthMonth}}" data-key="birthMonth" bindinput="onInput" maxlength="2" /><text>月</text>
+        <input class="date-part" type="number" aria-label="出生日" value="{{form.birthDay}}" data-key="birthDay" bindinput="onInput" maxlength="2" /><text>日</text>
       </view>
-    </picker>
+    </view>
+
+    <view wx:if="{{can.gender}}" class="frow">
+      <text class="flabel">性别</text>
+      <view class="gender-options">
+        <view
+          wx:for="{{genderOptions}}"
+          wx:key="key"
+          class="gender-tag {{form.gender === item.key ? 'is-active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="pickGender"
+          hover-class="gender-tag--hover"
+          hover-stay-time="80"
+        >{{item.label}}</view>
+      </view>
+    </view>
+
+    <view wx:if="{{can.heightCm}}" class="frow">
+      <text class="flabel">身高</text>
+      <input class="finput" type="digit" value="{{form.heightCm}}" data-key="heightCm" bindinput="onInput" placeholder="选填" placeholder-class="fph" />
+      <text class="unit">厘米（cm）</text>
+    </view>
+    <view wx:if="{{can.weightKg}}" class="frow">
+      <text class="flabel">体重</text>
+      <input class="finput" type="digit" value="{{form.weightKg}}" data-key="weightKg" bindinput="onInput" placeholder="选填" placeholder-class="fph" />
+      <text class="unit">千克（kg）</text>
+    </view>
+
+    <view wx:if="{{can.dependentRelation && form.profileType === 'DEPENDENT'}}" class="frow" bindtap="openRelationSheet" hover-class="frow--hover" hover-stay-time="80">
+      <text class="flabel">家属关系</text>
+      <text class="fvalue {{form.dependentRelation ? '' : 'fvalue--empty'}}">{{relationLabel || '请选择'}}</text>
+      <view class="fchev"></view>
+    </view>
 
     <view wx:if="{{can.medicalHistory}}" class="frow frow--area">
       <text class="flabel">病史</text>
       <view class="area-wrap">
         <textarea class="farea" value="{{form.medicalHistory}}" data-key="medicalHistory" bindinput="onInput"
-          placeholder="已确诊疾病、长期用药等；没有可留空" placeholder-class="fph" maxlength="1000" auto-height />
-        <text class="counter">{{form.medicalHistory.length}}/1000</text>
+          placeholder="请填写已知情况" placeholder-class="fph" maxlength="2000" auto-height />
+        <text class="counter">{{form.medicalHistory.length}}/2000</text>
       </view>
     </view>
 
@@ -119,7 +177,7 @@
       <text class="flabel">过敏史</text>
       <view class="area-wrap">
         <textarea class="farea" value="{{form.allergyHistory}}" data-key="allergyHistory" bindinput="onInput"
-          placeholder="药物或食物过敏，例如：青霉素过敏" placeholder-class="fph" maxlength="1000" auto-height />
+          placeholder="请填写已知情况" placeholder-class="fph" maxlength="1000" auto-height />
         <text class="counter">{{form.allergyHistory.length}}/1000</text>
       </view>
     </view>
@@ -131,15 +189,36 @@
 
     <view wx:if="{{can.emergencyContactPhoneMasked}}" class="frow">
       <text class="flabel">联系方式</text>
-      <input class="finput" value="{{form.emergencyContactPhoneMasked}}" data-key="emergencyContactPhoneMasked" bindinput="onInput" placeholder="建议填写掩码形式，如 138****0000" placeholder-class="fph" maxlength="32" />
+      <input class="finput" value="{{form.emergencyContactPhoneMasked}}" data-key="emergencyContactPhoneMasked" bindinput="onInput" placeholder="请输入 11 位手机号" placeholder-class="fph" maxlength="32" />
     </view>
 
     <text wx:if="{{editHint}}" class="sheet-note">{{editHint}}</text>
-    <text class="sheet-note">创建原因与档案类型属于创建时的留痕信息，此处不提供修改。</text>
+    <text class="sheet-note">创建原因属于创建时的留痕信息，此处不提供修改。</text>
   </scroll-view>
 
   <view class="sheet-actions">
     <view class="sbtn sbtn--plain" bindtap="closeEdit">取消</view>
     <view class="sbtn sbtn--primary {{saving ? 'is-busy' : ''}}" bindtap="submitEdit">{{saving ? '保存中…' : '保存'}}</view>
   </view>
+  <view wx:if="{{canDelete}}" class="danger-link {{saving ? 'is-busy' : ''}}" bindtap="confirmDelete">删除档案</view>
 </view>
+
+<view wx:if="{{relationSheetOpen}}" class="mask" bindtap="closeRelationSheet"></view>
+<view wx:if="{{relationSheetOpen}}" class="sheet">
+  <view class="sheet-head"><text class="sheet-title">被照护家属关系</text></view>
+  <view class="relation-grid">
+    <view
+      wx:for="{{relationOptions}}"
+      wx:key="key"
+      class="relation-tag {{form.dependentRelation === item.key ? 'is-active' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="pickRelation"
+      hover-class="relation-tag--hover"
+      hover-stay-time="80"
+    >{{item.label}}</view>
+  </view>
+  <view class="sheet-cancel" bindtap="closeRelationSheet">取消</view>
+</view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PROFILE" profile-id="{{profile.id}}"
+  profile-name="{{profile.displayName}}" editing="{{editOpen}}" />

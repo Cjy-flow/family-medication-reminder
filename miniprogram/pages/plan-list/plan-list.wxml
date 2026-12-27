@@ -1,10 +1,41 @@
 <view class="page pl-page">
+  <button wx:if="{{enabledHere}}" bindtap="viewReminders" class="btn btn--primary">查看用药提醒</button>
   <view class="card">
     <view class="between">
-      <text class="h2">我的用药计划</text>
+      <text class="h2">{{pageTitle}}</text>
       <text class="pl-count" wx:if="{{total}}">共 {{total}} 个</text>
     </view>
-    <text class="tiny muted pl-intro">保存后的计划都在这里。未启用的计划不会提醒，可随时开启；暂停中的计划可恢复。</text>
+    <text wx:if="{{scoped}}" class="tiny muted pl-intro">此页操作只作用于所查看的档案。按钮按该档案授权显示。</text>
+    <text wx:else class="tiny muted pl-intro">保存后的计划都在这里。未启用的计划不会提醒，可随时开启；暂停中的计划可恢复。</text>
+    <view wx:if="{{scoped}}" class="pl-actions">
+      <text wx:if="{{canSend}}" class="link" bindtap="sendPlans">发送用药计划</text>
+      <text wx:if="{{canRecord}}" class="link" bindtap="openAssistant">录入计划</text>
+      <text class="link" bindtap="openCalendar">服药日历</text>
+    </view>
+  </view>
+
+  <!--
+    待核对草稿：保存后还没确认的计划。
+    放在页签上方而不是做成一个页签，是因为草稿与计划是两种数据，
+    混进「全部/提醒中」会让人以为草稿也算已保存的计划。
+    草稿属于账号本人，查看家人档案时不展示。
+  -->
+  <view wx:if="{{!scoped && drafts.length}}" class="card draft-card">
+    <view class="between draft-head">
+      <text class="draft-title">待核对草稿</text>
+      <text class="draft-count">{{drafts.length}} 份</text>
+    </view>
+    <view wx:for="{{drafts}}" wx:key="id" class="draft-item">
+      <text class="draft-summary" data-id="{{item.id}}" bindtap="resumeDraft">{{item.summary}}</text>
+      <view class="draft-foot">
+        <text class="draft-meta">{{item.sourceName}} · {{item.candidateText}} · {{item.createdText}}</text>
+        <view class="draft-ops">
+          <text class="draft-resume" data-id="{{item.id}}" bindtap="resumeDraft">继续编辑 ›</text>
+          <text class="draft-discard" data-id="{{item.id}}" bindtap="discardDraft">删除</text>
+        </view>
+      </view>
+    </view>
+    <text class="draft-tip">草稿不会发送给任何人；确认发送后才进入对方消息中心。</text>
   </view>
 
   <scroll-view class="pl-tabs" scroll-x enhanced show-scrollbar="{{false}}">
@@ -19,13 +50,112 @@
 
   <view wx:if="{{loading}}" class="empty">正在加载…</view>
 
+  <view wx:elif="{{loadError}}" class="empty">未能读取计划，请检查授权或下拉重试</view>
   <view wx:elif="{{!items.length}}" class="card pl-empty">
-    <text class="pl-empty-title">{{status === 'PLANS' ? '还没有保存过用药计划' : '这个状态下没有计划'}}</text>
-    <text class="pl-empty-desc" wx:if="{{status === 'PLANS'}}">在计划录入助手里核对保存后，计划会出现在这里；保存时可选择是否立即开启提醒。</text>
-    <view class="pl-primary" wx:if="{{status === 'PLANS'}}" bindtap="openAssistant">去录入用药计划</view>
+    <text class="pl-empty-title">{{status === 'PLANS' ? '该档案还没有保存过用药计划' : '这个状态下没有计划'}}</text>
+    <text class="pl-empty-desc" wx:if="{{readonly}}">已保存的计划会显示在这里，可用操作取决于授权。</text>
+    <text class="pl-empty-desc" wx:elif="{{status === 'PLANS'}}">在计划录入助手里核对保存后，计划会出现在这里；保存时可选择是否立即开启提醒。</text>
+    <view class="pl-primary" wx:if="{{canRecord && status === 'PLANS'}}" bindtap="openAssistant">去录入用药计划</view>
   </view>
 
-  <view wx:for="{{items}}" wx:key="key" class="card pl-card">
+  <block wx:for="{{items}}" wx:key="id">
+  <!-- 计划详情：点卡片就地展开，避免为了看用法用量再跳一页 -->
+  <view wx:if="{{detail && detailId === item.id}}" class="card pl-detail">
+    <view class="between">
+      <text class="h2">{{detail.medicineName}}</text>
+      <text wx:if="{{!editor}}" class="link" bindtap="closeDetail">收起</text>
+    </view>
+    <view class="kv"><text class="kv-label">状态</text><text class="kv-value">{{detail.statusLabel || '—'}}</text></view>
+    <view class="kv"><text class="kv-label">用法</text><text class="kv-value">{{detail.dosageText || '—'}}{{detail.frequencyText ? ' · ' + detail.frequencyText : ''}}</text></view>
+    <view wx:if="{{detail.doseAmount}}" class="kv"><text class="kv-label">单次剂量</text><text class="kv-value">{{detail.doseAmount}} {{detail.doseUnit}}</text></view>
+    <view class="kv"><text class="kv-label">服药时间</text><text class="kv-value">{{detail.timesText}}</text></view>
+    <view class="kv"><text class="kv-label">起止</text><text class="kv-value">{{detail.periodText}}</text></view>
+    <view class="kv" wx:if="{{detail.providerName || detail.institutionName}}"><text class="kv-label">开具</text><text class="kv-value">{{detail.providerName || detail.institutionName}}</text></view>
+    <view class="kv"><text class="kv-label">来源</text><text class="kv-value">{{detail.sourceLabel || '历史录入计划'}}</text></view>
+    <view class="kv"><text class="kv-label">确认时间</text><text class="kv-value">{{detail.confirmedText}}</text></view>
+
+    <text wx:if="{{!editor}}" class="pl-line">{{detail.stockText}}</text>
+    <text wx:if="{{detail.hasDraft && !editor}}" class="stock-tip">已有库存草稿，点「库存与有效期」继续核对。</text>
+    <view wx:for="{{detail.issues}}" wx:key="title" class="stock-alert"><text>{{item.title}}</text>{{item.body}}</view>
+    <view wx:if="{{detail.recipientId && !detail.canManage && (detail.historyStatus === 'ACTIVE' || detail.historyStatus === 'PAUSED' || detail.historyStatus === 'DISABLED')}}" class="notice">如需修改，请接收人在「家庭与照护授权」中开启计划编辑权限。</view>
+    <view wx:if="{{detail.pendingChanges}}" class="notice">新版本待确认。接收人可在消息中心核对，确认前仍按原计划状态执行。</view>
+    <view wx:if="{{detail.historyStatus === 'STOPPED'}}" class="notice">该计划已停止：停止的是小程序提醒，不代表停止用药；已记录的服药历史保留。</view>
+    <view wx:if="{{detail.historyStatus === 'WITHDRAWN'}}" class="notice">该计划已撤回：撤回的是小程序提醒，不代表停止用药；既往服药记录与照护授权保留。</view>
+    <block wx:if="{{!editor}}">
+      <view class="pl-actions" wx:if="{{detail.canEdit}}">
+        <button class="pl-btn pl-btn--primary" disabled="{{managing || stockSaving || detail.pendingChanges > 0}}" bindtap="openRevision">编辑计划</button>
+        <button class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" bindtap="openStock">库存与有效期</button>
+      </view>
+      <view class="pl-actions" wx:if="{{detail.canManage || detail.canStop || detail.canWithdraw}}">
+        <button wx:if="{{detail.canEnable}}" class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" data-action="enable" bindtap="manage">开启提醒</button>
+        <button wx:if="{{detail.canPause}}" class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" data-action="pause" bindtap="manage">暂停提醒</button>
+        <button wx:if="{{detail.canResume}}" class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" data-action="resume" bindtap="manage">恢复提醒</button>
+        <button wx:if="{{detail.canStop}}" class="pl-btn pl-danger" disabled="{{managing || stockSaving}}" data-action="stop" bindtap="manage">停止提醒</button>
+        <button wx:if="{{detail.canWithdraw}}" class="pl-btn pl-danger" disabled="{{managing || stockSaving}}" data-action="withdraw" bindtap="manage">撤回计划</button>
+      </view>
+      <view class="pl-actions" wx:if="{{canSend}}">
+        <button class="pl-btn pl-btn--ghost" disabled="{{managing}}" bindtap="publish">补充新计划</button>
+        <button wx:if="{{detail.canManage && detail.recipientId && !detail.pendingChanges}}" class="pl-btn pl-btn--ghost" disabled="{{managing}}" data-mode="replace" bindtap="publish">替换旧计划</button>
+      </view>
+    </block>
+    <view wx:if="{{editor}}" class="stock-edit">
+      <view class="stock-row"><text class="h2">库存与有效期</text><text class="link" bindtap="cancelStock">取消编辑</text></view>
+      <text class="stock-tip" wx:if="{{editor.restored}}">已恢复库存草稿，保存计划后才生效。</text>
+      <text class="stock-tip" wx:if="{{editor.legacy}}">第 1 盒为旧库存汇总。请按实物拆分到各盒，核对余量和有效期，避免重复计数。</text>
+      <text class="stock-tip">半盒也填实际剩余数量，用完填 0。补货请新增药盒，保留旧盒日期。</text>
+      <view wx:for="{{editor.boxes}}" wx:key="key" class="stock-box">
+        <view class="stock-row">
+          <text class="stock-label">第 {{index + 1}} 盒{{item.id ? '' : ' · 新增'}}</text>
+          <text wx:if="{{!item.id && editor.boxes.length > 1}}" class="link" data-index="{{index}}" data-action="remove" bindtap="changeStock">移除</text>
+        </view>
+        <view class="stock-row">
+          <input disabled="{{stockSaving}}" type="digit" placeholder="实际余量" value="{{item.quantity}}" data-field="quantity" data-index="{{index}}" bindinput="changeStock"/>
+          <input disabled="{{stockSaving}}" placeholder="单位，如片" maxlength="16" value="{{item.unit}}" data-field="unit" data-index="{{index}}" bindinput="changeStock"/>
+        </view>
+        <picker mode="date" disabled="{{stockSaving}}" value="{{item.expiryDate}}" data-field="expiryDate" data-index="{{index}}" bindchange="changeStock">
+          <view class="stock-row"><text>有效期</text><text class="link">{{item.expiryDate || '请选择'}} ›</text></view>
+        </picker>
+        <view class="stock-row">散装小袋<switch checked="{{item.loose}}" disabled="{{stockSaving}}" data-field="loose" data-index="{{index}}" bindchange="changeStock"/></view>
+        <block wx:if="{{item.loose}}">
+          <input disabled="{{stockSaving}}" type="digit" placeholder="原包装整盒数量（同单位）" value="{{item.packageSize}}" data-field="packageSize" data-index="{{index}}" bindinput="changeStock"/>
+          <view class="stock-row"><text>已核实有效期，仅供短期使用，少于原包装半盒</text>
+            <switch disabled="{{stockSaving}}" checked="{{item.shortTerm}}" data-field="shortTerm" data-index="{{index}}" bindchange="changeStock"/>
+          </view>
+        </block>
+      </view>
+      <button class="btn btn--ghost" disabled="{{stockSaving}}" data-action="add" bindtap="changeStock">＋ 新增药盒</button>
+      <view class="stock-row stock-label">登记合计（含过期）<text>{{stockSummary.total}}</text></view>
+      <text class="stock-tip">预警和扣减仅使用未过期、单位匹配的库存。过期药品请按当地指引交正规回收点。</text>
+      <text wx:if="{{stockSummary.unknown}}" class="stock-tip">单次用量缺失或单位不匹配，暂无法预测缺口。</text>
+      <view class="stock-label">低库存阈值</view>
+      <view class="stock-row">
+        <input disabled="{{stockSaving}}" type="digit" placeholder="剩余数量" value="{{editor.threshold}}" data-field="threshold" bindinput="changeStock"/>
+        <input disabled="{{stockSaving}}" placeholder="阈值单位" maxlength="16" value="{{editor.unit}}" data-field="unit" bindinput="changeStock"/>
+      </view>
+      <view class="stock-row {{reserveOrb ? 'ai-orb-space' : ''}}">
+        <button class="btn btn--ghost" disabled="{{stockSaving}}" data-mode="draft" bindtap="saveStock">保存草稿</button>
+        <button class="btn btn--primary" disabled="{{stockSaving}}" loading="{{stockSaving}}" data-mode="formal" bindtap="saveStock">保存计划</button>
+      </view>
+    </view>
+    <view wx:if="{{stockError}}" class="stock-alert">{{stockError}}</view>
+
+    <block wx:if="{{detail.canViewRecords}}">
+      <text class="edit-label">服药记录</text>
+      <view wx:for="{{detail.records}}" wx:key="key" class="rec-row">
+        <view class="grow">
+          <text class="rec-name">{{item.actionText}} · {{item.medicineName}}</text>
+          <text class="rec-sub">原定 {{item.scheduledText}} · 实际 {{item.timeText}}{{item.actorName ? ' · ' + item.actorName : ''}}</text>
+        </view>
+      </view>
+      <view wx:if="{{!detail.records.length}}" class="empty">该计划还没有服药记录</view>
+    </block>
+    <view wx:else class="notice">当前账号没有查看该档案服药记录的授权。</view>
+  </view>
+
+  <view wx:else class="card pl-card"
+    data-id="{{item.id}}"
+    bindtap="openDetail"
+  >
     <view class="between pl-title-row">
       <text class="h2 pl-name">{{item.medicineName}}</text>
       <text class="tag {{item.statusCls}}">{{item.statusLabel}}</text>
@@ -38,20 +168,19 @@
     </view>
     <text class="pl-source">{{item.sourceLabel}}</text>
 
-    <view class="pl-actions" wx:if="{{item.canEnable}}">
-      <text class="pl-hint">未启用期间不会发送提醒</text>
-      <view class="pl-btn pl-btn--primary" data-index="{{index}}" catchtap="enablePlan">开启用药提醒</view>
-    </view>
-    <view class="pl-actions" wx:elif="{{item.canResume}}">
-      <text class="pl-hint">恢复后按原时间继续提醒</text>
-      <view class="pl-btn pl-btn--ghost" data-index="{{index}}" catchtap="resumePlan">恢复提醒</view>
-    </view>
-    <text class="pl-ended" wx:elif="{{item.historyStatus === 'ENDED'}}">疗程已结束，记录保留可查</text>
+    <text class="pl-line">{{item.stockText}}</text>
+    <view wx:for="{{item.issues}}" wx:for-item="issue" wx:key="title" class="stock-alert"><text>{{issue.title}}</text>{{issue.body}}</view>
+    <text class="pl-more">{{item.pendingChanges ? '变更待确认 · ' : ''}}查看详情 ›</text>
   </view>
+  </block>
 
   <view class="pl-more" wx:if="{{items.length < total}}" bindtap="loadMore">加载更多</view>
 
   <view class="foot-note">
-    <text>这里只展示当前档案的计划；已删除的计划可在「过往计划」中溯源。</text>
+    <text wx:if="{{readonly}}">仅展示对方授权的用药计划；服药记录需要对方另行授权。</text>
+    <text wx:else>这里只展示当前档案的计划；已删除的计划可在「过往计划」中溯源。</text>
   </view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="PLAN_LIST" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

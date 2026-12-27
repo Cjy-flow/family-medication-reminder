@@ -5,8 +5,11 @@
       <text class="board-label">当前用药档案</text>
       <view class="board-name-row">
         <text class="board-name">{{profileName}}</text>
-        <view class="board-profile-btn" bindtap="goProfiles">切换 ›</view>
+        <picker wx:if="{{options.length}}" range="{{options}}" range-key="label" value="{{index}}" bindchange="chooseProfile"><view class="board-profile-btn">切换 ›</view></picker>
+        <view wx:else class="board-profile-btn" data-key="profiles" bindtap="onShortcut">档案管理 ›</view>
       </view>
+      <text wx:if="{{firstAt}}">计划已启用，首次提醒：{{firstAt}}</text>
+      <text wx:if="{{error}}">{{error}}</text>
       <view class="board-stats">
         <text>今日待服药 <text class="board-num">{{pendingToday}}</text> 条</text>
         <text class="board-stats-gap">今日共 <text class="board-num">{{totalToday}}</text> 条</text>
@@ -14,10 +17,14 @@
     </view>
 
     <view class="grid">
+      <picker wx:if="{{options.length}}" class="grid-item" range="{{options}}" range-key="label" value="{{index}}" bindchange="chooseProfile">
+        <view class="grid-title">切换</view><view class="grid-sub">用药档案</view>
+      </picker>
       <view
         wx:for="{{shortcuts}}"
         wx:key="key"
         class="grid-item {{item.wide ? 'grid-item--wide' : ''}}"
+        wx:if="{{item.key !== 'profiles' || !options.length}}"
         data-key="{{item.key}}"
         bindtap="onShortcut"
       >
@@ -29,7 +36,10 @@
 
   <view class="section-head">
     <text class="section-caption">服药清单</text>
-    <text class="section-hint">按日期查看与确认</text>
+    <view class="sort-btn {{sortDesc ? 'sort-btn--desc' : ''}}" bindtap="toggleSort" hover-class="sort-btn--hover">
+      <text class="sort-arrow">{{sortDesc ? '↓' : '↑'}}</text>
+      <text class="sort-text">{{sortDesc ? '日期倒序' : '日期正序'}}</text>
+    </view>
   </view>
 
   <view class="tabs">
@@ -83,3 +93,6 @@
 
   <view wx:else class="empty">这个分类下还没有记录</view>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="REMINDERS" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

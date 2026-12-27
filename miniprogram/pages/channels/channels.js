@@ -4,12 +4,18 @@ const fmt = require('../../utils/format')
 const CHANNEL_LABELS = {
   IN_APP: '站内消息',
   SMS: '短信',
+  SMS_DEMO: '模拟短信',
+  WECHAT: '微信订阅消息',
   PUSH: '推送',
   SYSTEM: '系统消息',
   VOICE: '语音'
 }
 
 const STATUS_LABELS = {
+  ACCEPTED: '已受理',
+  CREATED: '已写入',
+  SIMULATED: '已模拟',
+  SENDING: '提交中',
   SENT: '已提交网关',
   DELIVERED: '已送达',
   FAILED: '发送失败',
@@ -27,6 +33,7 @@ function decorateDeliveries(rows) {
 }
 
 Page({
+  onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     settings: {
       phoneMasked: '',
@@ -38,10 +45,13 @@ Page({
     code: '',
     sending: false,
     deliveries: [],
+    subscribing: false,
+    subscriptionError: '',
     loading: true
   },
 
   onShow() {
+    if (require('../../utils/ai-media').returning(this)) return
     this.load()
   },
 
@@ -62,6 +72,44 @@ Page({
         })
       })
       .catch(() => this.setData({ loading: false }))
+  },
+
+  async subscribe() {
+    const template = this.data.settings.wechatTemplate
+    if (!template || this.data.subscribing) return
+    if (typeof wx.requestSubscribeMessage !== 'function' || typeof wx.login !== 'function') {
+      return this.setData({ subscriptionError: '当前微信版本不支持订阅，请升级后重试。' })
+    }
+    this.setData({ subscribing: true, subscriptionError: '' })
+    try {
+      const choice = await new Promise((resolve, reject) => wx.requestSubscribeMessage({
+        tmplIds: [template], success: resolve, fail: reject
+      }))
+      if (choice[template] !== 'accept') {
+        this.setData({ subscriptionError: '本次未授权。可在微信小程序设置里允许订阅后重试。' })
+        return
+      }
+      // 仅换取当前微信的订阅身份，不改变登录会话或绑定账号。
+      const login = await new Promise((resolve, reject) => wx.login({ success: resolve, fail: reject }))
+      if (!login.code) throw new Error('未能确认当前微信，请重试。')
+      await api.subscribeReminder(login.code, template)
+      wx.showToast({ title: '已登记一次订阅', icon: 'success' })
+      await this.load()
+    } catch (err) {
+      this.setData({ subscriptionError: (err && err.message) || '订阅未完成，请检查网络或微信授权后重试。' })
+    } finally { this.setData({ subscribing: false }) }
+  },
+
+  async cancelSubscription() {
+    if (this.data.subscribing) return
+    this.setData({ subscribing: true, subscriptionError: '' })
+    try {
+      await api.cancelReminderSubscription()
+      this.setData({ 'settings.hasSubscription': false, 'settings.wechatCredits': 0 })
+      wx.showToast({ title: '已停止微信提醒', icon: 'success' })
+    } catch (err) {
+      this.setData({ subscriptionError: '停止失败，请重试。' })
+    } finally { this.setData({ subscribing: false }) }
   },
 
   onPhone(e) {

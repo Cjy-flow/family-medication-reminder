@@ -2,28 +2,68 @@
   <view class="login-card">
     <view class="brand">
       <image class="brand-logo" src="/assets/brand/logo.png" mode="aspectFit" />
-      <text class="brand-tagline">家庭用药 · 贴心守护</text>
-      <text class="brand-title">家庭用药智能问答提醒系统</text>
-      <text class="brand-sub">记住每次用药，让提醒有据可查</text>
+      <text class="brand-title">家庭用药助手</text>
+      <text class="brand-sub">记录家人用药，按时收到提醒</text>
     </view>
 
-    <view class="fields">
-      <view class="field {{focusField === 'username' ? 'field--on' : ''}}">
-        <view class="field-icon field-icon--user"></view>
+    <view class="mode-title">{{mode === 'sms' ? '短信验证码登录' : '密码登录'}}</view>
+    <!-- 手机号 + 短信验证码 -->
+    <view wx:if="{{mode === 'sms'}}" class="fields">
+      <view class="field {{focusField === 'phone' ? 'field--on' : ''}}">
+        <text class="phone-prefix">+86</text>
+        <input class="field-input" type="number" value="{{phone}}" data-field="phone"
+          placeholder="请输入手机号" placeholder-class="ph" maxlength="11" aria-label="手机号"
+          disabled="{{sending || loading}}" bindinput="onPhoneInput" bindfocus="onFocus" bindblur="onBlur" />
+      </view>
+
+      <view class="error" wx:if="{{phoneError}}">{{phoneError}}</view>
+      <view class="field {{focusField === 'smsCode' ? 'field--on' : ''}}">
         <input
           class="field-input"
-          value="{{username}}"
-          data-field="username"
-          placeholder="请输入用户名"
+          type="number"
+          value="{{smsCode}}"
+          disabled="{{sending || loading}}"
+          data-field="smsCode"
+          placeholder="6 位短信验证码"
           placeholder-class="ph"
-          confirm-type="next"
-          maxlength="64"
+          maxlength="6"
+          confirm-type="done"
           bindinput="onInput"
           bindfocus="onFocus"
           bindblur="onBlur"
+          bindconfirm="submitSms"
         />
+        <view
+          class="code-btn {{countdown > 0 || sending ? 'code-btn--off' : ''}}"
+          bindtap="sendLoginCode"
+        >{{sending ? '发送中' : countdownText}}</view>
       </view>
 
+      <view class="error" wx:if="{{codeError}}">{{codeError}}</view>
+      <view wx:if="{{demoCode}}" class="demo-banner">
+        <text class="demo-banner-label">演示环境验证码</text>
+        <text class="demo-banner-code">{{demoCode}}</text>
+        <text class="demo-banner-tip">已自动填入，可直接登录</text>
+      </view>
+
+      <text class="mode-hint">未注册的手机号验证通过后将自动创建账号。</text>
+
+      <button
+        class="login-btn"
+        hover-class="login-btn--hover"
+        loading="{{loading}}"
+        disabled="{{loading || sending}}"
+        bindtap="submitSms"
+      >登录</button>
+    </view>
+
+    <view wx:else class="fields">
+      <view class="field {{focusField === 'phone' ? 'field--on' : ''}}">
+        <text class="phone-prefix">+86</text>
+        <input class="field-input" type="number" value="{{phone}}" data-field="phone"
+          placeholder="请输入手机号" placeholder-class="ph" maxlength="11" aria-label="手机号"
+          disabled="{{loading}}" bindinput="onPhoneInput" bindfocus="onFocus" bindblur="onBlur" />
+      </view>
       <view class="field {{focusField === 'password' ? 'field--on' : ''}}">
         <view class="field-icon field-icon--lock"></view>
         <input
@@ -34,11 +74,11 @@
           placeholder="请输入密码"
           placeholder-class="ph"
           confirm-type="done"
-          maxlength="64"
+          maxlength="72"
           bindinput="onInput"
           bindfocus="onFocus"
           bindblur="onBlur"
-          bindconfirm="submit"
+          bindconfirm="submitPassword"
         />
         <view
           class="field-eye {{showPassword ? 'field-eye--on' : 'field-eye--off'}}"
@@ -47,71 +87,32 @@
           bindtap="togglePassword"
         ></view>
       </view>
-    </view>
 
-    <view class="options">
-      <view class="remember" bindtap="toggleRemember">
-        <view class="checkbox {{remember ? 'checkbox--on' : ''}}">
-          <view wx:if="{{remember}}" class="checkbox-tick"></view>
+      <view class="options">
+        <view class="remember" bindtap="toggleRemember">
+          <view class="checkbox {{remember ? 'checkbox--on' : ''}}">
+            <view wx:if="{{remember}}" class="checkbox-tick"></view>
+          </view>
+          <text class="remember-text">记住手机号</text>
         </view>
-        <text class="remember-text">记住用户名</text>
+        <text class="forgot" bindtap="forgotPassword">忘记密码？</text>
       </view>
-      <text class="forgot" bindtap="forgotPassword">忘记密码?</text>
+
+      <button
+        class="login-btn"
+        hover-class="login-btn--hover"
+        loading="{{loading}}"
+        disabled="{{loading || sending}}"
+        bindtap="submitPassword"
+      >登录</button>
     </view>
 
-    <button
-      class="login-btn"
-      hover-class="login-btn--hover"
-      loading="{{loading}}"
-      disabled="{{loading}}"
-      bindtap="submit"
-    >登 录</button>
-
-    <view class="register-row">
-      <text class="register-hint">还没有账号？</text>
-      <text class="register-link" bindtap="openRegister">立即注册</text>
-      <text class="register-arrow">→</text>
-    </view>
+    <view class="error" wx:if="{{loginError}}">{{loginError}}</view>
+    <view class="method-link switch-mode" aria-role="button" data-mode="{{mode === 'sms' ? 'password' : 'sms'}}" bindtap="switchMode">{{mode === 'sms' ? '密码登录' : '手机验证码登录'}}</view>
   </view>
 
   <view class="login-foot">
+    <text class="foot-link" aria-role="button" bindtap="openPrivacy">《隐私保护指引》</text>
     <text class="foot-note">本系统仅传达用药计划与提醒，不提供诊断、处方或剂量建议。</text>
-    <view class="demo">
-      <text class="demo-label">演示账号</text>
-      <view
-        wx:for="{{accounts}}"
-        wx:key="username"
-        class="demo-chip"
-        data-item="{{item}}"
-        bindtap="fill"
-      >
-        <text class="demo-chip-name">{{item.label}}</text>
-        <text class="demo-chip-user">{{item.username}}</text>
-      </view>
-    </view>
-    <text class="foot-link" bindtap="openWebTip">管理员请使用 Web 后台</text>
-  </view>
-
-  <view wx:if="{{showRegister}}" class="mask" bindtap="closeRegister"></view>
-  <view wx:if="{{showRegister}}" class="sheet">
-    <view class="sheet-inner">
-      <view class="sheet-head">
-        <text class="sheet-title">注册新账号</text>
-        <text class="sheet-close" bindtap="closeRegister">×</text>
-      </view>
-      <text class="sheet-tip-head">账号仅用于本系统，请勿使用其他平台的密码。</text>
-
-      <text class="sheet-label">用户名</text>
-      <input class="sheet-field" value="{{registerForm.username}}" data-key="username" bindinput="onRegisterInput" placeholder="4-64 位字母、数字或下划线" placeholder-class="sheet-ph" maxlength="64" />
-
-      <text class="sheet-label">称呼</text>
-      <input class="sheet-field" value="{{registerForm.displayName}}" data-key="displayName" bindinput="onRegisterInput" placeholder="例如：陈先生" placeholder-class="sheet-ph" maxlength="100" />
-
-      <text class="sheet-label">密码</text>
-      <input class="sheet-field" password="{{!showPassword}}" value="{{registerForm.password}}" data-key="password" bindinput="onRegisterInput" placeholder="至少 8 位" placeholder-class="sheet-ph" maxlength="64" />
-
-      <button class="sheet-btn" hover-class="sheet-btn--hover" bindtap="submitRegister" loading="{{loading}}" disabled="{{loading}}">创建账号</button>
-      <text class="sheet-foot">注册后可新建用药档案、接收提醒并提问。</text>
-    </view>
   </view>
 </view>

@@ -6,6 +6,7 @@ const STATUS_TABS = [
   { key: 'ENDED', label: '已结束' },
   { key: 'PAUSED', label: '已暂停' },
   { key: 'STOPPED', label: '已停止' },
+  { key: 'WITHDRAWN', label: '已撤回' },
   { key: 'DELETED', label: '已删除' }
 ]
 
@@ -28,6 +29,7 @@ function decorate(items) {
 }
 
 Page({
+  onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     tabs: STATUS_TABS,
     status: 'ALL',
@@ -41,6 +43,10 @@ Page({
     detailId: '',
     detail: null,
     loading: true
+  },
+
+  onLoad(options) {
+    if (options && options.profileId) this.setData({ profileId: options.profileId })
   },
 
   onShow() {
@@ -64,8 +70,9 @@ Page({
       success: (res) => {
         if (!res.confirm) return
         wx.showLoading({ title: '提交中' })
-        api.resumePlan(id)
-          .then(() => {
+        api.resumePlan(id, this.data.profileId)
+          .then(result => {
+            if (!result || result.planId !== id) throw new Error('请刷新核对计划状态')
             wx.hideLoading()
             wx.showToast({ title: '提醒已恢复', icon: 'success' })
             return this.load()
@@ -80,13 +87,15 @@ Page({
     return Promise.all([api.getMe(), api.listProfiles()])
       .then(([me, profiles]) => {
         const list = profiles || []
-        const id = me.currentProfileId || (list[0] && list[0].id) || ''
-        this.setData({ profileId: id })
+        const personal = list.find((entry) => entry.id === me.currentProfileId && entry.isOwner)
+        const id = personal ? personal.id : ''
+        this.setData({ profileId: id, profileName: personal ? personal.displayName : '' })
         return id
       })
   },
 
   load() {
+    this.closeDetail()
     return this.ensureProfile()
       .then((profileId) => {
         if (!profileId) {
@@ -148,6 +157,7 @@ Page({
       .then((data) => {
         wx.hideLoading()
         const source = data || {}
+        if (source.id !== id || source.profileId !== this.data.profileId) return
         const records = (source.records && source.records.items) || []
         this.setData({
           detailId: id,

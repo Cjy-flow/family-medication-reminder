@@ -5,7 +5,7 @@
       <text class="profile-bar-label">当前用药档案</text>
       <text class="profile-bar-name">{{profileName}}</text>
     </view>
-    <view class="switch-btn" bindtap="goProfiles">切换档案</view>
+    <view class="switch-btn" bindtap="goProfiles">档案管理</view>
   </view>
 
   <view class="card cal-card">
@@ -288,3 +288,6 @@
     </scroll-view>
   </block>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="CALENDAR" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

@@ -1,0 +1,4 @@
+{
+  "navigationBarTitleText": "计划录入助手",
+  "usingComponents": { "plan-assistant": "/components/plan-assistant/plan-assistant" }
+}

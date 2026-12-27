@@ -2,101 +2,13 @@
   padding-bottom: calc(40rpx + env(safe-area-inset-bottom));
 }
 
-.tip-card .muted {
-  display: block;
-  margin-top: 10rpx;
-  line-height: 1.7;
-}
+.stock-edit { margin-top: 24rpx; border-top: 1rpx solid #e1e8f2; font-size: 26rpx; }
+.stock-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 18rpx 0; }
+.stock-edit input { flex: 1; min-width: 0; border: 1rpx solid #dbe3f0; background: white; padding: 14rpx; border-radius: 12rpx; }
+.stock-edit switch { transform: scale(.8); transform-origin: right center; }
+.stock-tip { display: block; font-size: 24rpx; line-height: 1.6; color: #52637d; margin: 10rpx 0; }
+.stock-alert { background: #fff5e5; color: #894310; font-size: 24rpx; line-height: 1.6; padding: 18rpx; border-radius: 14rpx; margin: 16rpx 0; }
+.stock-alert text { font-weight: bold; display: block; }
 
-.plan-card {
-  padding: 0;
-  overflow: hidden;
-}
-
-.plan-head {
-  padding: 28rpx;
-  align-items: flex-start;
-}
-
-.plan-sub {
-  display: block;
-  font-size: 23rpx;
-  color: #8a919e;
-  margin-top: 6rpx;
-  line-height: 1.5;
-}
-
-.expand-text {
-  flex-shrink: 0;
-  margin-left: 20rpx;
-  padding: 8rpx 22rpx;
-  border-radius: 999rpx;
-  background: #e8f1fe;
-  color: #2f7bf6;
-  font-size: 23rpx;
-  font-weight: 600;
-}
-
-.edit {
-  padding: 8rpx 28rpx 28rpx;
-  border-top: 1rpx solid #f0f2f5;
-  background: #fbfcfe;
-}
-
-.edit-label {
-  display: block;
-  font-size: 23rpx;
-  color: #5b6474;
-  margin: 22rpx 0 10rpx;
-}
-
-.input {
-  width: 100%;
-  box-sizing: border-box;
-  height: 84rpx;
-  padding: 0 22rpx;
-  border: 1rpx solid #e3e8f0;
-  border-radius: 16rpx;
-  background: #ffffff;
-  font-size: 26rpx;
-  color: #16191f;
-}
-
-.edit-row {
-  display: flex;
-  align-items: flex-start;
-}
-
-.edit-row .grow:first-child {
-  margin-right: 20rpx;
-}
-
-.edit-actions {
-  display: flex;
-  margin-top: 28rpx;
-}
-
-.btn--sm {
-  flex: 1;
-  height: 76rpx;
-  line-height: 76rpx;
-  font-size: 25rpx;
-}
-
-.edit-actions .btn--sm:first-child {
-  margin-right: 18rpx;
-}
-
-.btn--full {
-  width: 100%;
-  margin-top: 18rpx;
-}
-
-.foot-note {
-  margin: 30rpx 8rpx 0;
-  display: flex;
-  flex-direction: column;
-  font-size: 22rpx;
-  color: #98a0ad;
-  line-height: 1.7;
-}
+.stock-row > text:first-child { flex-shrink: 0; }
+.stock-row input { height: 64rpx; }

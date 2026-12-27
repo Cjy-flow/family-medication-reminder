@@ -1,0 +1,5 @@
+{
+  "component": true,
+  "usingComponents": { "ai-composer": "/components/ai-composer/index" },
+  "styleIsolation": "isolated"
+}

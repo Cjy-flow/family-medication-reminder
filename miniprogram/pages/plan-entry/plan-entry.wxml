@@ -1,0 +1,1 @@
+<plan-assistant standalone="{{true}}" bind:openplans="openPlanList" />

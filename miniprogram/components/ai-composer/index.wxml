@@ -1,0 +1,123 @@
+<view class="composer {{floating ? 'floating' : ''}} {{compact ? 'compact' : ''}}">
+  <view class="attach" wx:if="{{attachment}}">
+    <image
+      class="attach-img"
+      src="{{attachment.path}}"
+      mode="aspectFill"
+      data-src="{{attachment.path}}"
+      bindtap="previewImage"
+    />
+    <view class="attach-meta">
+      <text class="attach-name">图片已就绪</text>
+      <text class="attach-sub">发送时会一起交给模型解读</text>
+    </view>
+    <view class="attach-remove" bindtap="removeAttachment">×</view>
+  </view>
+
+  <!-- 底部胶囊输入条：左侧切语音，中间输入/按住说话，右侧拍照与更多 -->
+  <view class="bar {{reserveOrb ? 'bar-with-ai' : ''}} {{voiceMode ? 'bar--voice' : ''}}">
+    <view class="bar-icon mode-toggle" aria-label="{{voiceMode ? '切换到文字输入' : '切换到语音输入'}}" bindtap="toggleVoice" hover-class="bar-icon--hover">
+      <view wx:if="{{voiceMode}}" class="ic-keyboard-circle">
+        <view class="kb-row">
+          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+        </view>
+        <view class="kb-row">
+          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+        </view>
+        <view class="kb-row">
+          <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
+        </view>
+        <view class="kb-space"></view>
+      </view>
+      <view wx:else class="ic-voice">
+        <view class="ic-voice-dot"></view>
+        <view class="ic-voice-arc"></view>
+        <view class="ic-voice-arc ic-voice-arc--big"></view>
+      </view>
+    </view>
+
+    <input
+      wx:if="{{!voiceMode}}"
+      class="bar-input"
+      value="{{question}}"
+      placeholder="{{uploading ? '正在选择或上传图片…' : transcribing ? '正在转文字…' : '发消息或按住…'}}"
+      placeholder-class="bar-input-ph"
+      confirm-type="send" maxlength="500" adjust-position="{{!floating}}"
+      bindkeyboardheightchange="keyboardChange"
+      cursor-spacing="24"
+      bindinput="onInput"
+      bindconfirm="submit"
+      bindlongpress="startRecordFromBar"
+      bindtouchend="stopRecord"
+      bindtouchcancel="cancelRecord"
+      catchtouchmove="onRecordMove"
+    />
+    <view
+      wx:else
+      class="bar-hold {{recording ? 'bar-hold--on' : ''}}"
+      bindtouchstart="startRecord"
+      catchtouchmove="onRecordMove"
+      bindtouchend="stopRecord"
+      bindtouchcancel="cancelRecord"
+    >
+      <text>{{transcribing ? '正在转文字…' : recording ? '松开转文字' : '按住 说话'}}</text>
+    </view>
+
+    <view class="bar-icon" aria-label="拍照/相册" bindtap="pickImage" hover-class="bar-icon--hover">
+      <view class="ic ic-camera"></view>
+    </view>
+
+    <!-- 有内容时「+」变成发送，避免再加一个按钮把胶囊挤窄 -->
+    <view wx:if="{{!voiceMode && (question || attachment)}}" class="bar-icon bar-send" aria-label="发送" bindtap="submit" hover-class="bar-icon--hover">
+      <view class="ic-arrow"></view>
+    </view>
+    <view wx:else class="bar-icon" aria-label="更多" bindtap="toggleMore" hover-class="bar-icon--hover">
+      <view class="ic ic-plus ic-plus--bar"></view>
+    </view>
+  </view>
+
+  <text class="composer-hint">{{voiceMode ? '按住说话，松开转成文字 · 上滑取消' : '仅查询与解释已授权资料 · 不创建或修改用药计划'}}</text>
+</view>
+
+<!-- 底部「+」更多操作：把入口收进一个面板，胶囊保持图片里的简洁样式 -->
+<view wx:if="{{moreOpen}}" class="more-mask" bindtap="closeMore" catchtouchmove="noop"></view>
+<view wx:if="{{moreOpen}}" class="more-sheet {{floating ? 'sheet-floating' : ''}}">
+  <view class="more-head">
+    <text class="more-title">更多</text>
+    <text class="more-close" bindtap="closeMore">关闭</text>
+  </view>
+  <view class="more-grid">
+    <view class="more-item" data-key="camera" bindtap="moreAction" hover-class="more-item--hover">
+      <view class="more-ic more-ic--camera"><view class="ic ic-camera"></view></view>
+      <text>拍照/相册</text>
+    </view>
+    <view class="more-item" data-key="assistant" bindtap="moreAction" hover-class="more-item--hover">
+      <view class="more-ic">录</view>
+      <text>录入计划</text>
+    </view>
+    <view class="more-item" data-key="history" bindtap="moreAction" hover-class="more-item--hover">
+      <view class="more-ic">史</view>
+      <text>历史对话</text>
+    </view>
+    <view class="more-item" data-key="new" bindtap="moreAction" hover-class="more-item--hover">
+      <view class="more-ic">＋</view>
+      <text>新建对话</text>
+    </view>
+  </view>
+</view>
+
+<view class="record-mask {{recording ? 'is-on' : ''}}" catchtouchmove="noop">
+  <view class="record-card">
+    <view class="record-wave">
+      <view class="rw-bar"></view>
+      <view class="rw-bar rw-bar--2"></view>
+      <view class="rw-bar rw-bar--3"></view>
+      <view class="rw-bar rw-bar--4"></view>
+      <view class="rw-bar rw-bar--5"></view>
+      <view class="rw-bar rw-bar--4"></view>
+      <view class="rw-bar rw-bar--2"></view>
+    </view>
+    <text class="record-text">{{recordCancel ? '松开取消' : '松开转文字，上滑取消'}}</text>
+    <text class="record-time">{{recordSeconds}}s / 60s</text>
+  </view>
+</view>

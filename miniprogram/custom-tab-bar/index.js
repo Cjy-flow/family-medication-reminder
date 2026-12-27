@@ -1,4 +1,9 @@
+const floating = require('../utils/ai-float')
+
 Component({
+  observers: {
+    hidden() { if (this.measure) this.measure() }
+  },
   data: {
     selected: 0,
     hidden: false,
@@ -38,17 +43,30 @@ Component({
   lifetimes: {
     attached() {
       // attached 时页面栈可能尚未建立，延后一拍再读
-      setTimeout(() => this.syncSelected(), 0)
+      setTimeout(() => { this.syncSelected(); this.measure() }, 0)
     }
   },
 
   pageLifetimes: {
     show() {
       this.syncSelected()
-    }
+      this.measure()
+    },
+    resize() { this.measure() }
   },
 
   methods: {
+    // 把 tabBar 顶边的视口坐标写给悬浮组件，球和窗都不会进入这个禁区。
+    measure() {
+      if (!this.createSelectorQuery) return
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+      const size = { width: info.windowWidth, height: info.windowHeight }
+      const version = this.measureVersion = {}
+      this.createSelectorQuery().select('.tabbar').boundingClientRect(rect => {
+        if (version === this.measureVersion) floating.reportBar(this, { ...size, top: rect && rect.top })
+      }).exec()
+    },
+
     syncSelected() {
       const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : []
       if (!pages.length) return

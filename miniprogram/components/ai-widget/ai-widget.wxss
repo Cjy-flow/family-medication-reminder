@@ -1,0 +1,391 @@
+/* components/ai-widget/ai-widget.wxss
+ * 约定与可调项：
+ * - 尺寸随 JS 的 px 变量走（winW/winH/ballSize），样式只负责内部排布。
+ * - 颜色沿用项目主题蓝 #2f7bf6；如需换主题，只改 .aiw-ball / .aiw-msg-user 两处。
+ * - 消息区 padding 24rpx，保证气泡不贴边。
+ */
+
+/* movable-area 铺满 safeArea：上不进状态栏/导航栏，下不进 tabBar */
+.aiw-area {
+  position: fixed;
+  z-index: 9000;
+  pointer-events: none; /* 整屏手势不拦截，只有下面两个 movable-view 可交互 */
+}
+.aiw-mv {
+  pointer-events: auto;
+}
+
+/* ---------- 悬浮球：任何状态都保持「AI」圆形 ---------- */
+.aiw-ball {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #58a6ff 0%, #2f7bf6 100%);
+  color: #ffffff;
+  font-size: 30rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8rpx 24rpx rgba(47, 123, 246, 0.45);
+  user-select: none;
+}
+
+/* ---------- 小窗容器 ---------- */
+.aiw-window {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #ffffff;
+  border-radius: 24rpx;
+  box-shadow: 0 18rpx 60rpx rgba(0, 0, 0, 0.24);
+}
+
+/* 1. 标题栏（唯一拖动区） */
+.aiw-titlebar {
+  flex: none;
+  height: 88rpx;
+  box-sizing: border-box;
+  padding: 0 20rpx 0 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f7f9fc;
+  border-bottom: 1rpx solid #eceef2;
+}
+.aiw-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1f2430;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.aiw-title-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-left: 12rpx;
+}
+.aiw-tbtn {
+  font-size: 24rpx;
+  color: #5b6572;
+  padding: 8rpx 6rpx;
+}
+.aiw-tbtn-close {
+  font-size: 34rpx;
+  line-height: 1;
+  color: #9aa0aa;
+  padding: 4rpx 6rpx;
+}
+
+/* 历史会话浮层（覆盖内容区，不跳出小窗） */
+.aiw-history {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 88rpx;
+  bottom: 0;
+  z-index: 5;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+}
+.aiw-history-head {
+  flex: none;
+  height: 72rpx;
+  padding: 0 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1f2430;
+  border-bottom: 1rpx solid #eef0f3;
+}
+.aiw-history-close {
+  font-size: 24rpx;
+  color: #2f7bf6;
+  font-weight: 400;
+}
+.aiw-history-list {
+  flex: 1;
+  min-height: 0;
+  padding: 8rpx 16rpx 20rpx;
+  box-sizing: border-box;
+}
+.aiw-history-item {
+  padding: 18rpx 16rpx;
+  margin-bottom: 10rpx;
+  background: #f7f9fc;
+  border-radius: 14rpx;
+  display: flex;
+  flex-direction: column;
+}
+.aiw-history-title {
+  font-size: 26rpx;
+  color: #242b38;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.aiw-history-tip {
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: #9aa0aa;
+}
+
+/* 2. 已选档案条 */
+.aiw-profile-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14rpx 24rpx;
+  background: #eef5ff;
+  border-bottom: 1rpx solid #dbe8ff;
+}
+.aiw-profile-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.aiw-profile-name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #1c4ea8;
+}
+.aiw-profile-meta {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #5b74a6;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.aiw-profile-change {
+  flex: none;
+  margin-left: 12rpx;
+  font-size: 24rpx;
+  color: #2f7bf6;
+}
+
+/* 3. 消息区：留白 24rpx，内容区自己滚动 */
+.aiw-messages {
+  flex: 1;
+  min-height: 0; /* flex 子项必须置 0，scroll-view 才能滚动 */
+  padding: 24rpx;
+  box-sizing: border-box;
+  background: #fafbfc;
+}
+.aiw-msg-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.aiw-msg {
+  display: flex;
+  margin-bottom: 18rpx;
+}
+.aiw-msg-user { justify-content: flex-end; }
+.aiw-msg-ai { justify-content: flex-start; }
+.aiw-bubble {
+  max-width: 78%;
+  padding: 16rpx 20rpx;
+  border-radius: 18rpx;
+  font-size: 26rpx;
+  line-height: 1.55;
+  word-break: break-all;
+}
+.aiw-msg-user .aiw-bubble {
+  background: #2f7bf6;
+  color: #ffffff;
+  border-bottom-right-radius: 6rpx;
+}
+.aiw-msg-ai .aiw-bubble {
+  background: #eceef2;
+  color: #242b38;
+  border-bottom-left-radius: 6rpx;
+}
+.aiw-bubble-thinking {
+  color: #8a919e;
+}
+.aiw-anchor {
+  height: 2rpx;
+}
+
+/* 4. 输入栏 */
+.aiw-inputbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 14rpx 20rpx;
+  gap: 14rpx;
+  border-top: 1rpx solid #eef0f3;
+  background: #ffffff;
+}
+.aiw-icon {
+  flex: none;
+  font-size: 30rpx;
+  color: #6b7482;
+  min-width: 44rpx;
+  text-align: center;
+}
+.aiw-voice {
+  font-weight: 700;
+  letter-spacing: -2rpx;
+}
+.aiw-plus {
+  font-size: 38rpx;
+  line-height: 1;
+  color: #2f7bf6;
+}
+/* 相机图标：纯 CSS 绘制，避免引入第三方图标库 */
+.aiw-camera {
+  position: relative;
+  width: 36rpx;
+  height: 26rpx;
+  border: 3rpx solid #6b7482;
+  border-radius: 6rpx;
+  margin-top: 4rpx;
+}
+.aiw-camera::before {
+  content: '';
+  position: absolute;
+  top: -9rpx;
+  left: 8rpx;
+  width: 14rpx;
+  height: 6rpx;
+  border: 3rpx solid #6b7482;
+  border-bottom: none;
+  border-radius: 4rpx 4rpx 0 0;
+}
+.aiw-camera::after {
+  content: '';
+  position: absolute;
+  top: 4rpx;
+  left: 10rpx;
+  width: 10rpx;
+  height: 10rpx;
+  border: 3rpx solid #6b7482;
+  border-radius: 50%;
+}
+.aiw-input {
+  flex: 1;
+  min-width: 0;
+  height: 64rpx;
+  padding: 0 18rpx;
+  box-sizing: border-box;
+  background: #f4f6f9;
+  border-radius: 32rpx;
+  font-size: 26rpx;
+  color: #242b38;
+}
+.aiw-placeholder {
+  color: #a2a8b2;
+}
+
+/* 5. 提示文案 */
+.aiw-hint {
+  flex: none;
+  padding: 4rpx 16rpx 16rpx;
+  text-align: center;
+  font-size: 20rpx;
+  color: #9aa0aa;
+  background: #ffffff;
+}
+
+/* 6. 缩放手柄：右下角小三角 */
+.aiw-resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 48rpx;
+  height: 48rpx;
+  z-index: 6;
+}
+.aiw-resize::after {
+  content: '';
+  position: absolute;
+  right: 8rpx;
+  bottom: 8rpx;
+  width: 20rpx;
+  height: 20rpx;
+  border-right: 4rpx solid #b7bdc8;
+  border-bottom: 4rpx solid #b7bdc8;
+  border-bottom-right-radius: 4rpx;
+}
+
+.aiw-empty {
+  padding: 32rpx 0;
+  text-align: center;
+  font-size: 24rpx;
+  color: #a2a8b2;
+}
+
+/* ---------- 档案选择动作面板（action-sheet 样式） ---------- */
+.aiw-sheet-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 9500;
+  background: rgba(0, 0, 0, 0.38);
+  display: flex;
+  align-items: flex-end;
+}
+.aiw-sheet {
+  width: 100%;
+  background: #ffffff;
+  border-radius: 24rpx 24rpx 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+}
+.aiw-sheet-head {
+  height: 88rpx;
+  padding: 0 32rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1rpx solid #eef0f3;
+}
+.aiw-sheet-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #1f2430;
+}
+.aiw-sheet-cancel {
+  font-size: 26rpx;
+  color: #6b7482;
+}
+.aiw-sheet-list {
+  max-height: 50vh;
+  padding: 12rpx 24rpx 24rpx;
+  box-sizing: border-box;
+}
+.aiw-sheet-item {
+  padding: 22rpx 20rpx;
+  margin-top: 10rpx;
+  background: #f7f9fc;
+  border-radius: 14rpx;
+  display: flex;
+  flex-direction: column;
+}
+.aiw-sheet-name {
+  font-size: 28rpx;
+  color: #242b38;
+  font-weight: 600;
+}
+.aiw-sheet-detail {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  color: #8a919e;
+}

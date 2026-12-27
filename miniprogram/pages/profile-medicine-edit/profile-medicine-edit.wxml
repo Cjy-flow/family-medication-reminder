@@ -1,0 +1,85 @@
+<view class="page page--footer">
+  <view class="notice">
+    <text class="notice-icon">ⓘ</text>
+    <text class="notice-text">扫码会尝试匹配药品目录并带出建议值，请核对后再保存；目录未收录的药品可直接手动填写。</text>
+  </view>
+
+  <view wx:if="{{!loaded}}" class="empty">正在加载…</view>
+
+  <block wx:else>
+    <view class="group-title">药品信息</view>
+    <view class="group">
+      <view class="frow">
+        <text class="flabel">药品名称</text>
+        <input
+          class="finput"
+          value="{{form.displayName}}"
+          data-key="displayName"
+          bindinput="onInput"
+          placeholder="例如：阿莫西林胶囊"
+          placeholder-class="fph"
+          maxlength="160"
+        />
+      </view>
+
+      <view class="frow scan-row" bindtap="scanBarcode" hover-class="frow--hover" hover-stay-time="80">
+        <text class="flabel">包装条码</text>
+        <text class="fvalue {{form.barcode ? '' : 'fvalue--empty'}}">{{form.barcode || '扫码辅助录入'}}</text>
+        <text class="scan-btn">{{scanBusy ? '扫描中…' : '去扫码'}}</text>
+      </view>
+
+      <view class="frow">
+        <text class="flabel">规格</text>
+        <input
+          class="finput"
+          value="{{form.spec}}"
+          data-key="spec"
+          bindinput="onInput"
+          placeholder="例如：0.25g × 24 粒"
+          placeholder-class="fph"
+          maxlength="120"
+        />
+      </view>
+
+      <view class="frow">
+        <text class="flabel">批号</text>
+        <input
+          class="finput"
+          value="{{form.batchNo}}"
+          data-key="batchNo"
+          bindinput="onInput"
+          placeholder="药盒上的批号，可留空"
+          placeholder-class="fph"
+          maxlength="64"
+        />
+      </view>
+
+      <picker mode="date" value="{{form.expiryDate}}" bindchange="onExpiry">
+        <view class="frow">
+          <text class="flabel">有效期至</text>
+          <text class="fvalue {{form.expiryDate ? '' : 'fvalue--empty'}}">{{form.expiryDate || '选择药品有效期，可留空'}}</text>
+          <view class="fchev"></view>
+        </view>
+      </picker>
+      <view wx:if="{{form.expiryDate}}" class="clear-row" catchtap="clearExpiry">
+        <text class="clear-text">清除有效期</text>
+      </view>
+    </view>
+
+    <view class="tip-card">
+      <text class="tip-text">距有效期不足 30 天的药品会自动进入档案页「有效期预警」；请定期核对药盒，过期药品请勿继续服用。</text>
+    </view>
+  </block>
+
+  <view class="footer-bar">
+    <view wx:if="{{isEdit}}" class="footer-btn footer-btn--danger" bindtap="remove" hover-class="footer-btn--hover">
+      <text>删除药品</text>
+    </view>
+    <view class="footer-btn footer-btn--primary" bindtap="save" hover-class="footer-btn--hover">
+      <text>{{saving ? '保存中…' : '保存药品资料'}}</text>
+    </view>
+  </view>
+</view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="MEDICINE" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

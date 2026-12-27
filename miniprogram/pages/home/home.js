@@ -1,8 +1,10 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const { collapseDoses } = require('../../utils/reminder-doses')
 const app = getApp()
 
 Page({
+  onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     greeting: '',
     user: null,
@@ -11,6 +13,9 @@ Page({
     today: '',
     weekday: '',
     pendingCount: 0,
+    careEntries: [],
+    loadError: false,
+    unreadCount: 0,
     next: null,
     todayList: [],
     hasProfile: true,
@@ -18,14 +23,21 @@ Page({
   },
 
   onShow() {
-    if (!wx.getStorageSync('token')) {
-      wx.reLaunch({ url: '/pages/login/login' })
-      return
-    }
+    if (!app.requireSession()) return
     if (typeof this.getTabBar === 'function' && this.getTabBar()) {
       this.getTabBar().setData({ selected: 0, hidden: false })
     }
     this.load()
+    this.loadUnread()
+  },
+
+  /** 首页角标与消息中心各自取数，通知接口失败不影响首页主体加载 */
+  loadUnread() {
+    return api.getNotifications()
+      .then((page) => this.setData({
+        unreadCount: page && typeof page.unreadCount === 'number' ? page.unreadCount : 0
+      }))
+      .catch(() => {})
   },
 
   onPullDownRefresh() {
@@ -33,21 +45,34 @@ Page({
   },
 
   load() {
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1
+    this.setData({ loadError: false })
     const today = fmt.todayStr()
     return Promise.all([api.getMe(), api.listProfiles()])
       .then(([me, profiles]) => {
+        if (seq !== this.loadSeq) return
         const list = profiles || []
-        const profile = list.find((p) => p.id === me.currentProfileId) || list[0]
+        const own = list.find(p => p.isOwner && p.id === me.currentProfileId) || list.find(p => p.isOwner)
+        const managed = list.filter(p => p.profileType === 'DEPENDENT' && !p.ownerUserId && me.id && p.primaryContactUserId === me.id)
+        const care = list.filter(p => !p.isOwner &&
+          (managed.includes(p) || (p.authorizations || []).includes('VIEW_REMINDERS')))
+        const profile = own || (managed.length === 1 ? managed[0] : care.length === 1 ? care[0] : null)
+        // 首页代管待办不改变本人档案，进入提醒页始终传实际档案 ID。
+        const entries = care.filter(p => p !== profile)
+        this.setData({ careEntries: entries.map(p => ({ id: p.id, name: p.displayName,
+          label: managed.includes(p) ? '我负责提醒' : '家人授权', shortId: p.id.slice(-6) })) })
         app.globalData.user = me
-        app.globalData.profileId = (profile && profile.id) || me.currentProfileId || ''
-        wx.setStorageSync('user', me)
+        app.globalData.profileId = (own && own.id) || ''
 
-        if (!list.length) {
+        if (!profile) {
           this.setData({
             greeting: fmt.greeting(),
             user: me,
             initial: String(me.displayName || '我').slice(0, 1),
-            profileName: '尚未创建档案',
+            profileId: '',
+            role: entries.length ? '照护型' : '本人型',
+            profileName: entries.length ? '选择家属查看提醒' : '尚未创建档案',
+            firstAt: '', viewOnly: false,
             hasProfile: false,
             today: today.slice(5).replace('-', ' / '),
             weekday: fmt.weekdayText(today + 'T00:00'),
@@ -59,10 +84,12 @@ Page({
           return null
         }
 
-        return Promise.all([api.listReminders('PENDING'), api.listReminders('POSTPONED')])
-          .then(([pending, postponed]) => {
-            const all = (pending || []).concat(postponed || [])
-            const todayList = all
+        return api.listReminders('', profile.id)
+          .then(rows => {
+            if (seq !== this.loadSeq) return
+            const pending = collapseDoses((rows || []).filter(r => !r.profileId || r.profileId === profile.id))
+              .filter(r => r.status === 'PENDING' || r.status === 'POSTPONED')
+            const todayList = pending
               .filter((item) => String(item.scheduledAt || '').indexOf(today) === 0)
               .sort((a, b) => String(a.scheduledAt).localeCompare(String(b.scheduledAt)))
               .map((item) => this.decorate(item))
@@ -72,10 +99,15 @@ Page({
               greeting: fmt.greeting(),
               user: me,
               initial: String(me.displayName || '我').slice(0, 1),
-              profileName: profile.displayName,
+              profileId: profile.id,
+              profileName: profile.displayName, role: profile.relationLabel,
               hasProfile: true,
+              viewOnly: !profile.isOwner && !managed.includes(profile) &&
+                !(profile.authorizations || []).includes('CONFIRM_MEDICATION'),
               today: today.slice(5).replace('-', ' / '),
               weekday: fmt.weekdayText(today + 'T00:00'),
+              firstAt: !todayList.length && pending && pending.length
+                ? pending.map(x => x.scheduledAt).sort()[0].replace('T', ' ').slice(0, 16) : '',
               pendingCount: todayList.length,
               next,
               todayList: todayList.slice(0, 4),
@@ -83,7 +115,12 @@ Page({
             })
           })
       })
-      .catch(() => this.setData({ loading: false }))
+      .catch(() => {
+        if (seq !== this.loadSeq) return
+        this.setData({ loading: false, loadError: true, profileId: '', profileName: '档案读取失败', role: '',
+          user: null, initial: '我', next: null, hasProfile: false, careEntries: [], pendingCount: 0,
+          todayList: [], firstAt: '' })
+      })
   },
 
   decorate(item) {
@@ -95,21 +132,19 @@ Page({
     })
   },
 
+  goCareReminders(e) {
+    app.globalData.reminderProfileId = e.currentTarget.dataset.id
+    wx.switchTab({ url: '/pages/reminders/reminders' })
+  },
+
   goReminders() {
+    app.globalData.reminderProfileId = this.data.profileId
     wx.switchTab({ url: '/pages/reminders/reminders' })
   },
 
   goDetail(e) {
-    wx.setStorageSync('activeReminder', e.currentTarget.dataset.item)
+    app.globalData.activeReminder = e.currentTarget.dataset.item
     wx.navigateTo({ url: '/pages/reminder-detail/reminder-detail?id=' + e.currentTarget.dataset.item.id })
-  },
-
-  goPlanCode() {
-    wx.navigateTo({ url: '/pages/plan-code/plan-code' })
-  },
-
-  goCreate() {
-    wx.navigateTo({ url: '/pages/reminder-create/reminder-create' })
   },
 
   goRecords() {
@@ -130,5 +165,9 @@ Page({
 
   goStatistics() {
     wx.navigateTo({ url: '/pages/statistics/statistics' })
+  },
+
+  goNotifications() {
+    wx.navigateTo({ url: '/pages/notifications/notifications' })
   }
 })

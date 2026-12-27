@@ -55,19 +55,15 @@
   flex: none;
   display: flex;
   align-items: center;
-  font-size: 23rpx;
-  color: #5b6474;
-  padding: 10rpx 4rpx 10rpx 12rpx;
+  min-height: 76rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #1765cf;
+  padding: 0 6rpx 0 20rpx;
 }
 
 .pa-link--hover {
   opacity: 0.6;
-}
-
-.pa-link-arrow {
-  margin-left: 6rpx;
-  font-size: 28rpx;
-  color: #b0b7c3;
 }
 
 .pa-tabs {
@@ -147,7 +143,7 @@
   padding: 8rpx;
   background: #e9edf2;
   border-radius: 24rpx;
-  margin-bottom: 18rpx;
+  margin-bottom: 4rpx;
 }
 
 .purpose-item {
@@ -167,12 +163,19 @@
   box-shadow: 0 3rpx 12rpx rgba(31, 45, 61, 0.07);
 }
 
+.purpose-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 14rpx 6rpx;
+}
+
 .purpose-note {
-  display: block;
-  margin: 0 6rpx 26rpx;
+  flex: 1;
+  min-width: 0;
   font-size: 22rpx;
-  line-height: 1.8;
-  color: #8a919e;
+  line-height: 1.6;
+  color: #667385;
 }
 
 /* ---------- 步骤条 ---------- */
@@ -326,6 +329,32 @@
   color: #2b3440;
 }
 
+/* 「已授权的家人 / 输入用户名」切换：两条路径并存，先选路径再选人 */
+.recipient-tabs {
+  display: flex;
+  margin-bottom: 18rpx;
+  padding: 6rpx;
+  border-radius: 16rpx;
+  background: #f4f6fa;
+}
+
+.recipient-tab {
+  flex: 1;
+  height: 66rpx;
+  line-height: 66rpx;
+  border-radius: 12rpx;
+  text-align: center;
+  font-size: 24rpx;
+  color: #6b7280;
+}
+
+.recipient-tab--on {
+  background: #ffffff;
+  color: #2f7bf6;
+  font-weight: 600;
+  box-shadow: 0 2rpx 8rpx rgba(47, 123, 246, 0.12);
+}
+
 .profile-empty {
   padding: 24rpx 0;
   font-size: 24rpx;
@@ -400,6 +429,49 @@
 }
 
 /* ---------- 语音 ---------- */
+.voice-intro {
+  color: #52657e;
+  font-size: 24rpx;
+  line-height: 1.55;
+}
+
+.voice-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.voice-prompt {
+  display: flex;
+  align-items: flex-start;
+  font-size: 25rpx;
+  line-height: 1.55;
+  color: #293f5c;
+}
+
+.voice-label {
+  flex-shrink: 0;
+  margin-right: 18rpx;
+  color: #1f5fbf;
+  font-weight: 600;
+}
+
+.voice-example {
+  margin: 18rpx 0 22rpx;
+  padding: 16rpx 18rpx;
+  border-radius: 16rpx;
+  background: #fff;
+  color: #293f5c;
+  font-size: 25rpx;
+  line-height: 1.6;
+}
+
+.voice-example .voice-label {
+  display: block;
+  margin-bottom: 4rpx;
+  font-size: 23rpx;
+}
+
 .voice-box {
   margin-top: 18rpx;
   padding: 22rpx;
@@ -462,9 +534,9 @@
 .voice-hint {
   display: block;
   margin-top: 14rpx;
-  font-size: 20rpx;
-  line-height: 1.7;
-  color: #8fb0e0;
+  font-size: 23rpx;
+  line-height: 1.55;
+  color: #52657e;
   text-align: center;
 }
 
@@ -829,7 +901,7 @@
   color: #6b7484;
 }
 
-/* 库存与有效期：默认收起，避免多药品草稿被选填项撑长 */
+/* 库存与有效期表单 */
 .stock-toggle {
   display: flex;
   align-items: center;
@@ -927,7 +999,7 @@
   color: #8ba6cc;
 }
 
-/* 有效期是选填项：选中后右侧给一个「清空」，不能只能改选别的日期 */
+/* 草稿可清除已选的有效期 */
 .stock-date {
   display: flex;
   align-items: center;
@@ -1157,6 +1229,118 @@
   color: #8a919e;
 }
 
+.reminder-choice-title {
+  display: block;
+  margin-bottom: 14rpx;
+  font-size: 23rpx;
+  font-weight: 600;
+  color: #2b3440;
+}
+
+.reminder-option {
+  display: flex;
+  align-items: flex-start;
+  margin-top: 12rpx;
+  padding: 18rpx;
+  border: 1rpx solid #e2e8f2;
+  border-radius: 16rpx;
+  background: #ffffff;
+}
+
+.reminder-option--on {
+  border-color: #2f7bf6;
+  background: #f2f7ff;
+}
+
+.radio {
+  flex: none;
+  width: 34rpx;
+  height: 34rpx;
+  margin: 2rpx 16rpx 0 0;
+  box-sizing: border-box;
+  border: 3rpx solid #ccd3de;
+  border-radius: 50%;
+  position: relative;
+}
+
+.radio--on {
+  border-color: #2f7bf6;
+}
+
+.radio--on::after {
+  content: '';
+  position: absolute;
+  left: 6rpx;
+  top: 6rpx;
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: #2f7bf6;
+}
+
+.reminder-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.reminder-option-label {
+  display: block;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: #2b3440;
+}
+
+.reminder-option-hint {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 21rpx;
+  line-height: 1.6;
+  color: #8a919e;
+}
+
+.action-row {
+  display: flex;
+  margin-top: 26rpx;
+}
+
+.action-row .secondary-btn {
+  flex: 1;
+  margin: 0 16rpx 0 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.action-row .action-primary {
+  flex: 1.25;
+  margin-top: 0;
+}
+
+.secondary-btn {
+  height: 92rpx;
+  line-height: 92rpx;
+  text-align: center;
+  font-size: 25rpx;
+  font-weight: 500;
+  color: #2f7bf6;
+  background: #eef5ff;
+  border-radius: 999rpx;
+}
+
+.secondary-btn::after { border: 0; }
+.secondary-btn[disabled] { background-color: #eef5ff; color: #416899; }
+.draft-feedback {
+  display: block;
+  margin-top: 14rpx;
+  color: #24663d;
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+.draft-feedback--failed { color: #a42735; }
+
+.action-primary {
+  font-size: 25rpx;
+}
+
 .result-title {
   display: block;
   font-size: 28rpx;
@@ -1312,3 +1496,7 @@
   background: #fbe9e7;
   border-radius: 12rpx;
 }
+
+/* 保存行滚过悬浮球时，右侧始终留出独立点击区。 */
+.save-with-ai { margin-right: 72px; }
+.save-with-ai .action-primary { flex: 1.55; font-size: 25rpx; }

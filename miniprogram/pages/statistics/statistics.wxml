@@ -21,8 +21,10 @@ module.exports = { num: num }
       </picker>
     </view>
     <view class="filter-actions">
+      <view class="ghost-btn" bindtap="applyThisMonth">本月</view>
+      <view class="ghost-btn" bindtap="applyLastMonth">上月</view>
       <view class="ghost-btn" bindtap="load">重新统计</view>
-      <view class="ghost-btn ghost-btn--primary" bindtap="exportHint">导出说明</view>
+      <view class="ghost-btn ghost-btn--primary" bindtap="exportReport">导出 CSV 报告</view>
     </view>
   </view>
 
@@ -49,8 +51,8 @@ module.exports = { num: num }
     </view>
     <view class="card">
       <block wx:if="{{expiring.length}}">
-        <view wx:for="{{expiring}}" wx:key="planId" class="expiry-row">
-          <view class="expiry-days {{item.daysToExpiry <= 7 ? 'is-urgent' : ''}}">{{item.daysToExpiry}}<text class="unit">天</text></view>
+        <view wx:for="{{expiring}}" wx:key="recordId" class="expiry-row">
+          <view class="expiry-days {{item.daysToExpiry <= 7 ? 'is-urgent' : ''}}">{{item.daysToExpiry < 0 ? '已过期' : '即将过期 · ' + item.daysToExpiry + ' 天'}}</view>
           <view class="expiry-body">
             <text class="expiry-name">{{item.medicineName}}</text>
             <text class="expiry-meta">{{item.profileName}} · 有效期至 {{item.expiryDate}}</text>
@@ -86,3 +88,6 @@ module.exports = { num: num }
     <text class="disclaimer">{{disclaimer}}</text>
   </block>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="STATISTICS" profile-id="{{profileId}}"
+  profile-name="{{profileName}}" />

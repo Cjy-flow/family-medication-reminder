@@ -1,37 +1,49 @@
 <view class="page">
-  <view class="section-title">漏服判定阈值</view>
+  <view wx:if="{{loadFailed}}" class="save-hint pending" bindtap="loadPreferences">预警设置加载失败，点此重试</view>
+  <view wx:elif="{{!ready}}" class="save-hint">正在读取预警设置…</view>
+  <view wx:else class="save-hint {{dirty ? 'pending' : ''}}">
+    {{saving ? '正在保存预警设置…' : (dirty ? '有未保存的更改' : '已保存预警设置')}}
+  </view>
+  <view class="section-title">漏服提醒设置</view>
   <view class="card">
-    <view class="field">
-      <view class="between">
-        <text class="field-label">漏服预警</text>
-        <view class="field-input-wrap">
-          <input class="field-input" type="number" value="{{warning}}" bindinput="onWarning" placeholder="30" />
-          <text class="field-unit">分钟</text>
-        </view>
-      </view>
-      <text class="field-desc">超过原定时间这么久仍未确认，先发一条预警。预警不会改变任务状态。</text>
-      <text class="field-error" wx:if="{{warningError}}">{{warningError}}</text>
+    <view class="between field"><text class="field-label">尚未记录服用提醒</text>
+      <switch checked="{{doseWarning}}" disabled="{{!ready || saving}}" data-field="doseWarning" bindchange="field" />
     </view>
-
-    <view class="divider"></view>
-
-    <view class="field">
-      <view class="between">
-        <text class="field-label">自动标记漏服</text>
-        <view class="field-input-wrap">
-          <input class="field-input" type="number" value="{{autoMissed}}" bindinput="onAuto" placeholder="60" />
-          <text class="field-unit">分钟</text>
-        </view>
-      </view>
-      <text class="field-desc">超过原定时间这么久仍未确认，系统自动记为漏服。必须晚于预警时间。</text>
-      <text class="field-error" wx:if="{{autoError}}">{{autoError}}</text>
+    <view class="between field"><text class="field-label">稍后提醒</text>
+      <switch checked="{{snooze}}" disabled="{{!ready || saving}}" data-field="snooze" bindchange="field" />
     </view>
+    <block wx:if="{{snooze}}">
+    <view class="between field"><text class="field-label">提醒间隔</text>
+      <view class="field-input-wrap"><input class="field-input" type="number" value="{{interval}}" disabled="{{!ready || saving}}" data-field="interval" bindinput="field"/><text class="field-unit">分钟</text></view>
+    </view>
+    <view class="between field"><text class="field-label">提醒次数</text>
+      <view class="field-input-wrap"><input class="field-input" type="number" value="{{count}}" disabled="{{!ready || saving}}" data-field="count" bindinput="field"/><text class="field-unit">次</text></view>
+    </view>
+    </block>
+    <view class="between field"><text class="field-label">漏服预警时间</text>
+      <view class="field-input-wrap"><input class="field-input" type="number" value="{{warning}}" disabled="{{!ready || saving}}" data-field="warning" bindinput="field"/><text class="field-unit">分钟</text></view>
+    </view>
+    <view class="between field"><text class="field-label">预计自动标记</text>
+      <text class="field-unit">服药时点后 {{autoMissed}} 分钟</text>
+    </view>
+    <text class="field-desc">稍后提醒最多 2 次，延后时间计入预警时间。若同时到达，优先发预警。</text>
+    <text class="field-desc">从计划服药时点起算。发出预警 30 分钟后仍无记录，系统才标记漏服，可补记。关闭预警仍会按预计时间标记。</text>
+    <view class="between field"><text class="field-label">接收授权照护预警</text>
+      <switch checked="{{careAlerts}}" disabled="{{!ready || saving}}" data-field="careAlerts" bindchange="field" />
+    </view>
+    <text class="field-desc">未交接的照护档案用你的时间设置。家人接收后，用家人的时间设置。开启此项可接收已获查看提醒授权的家属预警。</text>
   </view>
+  <text wx:if="{{saveError}}" class="field-error">{{saveError}}</text>
+  <button class="btn btn--primary save-btn {{reserveOrb ? 'ai-orb-space' : ''}}" bindtap="save" loading="{{saving}}" disabled="{{!ready || !dirty || saving}}">{{saving ? '正在保存…' : '保存预警设置'}}</button>
 
-  <view class="card tip-card">
-    <text class="tip-title">设置说明</text>
-    <text class="tip-text">自动标记按档案负责人（本人/主要联系人）的设置执行；预警按你本人的设置发送给你。</text>
+  <view class="section-title between">AI 助手<text class="auto-note">开关自动保存</text></view>
+  <view class="card">
+    <view class="between field"><text class="field-label">AI 问答悬浮球</text><switch checked="{{floatEnabled}}" bindchange="changeFloat"/></view>
+    <text class="field-desc">轻点 AI 球提问或收起小窗。拖到哪里就停在哪里，开关和位置会按账号保存在本机。</text>
+    <text class="field-desc" wx:if="{{floatEnabled}}">按住说话时使用麦克风。录音上传后端转成文字，松手后可编辑文字，点发送后才提问。请避免录入敏感信息。</text>
+    <view class="between field"><text class="field-label">自动播报 AI 回复</text><switch checked="{{autoSpeak}}" bindchange="changeVoice"/></view>
+    <text class="field-desc">与小窗喇叭同步，只朗读新生成的回复。语音在本系统服务器本地生成。</text>
   </view>
-
-  <button class="btn btn--primary save-btn" bindtap="save" loading="{{saving}}" disabled="{{saving}}">保存设置</button>
 </view>
+
+<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="SETTINGS" />

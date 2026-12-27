@@ -167,3 +167,11 @@ page {
 .safe-bottom {
   padding-bottom: calc(30rpx + env(safe-area-inset-bottom));
 }
+
+/* 悬浮球在默认位置时，给可滚动的操作行预留右侧空间。 */
+.ai-orb-space {
+  width: calc(100% - 72px);
+  margin-left: 0;
+  margin-right: auto;
+  box-sizing: border-box;
+}
