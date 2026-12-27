@@ -160,8 +160,8 @@ test('业务页各挂载一次新悬浮球，fixed+translate3d 小窗无遮罩�
   assert.match(css,/\.ball-icon\s*\{[^}]*width: 44px; height: 44px/)
   const ballIcon = css.match(/\.ball-icon\s*\{[^}]*base64,([^")]+)/)[1]
   const svg = Buffer.from(ballIcon, 'base64').toString()
-  assert.match(svg,/linearGradient id="w"[\s\S]*#d2e2fb/,'气泡白色渐变到浅蓝阴影')
-  assert.match(svg,/A11\.1 11\.1 0 0 0 10\.59 27\.88l-1\.31 4\.47 5-\.84A11\.1 11\.1 0 0 0 30\.77 19\.31/,'气泡右上开口并带左下小尾巴')
+  assert.match(svg,/<linearGradient id="w"[\s\S]*#d2e2fb/,'气泡白色渐变到浅蓝阴影')
+  assert.match(svg,/<g transform="translate\(1\.8 0\)">[\s\S]*A11\.1 11\.1 0 0 0 10\.59 27\.88l-1\.31 4\.47 5-\.84A11\.1 11\.1 0 0 0 30\.77 19\.31[\s\S]*<\/g>/,'气泡与胶囊整体右移 1.8 居中')
   assert.match(svg,/stroke="url\(#w\)" stroke-width="3\.1"/,'气泡为白色粗线')
   assert.match(svg,/width="16" height="7\.2" rx="3\.6" transform="rotate\(-42 19\.8 22\)" fill="url\(#p\)"/,'气泡内是实心斜放胶囊药丸')
   assert.match(svg,/stroke="#2f7bf6" stroke-width="1\.05"/,'胶囊中间有细蓝色分隔线')
