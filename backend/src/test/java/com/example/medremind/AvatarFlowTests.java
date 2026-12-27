@@ -46,6 +46,7 @@ class AvatarFlowTests {
         }
         Files.deleteIfExists(DIRECTORY);
     }
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoleRepository roles;
@@ -54,10 +55,7 @@ class AvatarFlowTests {
 
     private String register(String username) throws Exception {
         if (!roles.existsById("USER")) roles.save(new Role("USER", "用户"));
-        String response = mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("username", username, "password", "pass12345", "displayName", "头像用户"))))
-            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return "Bearer " + json.readTree(response).get("accessToken").asText();
+        return "Bearer " + MemberFixture.create(context, username, "pass12345", "头像用户", MemberFixture.phone());
     }
     private String upload(String token, int color) throws Exception {
         BufferedImage image = new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB);

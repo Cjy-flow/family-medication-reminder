@@ -68,13 +68,47 @@ class PlanDraftAndPauseTests {
         var request=new LinkedHashMap<String,Object>();request.put("profileId",profile);request.put("text","虚构原始用药说明");
         return body(mvc.perform(post("/api/v1/plan-imports/manual").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request))).andExpect(status().isOk()).andReturn()).get("id").asText();
     }
-    private Map<String,Object> plan() {return Map.of("medicineId",medicine,"medicineName","测试药品"+medicine,"dosageText","按已核对资料填写","times",List.of("08:00","20:00"),"startDate",LocalDate.now().plusDays(1).toString(),"durationDays",2,"intervalDays",1,"customOtcConfirmed",false);}
+    private Map<String,Object> plan() {
+        Map<String,Object> plan = new LinkedHashMap<>(Map.of("medicineId",medicine,"medicineName","测试药品"+medicine,"dosageText","按已核对资料填写","times",List.of("08:00","20:00"),"startDate",LocalDate.now().plusDays(1).toString(),"durationDays",2,"intervalDays",1,"customOtcConfirmed",false));
+        plan.put("packageSize", 30);
+        plan.put("packageCount", 1);
+        plan.put("quantityUnit", "片");
+        plan.put("expiryDate", LocalDate.now().plusDays(200).toString());
+        return plan;
+    }
     private String createPlan()throws Exception {
         String draft=manualDraft();
         return body(mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"plans",List.of(plan()))))).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
     }
 
     /* ------------------------------ 草稿生命周期 ------------------------------ */
+
+    @Test void savingDraftPersistsEditedCandidatesAndReminderChoice()throws Exception {
+        String draft=manualDraft();
+        Map<String,Object> edited=new LinkedHashMap<>(plan());
+        edited.put("dosageText","核对后改为每次半片");
+        Map<String,Object> request=new LinkedHashMap<>();
+        request.put("plans",List.of(edited));
+        request.put("startReminder",false);
+
+        mvc.perform(put("/api/v1/plan-imports/"+draft).header("Authorization",token(a))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.candidates[0].dosageText").value("核对后改为每次半片"))
+            .andExpect(jsonPath("$.startReminder").value(false))
+            .andExpect(jsonPath("$.purpose").value("USER"));
+
+        // 重新恢复草稿时读到的仍是核对后的内容，而不是最初提取的版本
+        mvc.perform(get("/api/v1/plan-imports/"+draft).header("Authorization",token(a)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.candidates[0].dosageText").value("核对后改为每次半片"))
+            .andExpect(jsonPath("$.startReminder").value(false));
+
+        // 别人的草稿不能写入
+        mvc.perform(put("/api/v1/plan-imports/"+draft).header("Authorization",token(b))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)))
+            .andExpect(status().isNotFound());
+    }
 
     @Test void pendingDraftIsListedEditableAndDiscardable()throws Exception {
         String draft=manualDraft();
@@ -156,6 +190,26 @@ class PlanDraftAndPauseTests {
         assertTrue(times.contains("08:00")&&times.contains("20:00"),"恢复后应保留原时间点，实际="+times);
 
         mvc.perform(post("/api/v1/reminders/plans/"+planId+"/resume").header("Authorization",token(a))).andExpect(status().isConflict());
+    }
+
+    @Test void originalIdAndStockSurviveEditAndPauseLeavesNoPostponedParent() throws Exception {
+        String id=createPlan();
+        var updated=plan();
+        updated.put("times",List.of("09:00"));
+        String box=jdbc.queryForObject("SELECT id FROM plan_stock_boxes WHERE plan_id=?",String.class,id);
+        mvc.perform(post("/api/v1/reminders/plans/"+id+"/revision").header("Authorization",token(a))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("profileId",profile,"revision",0,"plan",updated))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.pending").value(false)).andExpect(jsonPath("$.id").value(id));
+        assertEquals(box,jdbc.queryForObject("SELECT id FROM plan_stock_boxes WHERE plan_id=?",String.class,id));
+        String task=jdbc.queryForObject("SELECT id FROM reminder_tasks WHERE plan_id=? AND status='PENDING' ORDER BY scheduled_at LIMIT 1",String.class,id);
+        jdbc.update("UPDATE reminder_tasks SET status='POSTPONED' WHERE id=?",task);
+        jdbc.update("INSERT INTO reminder_tasks(id,plan_id,scheduled_at,status,source_task_id) VALUES(?,?,?,'PENDING',?)",
+            java.util.UUID.randomUUID().toString(),id,LocalDate.now().plusDays(1).atTime(9,10),task);
+        mvc.perform(post("/api/v1/reminders/plans/"+id+"/pause").header("Authorization",token(a))).andExpect(status().isOk());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status IN ('PENDING','POSTPONED')",Integer.class,id));
+        mvc.perform(post("/api/v1/reminders/plans/"+id+"/resume").header("Authorization",token(a))).andExpect(status().isOk());
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='PENDING'",Integer.class,id));
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='MISSED'",Integer.class,id));
     }
 
     @Test void pauseKeepsOverdueTasksAndShowsPausedInHistory()throws Exception {

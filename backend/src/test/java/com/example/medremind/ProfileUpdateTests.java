@@ -18,8 +18,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -106,5 +109,176 @@ class ProfileUpdateTests {
             .andExpect(jsonPath("$.code").value("INVALID_DISPLAY_NAME"));
 
         assertThat(stored("display_name")).isEqualTo("张三");
+    }
+
+    @Test void newDemographicFieldsCanBeUpdated() throws Exception {
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"gender":"FEMALE","heightCm":"165"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.changed").value(true))
+            .andExpect(jsonPath("$.gender").value("FEMALE"))
+            .andExpect(jsonPath("$.heightCm").value("165.00"));
+
+        assertThat(stored("gender")).isEqualTo("FEMALE");
+        assertThat(stored("height_cm")).isEqualTo("165.00");
+    }
+
+    @Test void blankHeightClearsButNullLeavesUnchanged() throws Exception {
+        // 先写入一个值
+        jdbc.update("UPDATE medication_profiles SET height_cm = 180 WHERE id = ?", profileId);
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"heightCm\":null}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.changed").value(false));
+        assertThat(stored("height_cm")).isEqualTo("180.00");
+
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"heightCm\":\"\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.changed").value(true));
+        assertThat(stored("height_cm")).isNull();
+    }
+
+    @Test void invalidHeightOnUpdateIsRejected() throws Exception {
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"heightCm\":\"165.555\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_HEIGHT"));
+    }
+
+    @Test void updatesPersonName() throws Exception {
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"personName":"李四"}
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.personName").value("李四"))
+            .andExpect(jsonPath("$.changed").value(true));
+
+        assertThat(stored("person_name")).isEqualTo("李四");
+    }
+
+    @Test void clearingPersonNameIsRejected() throws Exception {
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"personName":"   "}
+                    """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("INVALID_PERSON_NAME"));
+    }
+
+    /* ---------------- 档案类型编辑：归属迁移与约束 ---------------- */
+
+    @Test void selfToDependentIsRejected() throws Exception {
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profileType\":\"DEPENDENT\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PROFILE_TYPE_IMMUTABLE"));
+
+        assertThat(stored("profile_type")).isEqualTo("SELF");
+    }
+
+    @Test void providingRelationDoesNotAllowChangingOwnership() throws Exception {
+        mvc.perform(put("/api/v1/medication-profiles/{id}", profileId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"profileType":"DEPENDENT","dependentRelation":"FATHER"}
+                    """))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PROFILE_TYPE_IMMUTABLE"));
+
+        assertThat(stored("profile_type")).isEqualTo("SELF");
+        assertThat(stored("owner_user_id")).isEqualTo(owner.getId());
+        assertThat(stored("primary_contact_user_id")).isNull();
+    }
+
+    @Test void dependentCannotBecomeCurrentOrPersonalEvenWithoutSelfProfile() throws Exception {
+        jdbc.update("DELETE FROM medication_profiles WHERE id = ?", profileId);
+        String dependentId = insertDependent("李大爷", owner.getId());
+
+        mvc.perform(put("/api/v1/medication-profiles/{id}", dependentId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profileType\":\"SELF\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PROFILE_TYPE_IMMUTABLE"));
+
+        mvc.perform(post("/api/v1/me/current-profile")
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profileId\":\"" + dependentId + "\"}"))
+            .andExpect(status().isForbidden());
+        jdbc.update("UPDATE users SET current_profile_id=? WHERE id=?", dependentId, owner.getId());
+        mvc.perform(get("/api/v1/me").header("Authorization", bearer()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.currentProfileId").value(nullValue()));
+        assertThat(column(dependentId, "profile_type")).isEqualTo("DEPENDENT");
+        assertThat(column(dependentId, "owner_user_id")).isNull();
+        assertThat(column(dependentId, "primary_contact_user_id")).isEqualTo(owner.getId());
+        assertThat(column(dependentId, "dependent_relation")).isNull();
+    }
+
+    @Test void dependentToSelfIsRejectedWhenSelfProfileExists() throws Exception {
+        // @BeforeEach 已经建了一份本人型档案
+        String dependentId = insertDependent("李大爷", owner.getId());
+
+        mvc.perform(put("/api/v1/medication-profiles/{id}", dependentId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profileType\":\"SELF\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PROFILE_TYPE_IMMUTABLE"));
+
+        assertThat(column(dependentId, "profile_type")).isEqualTo("DEPENDENT");
+    }
+
+    @Test void dependentToSelfIsRejectedWhileFamilyRelationActive() throws Exception {
+        // 删掉本人档案，排除 SELF_PROFILE_EXISTS 的干扰，只验证家属授权拦截
+        jdbc.update("DELETE FROM medication_profiles WHERE id = ?", profileId);
+        String dependentId = insertDependent("李大爷", owner.getId());
+        jdbc.update("""
+            INSERT INTO family_relations(id, profile_id, related_user_id, relation_type, status)
+            VALUES (?,?,?,'FAMILY','ACTIVE')
+            """, UUID.randomUUID().toString(), dependentId, UUID.randomUUID().toString());
+
+        mvc.perform(put("/api/v1/medication-profiles/{id}", dependentId)
+                .header("Authorization", bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profileType\":\"SELF\"}"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PROFILE_TYPE_IMMUTABLE"));
+
+        assertThat(column(dependentId, "profile_type")).isEqualTo("DEPENDENT");
+    }
+
+    private String insertDependent(String name, String primaryContactId) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("""
+            INSERT INTO medication_profiles
+              (id, owner_user_id, primary_contact_user_id, created_by, profile_type, display_name, status)
+            VALUES (?,NULL,?,?,'DEPENDENT',?,'ACTIVE')
+            """, id, primaryContactId, primaryContactId, name);
+        return id;
+    }
+
+    private String column(String id, String name) {
+        return jdbc.queryForObject("SELECT " + name + " FROM medication_profiles WHERE id = ?", String.class, id);
     }
 }

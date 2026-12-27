@@ -18,8 +18,8 @@ class ReminderCalendarStatusTests {
     private static final LocalDateTime NOW = LocalDateTime.of(2026, 10, 20, 12, 0);
 
     @Test
-    void pastPendingDoseBeyondWindowIsMissed() {
-        assertEquals("MISSED",
+    void pastPendingDoseRemainsUnrecorded() {
+        assertEquals("PENDING",
             ReminderService.calendarStatus("PENDING", "2026-10-16T18:00", NOW, 60));
     }
 
@@ -46,8 +46,8 @@ class ReminderCalendarStatusTests {
     }
 
     @Test
-    void postponedDoseUsesRootScheduledTime() {
-        assertEquals("MISSED",
+    void postponedDoseRemainsUnrecorded() {
+        assertEquals("POSTPONED",
             ReminderService.calendarStatus("POSTPONED", "2026-10-16T18:00", NOW, 60));
     }
 

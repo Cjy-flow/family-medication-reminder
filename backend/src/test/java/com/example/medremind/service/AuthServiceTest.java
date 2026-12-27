@@ -5,7 +5,6 @@ import com.example.medremind.domain.User;
 import com.example.medremind.dto.AuthDtos.ChangePasswordRequest;
 import com.example.medremind.dto.AuthDtos.UpdateProfileRequest;
 import com.example.medremind.exception.BusinessException;
-import com.example.medremind.repository.RoleRepository;
 import com.example.medremind.repository.UserRepository;
 import com.example.medremind.security.JwtService;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,8 +35,10 @@ class AuthServiceTest {
         profiles = mock(MedicationProfileService.class);
         // 头像存储用 mock：这里测的是"哪些取值该被放行/拒绝"，不该顺手往磁盘写文件。
         // mock 的 isUploaded 默认返回 false，因此预置编号之外的字符串仍会被拒绝。
-        service = new AuthService(users, mock(RoleRepository.class), encoder, mock(JwtService.class), profiles,
-            mock(AvatarStorageService.class), mock(PasswordResetService.class), mock(AccountDeletionService.class));
+        service = new AuthService(users, encoder, mock(JwtService.class), profiles,
+            mock(AvatarStorageService.class), mock(PasswordResetService.class), mock(AccountDeletionService.class),
+            mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
+            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class));
     }
 
     private static User user(String username) {
@@ -100,8 +101,10 @@ class AuthServiceTest {
     void acceptsUploadedAvatarPath() {
         AvatarStorageService avatars = mock(AvatarStorageService.class);
         when(avatars.isUploaded("/api/v1/avatars/abc.jpg")).thenReturn(true);
-        AuthService withStorage = new AuthService(users, mock(RoleRepository.class), encoder,
-            mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class));
+        AuthService withStorage = new AuthService(users, encoder,
+            mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class),
+            mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
+            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class));
 
         User owner = user("demo");
         // 上传接口已把图片路径写入当前账号；资料保存只能继续使用本人头像。
@@ -117,8 +120,10 @@ class AuthServiceTest {
         AvatarStorageService avatars = mock(AvatarStorageService.class);
         org.springframework.web.multipart.MultipartFile file = mock(org.springframework.web.multipart.MultipartFile.class);
         when(avatars.store(file)).thenReturn("/api/v1/avatars/new.jpg");
-        AuthService withStorage = new AuthService(users, mock(RoleRepository.class), encoder,
-            mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class));
+        AuthService withStorage = new AuthService(users, encoder,
+            mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class),
+            mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
+            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class));
 
         String avatar = withStorage.updateAvatar(user("demo"), file).avatar();
 

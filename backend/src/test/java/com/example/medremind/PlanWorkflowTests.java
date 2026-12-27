@@ -18,6 +18,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.*;
 import org.springframework.transaction.PlatformTransactionManager;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
@@ -46,6 +48,8 @@ class PlanWorkflowTests {
     @MockitoBean SmsGateway sms;
     User a,b;
     String profile,otherProfile,medicine;
+    @Autowired com.example.medremind.service.ReminderDispatch dispatch;
+    @Autowired com.example.medremind.service.ReminderPreferenceService prefs;
     @BeforeEach void prepare() {
         for(String role:List.of("USER","ADMIN")) if(!roles.existsById(role))roles.save(new Role(role,role));
         a=user("USER");b=user("USER");
@@ -61,16 +65,61 @@ class PlanWorkflowTests {
         String id=UUID.randomUUID().toString();jdbc.update("INSERT INTO medication_profiles(id,owner_user_id,primary_contact_user_id,profile_type,display_name,status) VALUES(?,?,?,'SELF','虚构用药档案','ACTIVE')",id,user.getId(),user.getId());return id;
     }
     private String token(User u) {return "Bearer "+jwt.create(u);}
-    private Map<String,Object> plan() {return Map.of("medicineId",medicine,"medicineName","测试药品"+medicine,"dosageText","按已核对资料填写","times",List.of("08:00"),"startDate",LocalDate.now().plusDays(1).toString(),"durationDays",2,"intervalDays",1,"customOtcConfirmed",false);}
+    private Map<String,Object> plan() {
+        Map<String,Object> plan = new LinkedHashMap<>(Map.of("medicineId",medicine,"medicineName","测试药品"+medicine,"dosageText","按已核对资料填写","times",List.of("08:00"),"startDate",LocalDate.now().plusDays(1).toString(),"durationDays",2,"intervalDays",1,"customOtcConfirmed",false));
+        plan.put("packageSize", 30);
+        plan.put("packageCount", 1);
+        plan.put("quantityUnit", "片");
+        plan.put("expiryDate", LocalDate.now().plusDays(200).toString());
+        return plan;
+    }
     private JsonNode body(MvcResult result)throws Exception{return json.readTree(result.getResponse().getContentAsString());}
     private String manual(User u)throws Exception {
         var request=new LinkedHashMap<String,Object>();request.put("profileId",profile);request.put("text","虚构原始用药说明");
         return body(mvc.perform(post("/api/v1/plan-imports/manual").header("Authorization",token(u)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request))).andExpect(status().isOk()).andReturn()).get("id").asText();
     }
     private ResultActions confirm(User u,String id)throws Exception {
-        return mvc.perform(post("/api/v1/plan-imports/"+id+"/confirm").header("Authorization",token(u)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"recipientUsername",a.getUsername(),"plans",List.of(plan())))));
+        return mvc.perform(post("/api/v1/plan-imports/"+id+"/confirm").header("Authorization",token(u)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"plans",List.of(plan())))));
     }
     private String createPlan()throws Exception{return body(confirm(a,manual(a)).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();}
+    @Test void soleCaregiverReceivesDependentScheduleAndCalendar() throws Exception {
+        String dependent = UUID.randomUUID().toString();
+        jdbc.update("""
+            INSERT INTO medication_profiles(id,primary_contact_user_id,profile_type,display_name,status)
+            VALUES (?,?,'DEPENDENT','照护档案','ACTIVE')
+            """, dependent, a.getId());
+        String draft = body(mvc.perform(post("/api/v1/plan-imports/manual")
+                .header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("profileId", dependent, "familyMode", true, "text", "测试资料"))))
+            .andExpect(status().isOk()).andReturn()).get("id").asText();
+        var payload = new LinkedHashMap<String,Object>(Map.of("confirmed", true, "plans", List.of(plan()),
+            "targetProfileId", profile, "startReminder", false));
+        mvc.perform(post("/api/v1/plan-imports/{id}/confirm", draft).header("Authorization", token(a))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)))
+            .andExpect(status().isBadRequest());
+        payload.put("targetProfileId", dependent);
+        String planId = body(mvc.perform(post("/api/v1/plan-imports/{id}/confirm", draft)
+                .header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(payload))).andExpect(status().isOk()).andReturn())
+            .get("planIds").get(0).asText();
+        String path = "/api/v1/reminders/plans/" + planId;
+        mvc.perform(put(path).header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"times\":[\"09:30\"]}")).andExpect(status().isOk());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=?", Integer.class, planId));
+        mvc.perform(post(path + "/enable").header("Authorization", token(b))).andExpect(status().isNotFound());
+        mvc.perform(post(path + "/enable").header("Authorization", token(a))).andExpect(status().isOk());
+        jdbc.update("UPDATE reminder_tasks SET scheduled_at=? WHERE plan_id=?",
+            java.sql.Timestamp.valueOf(LocalDateTime.now().minusSeconds(15)), planId);
+        new ReminderDeliveryScheduler(jdbc, notifications, sms, crypto, transactions, dispatch, prefs, true).deliverDue();
+        assertEquals(2, jdbc.queryForObject("""
+            SELECT COUNT(*) FROM reminder_deliveries d JOIN reminder_tasks t ON t.id=d.task_id
+            WHERE t.plan_id=? AND d.channel='IN_APP' AND d.user_id=?
+            """, Integer.class, planId,a.getId()));
+        mvc.perform(post(path + "/pause").header("Authorization", token(a))).andExpect(status().isOk());
+        mvc.perform(get("/api/v1/reminder-channels/calendar").param("profileId", dependent)
+            .header("Authorization", token(a))).andExpect(status().isOk());
+        assertEquals(dependent, jdbc.queryForObject("SELECT profile_id FROM medication_plans WHERE id=?", String.class, planId));
+    }
     @Test void manualConfirmationCreatesRealTasksOnceAndKeepsOrigin()throws Exception {
         String draft=manual(a);
         String first=body(confirm(a,draft).andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
@@ -98,7 +147,9 @@ class PlanWorkflowTests {
         p.put("customOtcConfirmed",false);
         p.put("doseAmount",1.5);
         p.put("doseUnit","片");
-        p.put("totalQuantity",30);
+        p.put("totalQuantity",99); // 后端必须忽略提交的合计
+        p.put("packageSize",15);
+        p.put("packageCount",2);
         p.put("quantityUnit","片");
         p.put("expiryDate",LocalDate.now().plusDays(200).toString());
 
@@ -116,6 +167,71 @@ class PlanWorkflowTests {
         assertEquals(0,new java.math.BigDecimal("30").compareTo((java.math.BigDecimal)row.get("remaining_quantity")));
         assertEquals("片",row.get("quantity_unit"));
         assertEquals(java.sql.Date.valueOf(LocalDate.now().plusDays(200)),row.get("expiry_date"));
+    }
+
+    @Test void incompleteInventoryCanBeSavedButCannotBeConfirmed() throws Exception {
+        String draft = manual(a);
+        var partial = new LinkedHashMap<>(plan());
+        partial.remove("packageCount");
+        partial.remove("expiryDate");
+        mvc.perform(put("/api/v1/plan-imports/" + draft).header("Authorization", token(a))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("plans", List.of(partial)))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.candidates[0].packageSize").value(30));
+        mvc.perform(post("/api/v1/plan-imports/" + draft + "/confirm").header("Authorization", token(a))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("confirmed", true, "plans", List.of(partial)))))
+            .andExpect(status().isBadRequest());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE profile_id=?", Integer.class, profile));
+    }
+
+    @Test void actualIntakeMatchesUnitsAndCorrectionAndUndoAreIdempotent() throws Exception {
+        String plan = createPlan();
+        jdbc.update("UPDATE medication_plans SET dose_amount=2,dose_unit='片' WHERE id=?", plan);
+        mvc.perform(get("/api/v1/reminders/plan-history/"+plan).header("Authorization",token(a)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.canManage").value(true))
+            .andExpect(jsonPath("$.medicineId").value(medicine)).andExpect(jsonPath("$.profileId").value(profile));
+        String url = "/api/v1/reminders/plans/"+plan+"/inventory?profileId="+profile+"&medicineId="+medicine;
+        JsonNode inventory = body(mvc.perform(get(url).header("Authorization",token(a)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.boxes[0].quantity").value(30)).andReturn());
+        String box = inventory.get("boxes").get(0).get("id").asText();
+        var payload = Map.of("revision",0,"threshold",5,"unit","片","boxes",List.of(Map.of(
+            "id",box,"quantity","6","unit","片","expiryDate",LocalDate.now().plusDays(200).toString())));
+        mvc.perform(put(url).header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(payload))).andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(1));
+        mvc.perform(put(url).header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(payload))).andExpect(status().isConflict());
+        String task = jdbc.queryForObject("SELECT id FROM reminder_tasks WHERE plan_id=? ORDER BY scheduled_at LIMIT 1",
+            String.class, plan);
+        jdbc.update("UPDATE reminder_tasks SET scheduled_at=? WHERE id=?", Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)), task);
+        String endpoint = "/api/v1/reminders/" + task;
+        String mismatch = "{\"action\":\"TAKEN\",\"actualQuantity\":2,\"actualUnit\":\"毫升\"}";
+        mvc.perform(post(endpoint + "/actions").header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+            .content(mismatch)).andExpect(status().isOk());
+        assertBalance(plan, "6");
+        mvc.perform(post(endpoint + "/actions").header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+            .content(mismatch)).andExpect(status().isConflict());
+        String correction = "{\"actualQuantity\":2,\"actualUnit\":\"片\"}";
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(put(endpoint + "/intake").header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+                .content(correction)).andExpect(status().isOk());
+            assertBalance(plan, "4");
+        }
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(put(endpoint + "/intake").header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"undo\":true}")).andExpect(status().isOk());
+            assertBalance(plan, "6");
+        }
+        mvc.perform(post(endpoint + "/actions").header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"action\":\"TAKEN\",\"actualQuantity\":1,\"actualUnit\":\"片\"}")).andExpect(status().isOk());
+        assertBalance(plan, "5");
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM reminder_alerts WHERE alert_type='LOW_STOCK' AND user_id=?",
+            Integer.class, a.getId()));
+    }
+
+    private void assertBalance(String plan, String expected) {
+        BigDecimal actual = jdbc.queryForObject("SELECT remaining_quantity FROM medication_plans WHERE id=?", BigDecimal.class, plan);
+        assertEquals(0, new BigDecimal(expected).compareTo(actual));
     }
 
     @Test void selfPurposeCannotUseManagedDependentProfileEvenWithPermission()throws Exception {
@@ -181,7 +297,7 @@ class PlanWorkflowTests {
         var result=mvc.perform(multipart("/api/v1/plan-imports/extract").param("profileId",profile).param("sourceType","VOICE").param("text","虚构语音转写原文").param("consent","true").header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.sourceType").value("VOICE")).andReturn();
         String id=body(result).get("id").asText();
         assertEquals(a.getId(),jdbc.queryForObject("SELECT owner_id FROM plan_imports WHERE id=?",String.class,id));
-        assertEquals("虚构语音转写原文",jdbc.queryForObject("SELECT original_text FROM plan_imports WHERE id=?",String.class,id));
+        assertEquals("虚构语音转写原文",crypto.decrypt(jdbc.queryForObject("SELECT original_text FROM plan_imports WHERE id=?",String.class,id)));
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE profile_id=?",Integer.class,profile));
         confirm(b,id).andExpect(status().isNotFound());
     }
@@ -193,13 +309,36 @@ class PlanWorkflowTests {
     }
     private String familyDraft()throws Exception {
         return body(mvc.perform(post("/api/v1/plan-imports/manual").header("Authorization",token(b)).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"familyMode\":true,\"text\":\"已核对的非处方药说明\"}")).andExpect(status().isOk()).andReturn()).get("id").asText();
+            .content("{\"familyMode\":true,\"text\":\"已核对的药品说明\"}")).andExpect(status().isOk()).andReturn()).get("id").asText();
     }
-    private String familyCode()throws Exception {
-        return body(confirm(b,familyDraft()).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
+    /** 建立 b 照护 a 的关系，并授予「代为建立用药计划」；这是代录计划的唯一入口。 */
+    private void authorizePlanShare() {
+        String relationId=UUID.randomUUID().toString();
+        jdbc.update("""
+            INSERT INTO family_relations(id,profile_id,related_user_id,relation_type,status,confirmed_by,confirmed_at)
+            VALUES(?,?,?,'CHILD','ACTIVE',?,CURRENT_TIMESTAMP)
+            """,relationId,profile,b.getId(),a.getId());
+        for(String permission:List.of("VIEW_PROFILE","VIEW_REMINDERS","ADD_OTC_REMINDER"))
+            jdbc.update("""
+                INSERT INTO care_authorizations(id,family_relation_id,permission_code,granted_by,granted_at)
+                VALUES(?,?,?,?,CURRENT_TIMESTAMP)
+                """,UUID.randomUUID().toString(),relationId,permission,a.getId());
     }
-    @Test void familyCodeTransfersCompletePlanOnceWithoutGrantingPrivateAccess()throws Exception {
-        String code=familyCode();
+    private ResultActions shareFamilyPlan(String draft,boolean startReminder)throws Exception {
+        Map<String,Object> request=new LinkedHashMap<>();
+        request.put("confirmed",true);
+        request.put("targetProfileId",profile);
+        request.put("plans",List.of(plan()));
+        request.put("startReminder",startReminder);
+        return mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(b))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(request)));
+    }
+    private String familyShare()throws Exception {
+        authorizePlanShare();
+        return body(shareFamilyPlan(familyDraft(),true).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
+    }
+    @Test void familyShareTransfersCompletePlanOnceWithoutGrantingPrivateAccess()throws Exception {
+        String code=familyShare();
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE created_by=?",Integer.class,b.getId()));
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks t JOIN medication_plans p ON p.id=t.plan_id WHERE p.profile_id=?",Integer.class,otherProfile));
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE profile_id=?",Integer.class,profile));
@@ -215,37 +354,70 @@ class PlanWorkflowTests {
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE created_by=?",Integer.class,b.getId()));
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks t JOIN medication_plans p ON p.id=t.plan_id WHERE p.profile_id=?",Integer.class,otherProfile));
         mvc.perform(get("/api/v1/plans/"+id+"/origin").header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.note").value("计划内容由录入者核对确认；模型识别结果不等同于医生医嘱"));
-        mvc.perform(get("/api/v1/plans/"+id+"/origin").header("Authorization",token(b))).andExpect(status().isNotFound());
+        // 照护人 b 有档案查看权，但与此无关的第三个账号仍不能读到计划来源
+        mvc.perform(get("/api/v1/plans/"+id+"/origin").header("Authorization",token(user("USER")))).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/plan-codes").header("Authorization",token(b))).andExpect(status().isOk()).andExpect(jsonPath("$[0].inviteCode").value(code)).andExpect(jsonPath("$[0].acceptedPlans").doesNotExist()).andExpect(jsonPath("$[0].plans[0].medicineName").value("测试药品"+medicine));
         mvc.perform(get("/api/v1/plan-codes").header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
-    @Test void familyCodeRemainsBoundToAccountWhenUsernameChanges()throws Exception {
-        String code=familyCode(),old=a.getUsername();
+    @Test void familyPlanCanBeSentWithoutEnablingReminders()throws Exception {
+        authorizePlanShare();
+        String draft=familyDraft();
+        String code=body(shareFamilyPlan(draft,false).andExpect(status().isOk()).andReturn()).get("inviteCode").asText();
+
+        mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(a)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.startReminder").value(false));
+
+        String planId=body(mvc.perform(post("/api/v1/plan-invitations/"+code+"/accept").header("Authorization",token(a))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("profileId",profile,"confirmed",true))))
+            .andExpect(status().isOk()).andReturn()).get("planIds").get(0).asText();
+
+        // 接收只落计划，不生成剂次；提醒开关为关闭，可在计划列表里再开启
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=?",Integer.class,planId));
+        assertEquals(0,jdbc.queryForObject("SELECT reminder_enabled FROM medication_plans WHERE id=?",Integer.class,planId));
+    }
+
+    @Test void familyShareRemainsBoundToRecipientAfterUsernameChange()throws Exception {
+        String code=familyShare(),old=a.getUsername();
         jdbc.update("UPDATE users SET username=? WHERE id=?","renamed_"+UUID.randomUUID().toString().substring(0,8),a.getId());
         jdbc.update("UPDATE users SET username=? WHERE id=?",old,b.getId());
         mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(a))).andExpect(status().isOk());
         mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(b))).andExpect(status().isNotFound());
     }
-    @Test void familyCodeRejectsSelfAndNonexistentRecipient()throws Exception {
+    @Test void familyPlanRequiresCareAuthorizationAndRejectsOwnProfile()throws Exception {
         String draft=familyDraft();
-        for(String name:List.of(b.getUsername(),"missing_"+UUID.randomUUID().toString().substring(0,8)))
-            mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(b)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"recipientUsername",name,"plans",List.of(plan()))))).andExpect(status().isBadRequest());
+        // 没有照护关系时，光知道档案 id 也发不出去
+        shareFamilyPlan(draft,true).andExpect(status().isNotFound());
+        // 缺少接收档案时明确拒绝，不再退回"输入用户名 + 计划码"
+        mvc.perform(post("/api/v1/plan-imports/"+draft+"/confirm").header("Authorization",token(b))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("confirmed",true,"plans",List.of(plan())))))
+            .andExpect(status().isBadRequest());
+        // 授权后可以正常发送
+        authorizePlanShare();
+        shareFamilyPlan(draft,true).andExpect(status().isOk());
+        // 自己的档案不能被当作"被照护人档案"
+        mvc.perform(post("/api/v1/plan-imports/"+familyDraft()+"/confirm").header("Authorization",token(b))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("confirmed",true,"targetProfileId",otherProfile,"plans",List.of(plan())))))
+            .andExpect(status().isBadRequest());
     }
-    @Test void familyCodeRechecksOtcAtGenerationAndAcceptance()throws Exception {
+    @Test void familyShareRechecksMedicineCategoryAtGenerationAndAcceptance()throws Exception {
+        authorizePlanShare();
         String category=jdbc.queryForObject("SELECT category_id FROM medicines WHERE id=?",String.class,medicine);
         jdbc.update("UPDATE medicine_categories SET category_type='RX' WHERE id=?",category);
-        confirm(b,familyDraft()).andExpect(status().isBadRequest());
+        shareFamilyPlan(familyDraft(),true).andExpect(status().isBadRequest());
         jdbc.update("UPDATE medicine_categories SET category_type='OTC' WHERE id=?",category);
-        String code=familyCode();
+        String code=familyShare();
         jdbc.update("UPDATE medicine_categories SET category_type='RX' WHERE id=?",category);
         mvc.perform(get("/api/v1/plan-invitations/"+code).header("Authorization",token(a))).andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/plan-invitations/"+code+"/accept").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("profileId",profile,"confirmed",true)))).andExpect(status().isBadRequest());
         assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE profile_id=?",Integer.class,profile));
     }
-    @Test void prescriptionMedicineCannotBeImportedThroughUserDraft()throws Exception {
+    @Test void prescriptionMedicineCanBeImportedThroughUserDraft()throws Exception {
         jdbc.update("UPDATE medicine_categories SET category_type='PRESCRIPTION' WHERE id=(SELECT category_id FROM medicines WHERE id=?)",medicine);
-        confirm(a,manual(a)).andExpect(status().isBadRequest());
-        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE profile_id=?",Integer.class,profile));
+        confirm(a,manual(a)).andExpect(status().isOk());
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans WHERE profile_id=?",Integer.class,profile));
     }
     @Test void calendarContainsStableUidsAndAlarmAndChecksPermission()throws Exception {
         String plan=createPlan();
@@ -265,15 +437,17 @@ class PlanWorkflowTests {
     }
     @Test void schedulerDeduplicatesInAppMessagesAndKeepsMysqlTaskStatus()throws Exception {
         String plan=createPlan();jdbc.update("UPDATE reminder_tasks SET scheduled_at=? WHERE plan_id=?",java.sql.Timestamp.valueOf(LocalDateTime.now().minusSeconds(30)),plan);
-        var scheduler=new ReminderDeliveryScheduler(jdbc,notifications,sms,crypto,transactions,true);scheduler.deliverDue();scheduler.deliverDue();
+        var scheduler=new ReminderDeliveryScheduler(jdbc,notifications,sms,crypto,transactions,dispatch,prefs,true);scheduler.deliverDue();scheduler.deliverDue();
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM user_notifications WHERE user_id=?",Integer.class,a.getId()));
-        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_deliveries WHERE user_id=?",Integer.class,a.getId()));
+        assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_deliveries WHERE user_id=? AND channel='IN_APP'",Integer.class,a.getId()));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=? AND status='PENDING'",Integer.class,plan));
     }
-    @Test void oldOtcEndpointAlsoRejectsPrescriptionMedicine()throws Exception {
+    @Test void reminderEndpointAlsoAcceptsPrescriptionMedicine()throws Exception {
         jdbc.update("UPDATE medicine_categories SET category_type='PRESCRIPTION' WHERE id=(SELECT category_id FROM medicines WHERE id=?)",medicine);
         var payload=new LinkedHashMap<>(plan());payload.put("profileId",profile);
-        mvc.perform(post("/api/v1/reminders/otc").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/reminders/otc").header("Authorization",token(a)).contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.planId").isNotEmpty());
     }
     @Test void incorrectPhoneCodesLockAfterFiveAttempts()throws Exception {
         when(sms.configured()).thenReturn(true);

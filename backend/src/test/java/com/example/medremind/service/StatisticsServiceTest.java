@@ -2,6 +2,7 @@ package com.example.medremind.service;
 
 import com.example.medremind.domain.User;
 import com.example.medremind.dto.ReminderDtos;
+import com.example.medremind.repository.ProfileMedicineRepository;
 import com.example.medremind.repository.ReminderRepository;
 import com.example.medremind.repository.ReminderRepository.PlanInventory;
 import com.example.medremind.repository.ReminderRepository.TaskRow;
@@ -28,7 +29,7 @@ class StatisticsServiceTest {
 
     private ReminderRepository reminders;
     private MedicationProfileService profiles;
-    private ReminderPreferenceService prefs;
+    private ProfileMedicineRepository profileMedicines;
     private StatisticsService service;
     private User user;
 
@@ -36,9 +37,8 @@ class StatisticsServiceTest {
     void setUp() {
         reminders = mock(ReminderRepository.class);
         profiles = mock(MedicationProfileService.class);
-        prefs = mock(ReminderPreferenceService.class);
-        when(prefs.autoMinutesForProfile(anyString())).thenReturn(60);
-        service = new StatisticsService(reminders, profiles, prefs);
+        profileMedicines = mock(ProfileMedicineRepository.class);
+        service = new StatisticsService(reminders, profiles, profileMedicines);
         user = mock(User.class);
         when(profiles.resolveCurrentProfileId(user)).thenReturn("p1");
         when(profiles.list(user)).thenReturn(List.of());
@@ -137,12 +137,37 @@ class StatisticsServiceTest {
                 new BigDecimal("10"), new BigDecimal("5"), "片",
                 today.plusDays(60).toString(), 1, 1)));
 
+        when(profileMedicines.findExpiringByProfile("p1", 30)).thenReturn(List.of());
+
         ReminderDtos.ExpiringResponse result = service.expiring(user, "p1", 30);
 
         assertThat(result.withinDays()).isEqualTo(30);
         assertThat(result.items()).hasSize(1);
         assertThat(result.items().get(0).medicineName()).isEqualTo("快到期");
         assertThat(result.items().get(0).daysToExpiry()).isEqualTo(5);
+    }
+
+    @Test
+    void expiringMergesProfileMedicinesWithoutLosingPlanSource() {
+        LocalDate today = LocalDate.now();
+        when(reminders.planInventories("p1")).thenReturn(List.of(
+            new PlanInventory("plan1", "m1", "计划药品", "1 片", null, null,
+                new BigDecimal("10"), new BigDecimal("5"), "片",
+                today.plusDays(9).toString(), 1, 1)));
+        when(profileMedicines.findExpiringByProfile("p1", 30)).thenReturn(List.of(
+            new com.example.medremind.repository.ProfileMedicineRepository.ProfileMedicineRow(
+                "med-1", "p1", null, "档案药品", "6901234567892", "0.25g", "B123",
+                today.plusDays(3).toString(), "ACTIVE", "2026-12-01T10:00:00")));
+
+        ReminderDtos.ExpiringResponse result = service.expiring(user, "p1", 30);
+
+        assertThat(result.items()).hasSize(2);
+        // 按剩余天数升序：档案药品 3 天在前，计划药品 9 天在后
+        assertThat(result.items().get(0).medicineName()).isEqualTo("档案药品");
+        assertThat(result.items().get(0).source()).isEqualTo("MEDICINE");
+        assertThat(result.items().get(0).planId()).isEqualTo("pm-med-1");
+        assertThat(result.items().get(1).source()).isEqualTo("PLAN");
+        assertThat(result.items().get(1).planId()).isEqualTo("plan1");
     }
 
     @Test

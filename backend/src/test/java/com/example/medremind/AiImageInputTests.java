@@ -48,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Sql("/isolation-schema.sql")
 class AiImageInputTests {
 
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
@@ -73,15 +74,7 @@ class AiImageInputTests {
 
     private String register(String prefix) throws Exception {
         String suffix = String.valueOf(System.nanoTime());
-        String response = mvc.perform(post("/api/v1/auth/register")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of(
-                    "username", prefix + "_" + suffix,
-                    "password", "passw0rd123",
-                    "displayName", "图片测试用户"))))
-            .andExpect(status().isCreated())
-            .andReturn().getResponse().getContentAsString();
-        return json.readTree(response).get("accessToken").asText();
+        return MemberFixture.create(context, prefix + "_" + suffix, "passw0rd123", "图片测试用户", MemberFixture.phone());
     }
 
     private byte[] pngBytes() {

@@ -43,15 +43,22 @@ if [ "$UP" != "1" ]; then
 fi
 
 echo "=== 1. 注册 / 建档 / 建草稿 ==="
-U="smoke_$(date +%s)"
-REG=$(curl -s -X POST "$B/auth/register" -H "Content-Type: application/json" \
-  -d "{\"username\":\"$U\",\"password\":\"SmokeTest123\",\"displayName\":\"冒烟用户\"}")
+PHONE=$(python -c "import secrets; print('199' + str(secrets.randbelow(100000000)).zfill(8))")
+CODE=$(curl -s -X POST "$B/auth/sms/send" -H "Content-Type: application/json" \
+  -d "{\\"phone\\":\\"$PHONE\\",\\"scene\\":\\"LOGIN\\"}" | jget "d.get('demoCode','')")
+if [ -z "$CODE" ]; then
+  echo "此冒烟脚本需要开启验证码回传的演示后端。"
+  kill "$PID" 2>/dev/null
+  exit 1
+fi
+REG=$(curl -s -X POST "$B/auth/login/phone" -H "Content-Type: application/json" \
+  -d "{\\"phone\\":\\"$PHONE\\",\\"code\\":\\"$CODE\\"}")
 TOKEN=$(echo "$REG" | jget "d.get('accessToken','')")
 check "注册返回 accessToken" "$([ -n "$TOKEN" ] && echo 1 || echo 0)"
 AUTH="Authorization: Bearer $TOKEN"
 
 PROFILE=$(curl -s -X POST "$B/medication-profiles" -H "$AUTH" -H "Content-Type: application/json" \
-  -d '{"profileType":"SELF","displayName":"冒烟档案","creationReason":"冒烟测试"}' | jget "d.get('id','')")
+  -d '{"profileType":"SELF","personName":"冒烟用户","gender":"MALE","creationReason":"冒烟测试"}' | jget "d.get('id','')")
 check "创建 SELF 档案" "$([ -n "$PROFILE" ] && echo 1 || echo 0)"
 
 mkdraft() {

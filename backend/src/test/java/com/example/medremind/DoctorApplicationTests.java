@@ -44,6 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Sql("/isolation-schema.sql")
 class DoctorApplicationTests {
 
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
@@ -59,22 +60,14 @@ class DoctorApplicationTests {
         ensureRole("ADMIN", "管理员");
 
         String suffix = String.valueOf(System.nanoTime());
-        String registered = mvc.perform(post("/api/v1/auth/register")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of(
-                    "username", "apply_" + suffix,
-                    "password", "passw0rd123",
-                    "displayName", "资质申请人"))))
-            .andExpect(status().isCreated())
-            .andReturn().getResponse().getContentAsString();
-        applicantToken = json.readTree(registered).get("accessToken").asText();
+        applicantToken = MemberFixture.create(context, "apply_" + suffix, "passw0rd123", "资质申请人", MemberFixture.phone());
 
         User admin = new User(UUID.randomUUID().toString(), "admin_" + suffix,
             encoder.encode("passw0rd123"), "测试管理员");
         admin.addRole(roles.findById("ADMIN").orElseThrow());
         users.save(admin);
 
-        String loggedIn = mvc.perform(post("/api/v1/auth/login")
+        String loggedIn = mvc.perform(post("/api/v1/auth/admin/login")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of(
                     "username", admin.getUsername(),

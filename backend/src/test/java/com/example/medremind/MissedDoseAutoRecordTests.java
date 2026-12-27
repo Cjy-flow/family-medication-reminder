@@ -3,9 +3,11 @@ package com.example.medremind;
 import com.example.medremind.domain.Role;
 import com.example.medremind.domain.SystemActor;
 import com.example.medremind.domain.User;
+import com.example.medremind.dto.ReminderDtos;
 import com.example.medremind.repository.RoleRepository;
 import com.example.medremind.repository.UserRepository;
 import com.example.medremind.service.ReminderAlertService;
+import com.example.medremind.service.ReminderService;
 import com.example.medremind.service.ReminderPreferenceService;
 import com.example.medremind.service.SmsGateway;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +49,7 @@ class MissedDoseAutoRecordTests {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired ReminderAlertService alerts;
+    @Autowired ReminderService reminderService;
     @Autowired ReminderPreferenceService prefs;
     @Autowired UserRepository users;
     @Autowired RoleRepository roles;
@@ -61,11 +64,20 @@ class MissedDoseAutoRecordTests {
 
     @BeforeEach
     void prepare() {
+        // V35 由另一代理在迁移与 isolation-schema.sql 中同步；这里建一次幂等表，
+        // 避免本测试类先于对方改动执行时整类失败。
+        jdbc.update("""
+            CREATE TABLE IF NOT EXISTS missed_dose_streaks (
+              profile_id VARCHAR(36) NOT NULL, plan_id VARCHAR(36) NOT NULL,
+              streak_count INT NOT NULL DEFAULT 0, last_missed_at TIMESTAMP NULL,
+              family_notified_2x_at TIMESTAMP NULL,
+              PRIMARY KEY (profile_id, plan_id))
+            """);
         // H2 内存库跨测试方法共享，清空业务表但保留 users / user_roles。
         for (String table : List.of("reminder_alerts", "medication_records", "reminder_tasks",
             "user_notifications", "user_reminder_channels", "care_authorizations",
             "family_relations", "medication_plans", "medication_profiles",
-            "medicine_categories", "medicines")) {
+            "medicine_categories", "medicines", "missed_dose_streaks")) {
             jdbc.update("DELETE FROM " + table);
         }
         if (!roles.existsById("USER")) roles.save(new Role("USER", "USER"));
@@ -108,6 +120,33 @@ class MissedDoseAutoRecordTests {
         return id;
     }
 
+    /** 在册家属 + 一条有效授权；revoked=true 时模拟授权已撤销 */
+    private void family(String userId, boolean revoked) {
+        String relation = UUID.randomUUID().toString();
+        jdbc.update("""
+            INSERT INTO family_relations(id,profile_id,related_user_id,relation_type,status)
+            VALUES(?,?,?,'CHILD','ACTIVE')
+            """, relation, profileId, userId);
+        jdbc.update("""
+            INSERT INTO care_authorizations(id,family_relation_id,permission_code,revoked_at)
+            VALUES(?,?,'VIEW_REMINDERS',?)
+            """, UUID.randomUUID().toString(), relation, revoked ? Timestamp.valueOf(BASE) : null);
+    }
+
+    private int streakCount() {
+        Integer n = jdbc.queryForObject(
+            "SELECT streak_count FROM missed_dose_streaks WHERE profile_id=? AND plan_id=?",
+            Integer.class, profileId, planId);
+        return n == null ? 0 : n;
+    }
+
+    private int streak2Alerts(String userId) {
+        return count("""
+            SELECT COUNT(*) FROM reminder_alerts
+             WHERE alert_type='FAMILY_MISSED_STREAK_2' AND user_id=? AND dedupe_key LIKE '%STREAK2'
+            """, userId);
+    }
+
     private String task(LocalDateTime scheduled, String status, String sourceTaskId) {
         String id = UUID.randomUUID().toString();
         if (sourceTaskId == null) {
@@ -133,157 +172,159 @@ class MissedDoseAutoRecordTests {
         return count("SELECT COUNT(*) FROM reminder_alerts WHERE alert_type=? AND dedupe_key=?", type, dedupeKey);
     }
 
-    /** 39 分钟：只预警、不改状态、不落服药记录。 */
-    @Test
-    void warningOnlyBeforeAutoThreshold() {
-        String task = task(BASE.minusMinutes(39), "PENDING", null);
-
-        alerts.scanMissedDoses(BASE);
-
-        assertEquals("PENDING", status(task));
-        assertEquals(1, alerts("MISSED_DOSE_WARNING", task));
-        assertEquals(0, alerts("MISSED_DOSE_RECORDED", task));
-        assertEquals(0, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
-        assertEquals(1, count("SELECT COUNT(*) FROM user_notifications WHERE title LIKE '%漏服预警%'"));
+    private int userAlerts(User user) {
+        return count("SELECT COUNT(*) FROM reminder_alerts WHERE user_id=? AND alert_type='MISSED_DOSE_WARNING'", user.getId());
     }
 
-    /** 90 分钟：条件 UPDATE + 系统 actor 服药记录 + RECORDED 告警。 */
     @Test
-    void autoRecordAfterThreshold() {
-        String task = task(BASE.minusMinutes(90), "PENDING", null);
-
+    void warnsOnceAtGracePeriodWithoutWritingMedicationRecord() {
+        jdbc.update("UPDATE user_reminder_channels SET missed_warning_minutes=30 WHERE user_id=?", a.getId());
+        String id = task(BASE.minusMinutes(29), "PENDING", null);
         alerts.scanMissedDoses(BASE);
-
-        assertEquals("MISSED", status(task));
-        assertEquals(1, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
-        Map<String, Object> record = jdbc.queryForMap("SELECT * FROM medication_records WHERE reminder_task_id=?", task);
-        assertEquals(SystemActor.USER_ID, record.get("actor_id"));
-        assertEquals("SYSTEM", record.get("actor_role"));
-        assertEquals("MISSED", record.get("action"));
-        assertEquals(medicineName, record.get("medicine_name"));
-        assertEquals(1, alerts("MISSED_DOSE_RECORDED", task));
-        assertEquals(0, alerts("MISSED_DOSE_WARNING", task));
-        assertEquals(1, count("SELECT COUNT(*) FROM user_notifications WHERE title LIKE '%已记录漏服%'"));
+        assertEquals(0, userAlerts(a));
+        alerts.scanMissedDoses(BASE.plusMinutes(1));
+        alerts.scanMissedDoses(BASE.plusMinutes(30));
+        assertEquals(1, userAlerts(a));
+        assertEquals("PENDING", status(id));
+        assertEquals(0, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", id));
     }
 
-    /** 先 39 分钟预警、再 90 分钟落库：两种告警互不吞掉。 */
     @Test
-    void twoPhasesKeepBothAlertTypes() {
-        String task = task(BASE.minusMinutes(39), "PENDING", null);
-
+    void recordedSkippedCancelledAndDisabledWarningsRemainSilent() {
+        jdbc.update("UPDATE user_reminder_channels SET missed_warning_minutes=30 WHERE user_id=?", a.getId());
+        for (String status : List.of("COMPLETED", "SKIPPED", "CANCELLED", "MISSED")) {
+            task(BASE.minusMinutes(45), status, null);
+        }
         alerts.scanMissedDoses(BASE);
-        assertEquals("PENDING", status(task));
-        assertEquals(1, alerts("MISSED_DOSE_WARNING", task));
-        assertEquals(0, alerts("MISSED_DOSE_RECORDED", task));
-
-        alerts.scanMissedDoses(BASE.plusMinutes(51));
-        assertEquals("MISSED", status(task));
-        assertEquals(1, alerts("MISSED_DOSE_WARNING", task));
-        assertEquals(1, alerts("MISSED_DOSE_RECORDED", task));
-        assertEquals(1, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
+        assertEquals(0, userAlerts(a));
+        jdbc.update("UPDATE user_reminder_channels SET dose_warning_enabled=FALSE WHERE user_id=?", a.getId());
+        task(BASE.minusMinutes(45), "PENDING", null);
+        alerts.scanMissedDoses(BASE);
+        assertEquals(0, userAlerts(a));
     }
 
-    /** 延后谱系：判定取 root 的原定时间，而非 carrier 的延后时间。 */
     @Test
-    void postponedCarrierUsesRootTime() {
-        String root = task(BASE.minusMinutes(100), "POSTPONED", null);
-        String carrier = task(BASE.minusMinutes(10), "PENDING", root);
-
+    void recordedDuringGracePeriodDoesNotWarn() {
+        String id = task(BASE.minusMinutes(20), "PENDING", null);
         alerts.scanMissedDoses(BASE);
-
-        assertEquals("POSTPONED", status(root));
-        assertEquals("MISSED", status(carrier));
-        assertEquals(1, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", carrier));
-        assertEquals(1, alerts("MISSED_DOSE_RECORDED", carrier));
-        assertEquals(0, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", root));
+        assertEquals(0, userAlerts(a));
+        jdbc.update("UPDATE reminder_tasks SET status='COMPLETED' WHERE id=?", id);
+        alerts.scanMissedDoses(BASE.plusMinutes(20));
+        assertEquals(0, userAlerts(a));
     }
 
-    /** 同一时刻重复扫描：一条记录、一条 RECORDED 告警。 */
     @Test
-    void idempotentAcrossRepeatedScans() {
-        String task = task(BASE.minusMinutes(90), "PENDING", null);
-
+    void familyRequiresBothActivePermissionAndOptIn() {
+        User optedIn = user();
+        User passive = user();
+        User revoked = user();
+        User stranger = user();
+        jdbc.update("UPDATE user_reminder_channels SET missed_warning_minutes=30 WHERE user_id=?", a.getId());
+        for (User caregiver : List.of(optedIn, passive, revoked, stranger)) channel(caregiver.getId(), 30, 60);
+        family(optedIn.getId(), false);
+        family(passive.getId(), false);
+        family(revoked.getId(), true);
+        for (User caregiver : List.of(optedIn, revoked, stranger)) {
+            jdbc.update("UPDATE user_reminder_channels SET care_alerts_enabled=TRUE WHERE user_id=?", caregiver.getId());
+        }
+        task(BASE.minusMinutes(45), "PENDING", null);
         alerts.scanMissedDoses(BASE);
-        alerts.scanMissedDoses(BASE);
-
-        assertEquals("MISSED", status(task));
-        assertEquals(1, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
-        assertEquals(1, alerts("MISSED_DOSE_RECORDED", task));
+        assertEquals(1, userAlerts(a));
+        assertEquals(1, userAlerts(optedIn));
+        assertEquals(0, userAlerts(passive));
+        assertEquals(0, userAlerts(revoked));
+        assertEquals(0, userAlerts(stranger));
     }
 
-    /** 总开关关闭：超过阈值仍只预警，不落库。 */
     @Test
-    void autoDisabledKeepsPendingButWarns() {
-        String task = task(BASE.minusMinutes(90), "PENDING", null);
-        ReflectionTestUtils.setField(alerts, "autoEnabled", false);
-        try {
-            alerts.scanMissedDoses(BASE);
+    void snoozeStartsAtOriginalTimeWarningWinsAndMakeupVoidsSystemMark() {
+        var error = com.example.medremind.exception.BusinessException.class;
+        org.junit.jupiter.api.Assertions.assertThrows(error,()->prefs.updateRules(a,90,90,true,false,true,30,3));
+        org.junit.jupiter.api.Assertions.assertThrows(error,()->prefs.updateRules(a,90,120,true,false,true,31,3));
+        prefs.updateRules(a,90,120,true,false,true,30,2);
+        org.junit.jupiter.api.Assertions.assertThrows(error,()->prefs.updateRules(a,90,120,true,false,true,10,3));
+        org.junit.jupiter.api.Assertions.assertThrows(error,()->prefs.updateRules(a,90,91,true,false,true,10,2));
+        var due=BASE.minusHours(2);
+        String id=task(due,"PENDING",null);
+        for (int n:List.of(29,30,30,60,90,90,119)) alerts.scanMissedDoses(due.plusMinutes(n));
+        assertEquals(2,count("SELECT COUNT(*) FROM reminder_alerts WHERE alert_type='SNOOZE'"));
+        assertEquals(1,userAlerts(a));
+        assertEquals("PENDING",status(id));
+        alerts.scanMissedDoses(BASE);
+        alerts.scanMissedDoses(BASE.plusMinutes(3));
+        assertEquals("MISSED",status(id));
+        assertEquals(1,count("SELECT COUNT(*) FROM medication_records WHERE actor_role='SYSTEM' AND action='MISSED'"));
+        reminderService.act(a,id,new com.example.medremind.dto.ReminderDtos.ActionRequest("TAKEN",null,null,null,null,null));
+        assertEquals("COMPLETED",status(id));
+        assertEquals(0,count("SELECT COUNT(*) FROM medication_records WHERE action='MISSED' AND voided_at IS NULL"));
+        alerts.scanMissedDoses(BASE.plusHours(1));
+        assertEquals(1,count("SELECT COUNT(*) FROM medication_records WHERE voided_at IS NULL"));
+    }
 
-            assertEquals("PENDING", status(task));
-            assertEquals(1, alerts("MISSED_DOSE_WARNING", task));
-            assertEquals(0, alerts("MISSED_DOSE_RECORDED", task));
-            assertEquals(0, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
-        } finally {
-            ReflectionTestUtils.setField(alerts, "autoEnabled", true);
+    @Test
+    void postponedDoseStillUsesOriginalClockAndTerminalTimesAreSilent() {
+        prefs.updateRules(a,90,120,true,false,true,30,2);
+        String root=task(BASE.minusHours(2),"POSTPONED",null);
+        String carrier=task(BASE.minusMinutes(90),"PENDING",root);
+        int minute=0;
+        for(String terminal:List.of("SKIPPED","COMPLETED","CANCELLED")) {
+            task(BASE.minusHours(4).plusMinutes(minute++),terminal,null);
+        }
+        alerts.scanMissedDoses(BASE.minusMinutes(30));
+        assertEquals(1,alerts("MISSED_DOSE_WARNING",root));
+        alerts.scanMissedDoses(BASE);
+        assertEquals("MISSED",status(carrier));
+        assertEquals(1,count("SELECT COUNT(*) FROM medication_records"));
+    }
+
+    @Test
+    void bothRecipientsFollowOneClockAndGetANewUnreadNoticeAfterThirtyFullMinutes() {
+        prefs.updateRules(a,90,120,true,false,false,10,2);
+        User caregiver=user();
+        channel(caregiver.getId(),30,60);
+        family(caregiver.getId(),false);
+        jdbc.update("UPDATE user_reminder_channels SET care_alerts_enabled=TRUE WHERE user_id=?",caregiver.getId());
+        String id=task(BASE,"PENDING",null);
+        alerts.scanMissedDoses(BASE.plusMinutes(60));
+        assertEquals(0,count("SELECT COUNT(*) FROM user_notifications"));
+        alerts.scanMissedDoses(BASE.plusMinutes(109));
+        assertEquals(2,jdbc.update("UPDATE user_notifications SET read_at=CURRENT_TIMESTAMP"));
+        alerts.scanMissedDoses(BASE.plusMinutes(120));
+        assertEquals("PENDING",status(id));
+        alerts.scanMissedDoses(BASE.plusMinutes(139));
+        alerts.scanMissedDoses(BASE.plusMinutes(150));
+        assertEquals("MISSED",status(id));
+        for (User u:List.of(a,caregiver)) {
+            assertEquals(1,count("SELECT COUNT(*) FROM user_notifications WHERE user_id=? AND title='系统标记漏服' AND read_at IS NULL",u.getId()));
         }
     }
 
-    /** 自动阈值取档案负责人（owner）的值，不取家属的值。 */
     @Test
-    void autoThresholdUsesProfileOwner() {
-        User family = user();
-        channel(family.getId(), 10, 15);
-        jdbc.update("UPDATE user_reminder_channels SET auto_missed_minutes=120 WHERE user_id=?", a.getId());
-        jdbc.update("UPDATE medication_profiles SET owner_user_id=?, primary_contact_user_id=?, created_by=? WHERE id=?",
-            a.getId(), family.getId(), family.getId(), profileId);
-        String task = task(BASE.minusMinutes(90), "PENDING", null);
-
-        alerts.scanMissedDoses(BASE);
-
-        assertEquals(120, prefs.autoMinutesForProfile(profileId));
-        assertEquals("PENDING", status(task));
-        assertEquals(0, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
-        assertEquals(0, alerts("MISSED_DOSE_RECORDED", task));
-        // owner 的预警值 30、家属 10 均已越过阈值，两人各收一条预警
-        assertEquals(2, count("SELECT COUNT(*) FROM reminder_alerts WHERE alert_type='MISSED_DOSE_WARNING' AND dedupe_key=?", task));
+    void twoAutomaticNoticesLeaveNoThirdManualPostponement() {
+        prefs.updateRules(a,90,120,true,false,true,10,2);
+        var due=LocalDateTime.now().minusMinutes(21).withNano(0);
+        String id=task(due,"PENDING",null);
+        alerts.scanMissedDoses(due.plusMinutes(10));
+        alerts.scanMissedDoses(due.plusMinutes(20));
+        assertEquals(2,prefs.sentSnoozes(id));
+        var error=assertThrows(com.example.medremind.exception.BusinessException.class,()->
+            reminderService.act(a,id,new ReminderDtos.ActionRequest("POSTPONED",5,null,null)));
+        assertTrue(error.getMessage().contains("已延后 2 次"));
+        assertEquals("PENDING",status(id));
     }
 
-    /** 未来剂次不在扫描窗口内。 */
     @Test
-    void futureCarrierUntouched() {
-        String task = task(BASE.plusMinutes(10), "PENDING", null);
-
+    void migrationDoesNotRetroactivelyMarkOldDoses() {
+        String id=task(BASE.minusDays(2),"PENDING",null);
+        jdbc.update("INSERT INTO reminder_rule_exclusions SELECT id,scheduled_at FROM reminder_tasks WHERE id=?",id);
         alerts.scanMissedDoses(BASE);
-
-        assertEquals("PENDING", status(task));
-        assertEquals(0, count("SELECT COUNT(*) FROM reminder_alerts"));
-        assertEquals(0, count("SELECT COUNT(*) FROM medication_records"));
-    }
-
-    /** 已删除计划不参与扫描。 */
-    @Test
-    void deletedPlanSkipped() {
-        jdbc.update("UPDATE medication_plans SET deleted_at=? WHERE id=?", Timestamp.valueOf(BASE), planId);
-        String task = task(BASE.minusMinutes(90), "PENDING", null);
-
+        assertEquals("PENDING",status(id));
+        assertEquals(0,userAlerts(a));
+        assertEquals(0,count("SELECT COUNT(*) FROM medication_records"));
+        jdbc.update("UPDATE reminder_tasks SET scheduled_at=? WHERE id=?",Timestamp.valueOf(BASE.minusHours(1)),id);
         alerts.scanMissedDoses(BASE);
-
-        assertEquals("PENDING", status(task));
-        assertEquals(0, count("SELECT COUNT(*) FROM reminder_alerts"));
-        assertEquals(0, count("SELECT COUNT(*) FROM medication_records"));
-    }
-
-    /** 已 MISSED 的任务即使时间窗口再次覆盖也不重复处理。 */
-    @Test
-    void alreadyMissedNotRescanned() {
-        String task = task(BASE.minusMinutes(90), "PENDING", null);
-
-        alerts.scanMissedDoses(BASE);
-        alerts.scanMissedDoses(BASE.plusHours(2));
-
-        assertEquals("MISSED", status(task));
-        assertEquals(1, count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?", task));
-        assertEquals(1, alerts("MISSED_DOSE_RECORDED", task));
-        assertEquals(0, alerts("MISSED_DOSE_WARNING", task));
+        assertEquals("PENDING",status(id));
+        alerts.scanMissedDoses(BASE.plusMinutes(30));
+        assertEquals("MISSED",status(id));
     }
 }

@@ -33,6 +33,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @Sql("/isolation-schema.sql")
 class AdminAuthorizationTests {
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoleRepository roles;
@@ -51,16 +52,7 @@ class AdminAuthorizationTests {
 
     /** 已登录的普通用户访问管理员路径：403，而不是放行 */
     @Test void normalUserIsForbidden() throws Exception {
-        String body = json.writeValueAsString(Map.of(
-            "username", "authz_" + System.nanoTime(),
-            "password", "passw0rd123",
-            "displayName", "边界测试用户"
-        ));
-        String created = mvc.perform(post("/api/v1/auth/register")
-                .contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isCreated())
-            .andReturn().getResponse().getContentAsString();
-        String token = json.readTree(created).get("accessToken").asText();
+        String token = MemberFixture.create(context, "authz_" + System.nanoTime(), "passw0rd123", "边界测试用户", MemberFixture.phone());
 
         mvc.perform(get("/api/v1/admin/alarms").header("Authorization", "Bearer " + token))
             .andExpect(status().isForbidden())
@@ -69,16 +61,7 @@ class AdminAuthorizationTests {
 
     /** 普通端点不受影响：注册后仍可正常读取自己的信息 */
     @Test void normalUserStillReachesOwnEndpoints() throws Exception {
-        String body = json.writeValueAsString(Map.of(
-            "username", "authz_me_" + System.nanoTime(),
-            "password", "passw0rd123",
-            "displayName", "边界测试用户"
-        ));
-        String created = mvc.perform(post("/api/v1/auth/register")
-                .contentType(MediaType.APPLICATION_JSON).content(body))
-            .andExpect(status().isCreated())
-            .andReturn().getResponse().getContentAsString();
-        String token = json.readTree(created).get("accessToken").asText();
+        String token = MemberFixture.create(context, "authz_" + System.nanoTime(), "passw0rd123", "边界测试用户", MemberFixture.phone());
 
         mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + token))
             .andExpect(status().isOk())

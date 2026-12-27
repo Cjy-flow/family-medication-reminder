@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @AutoConfigureMockMvc
 @Sql("/isolation-schema.sql")
 class PasswordSessionTests {
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoleRepository roles;
@@ -38,20 +39,19 @@ class PasswordSessionTests {
     @MockitoBean MedicationProfileService profiles;
     @MockitoBean PasswordResetService passwordResets;
 
+    private final Map<String, String> phones = new java.util.HashMap<>();
+
     private String register(String username) throws Exception {
         if (!roles.existsById("USER")) roles.save(new Role("USER", "普通用户"));
-        String response = mvc.perform(post("/api/v1/auth/register")
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("username", username,
-                "password", "oldpass123", "displayName", "会话测试"))))
-            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
-        return json.readTree(response).get("accessToken").asText();
+        String phone = MemberFixture.phone();
+        phones.put(username, phone);
+        return MemberFixture.create(context, username, "oldpass123", "会话测试", phone);
     }
 
     private String login(String username, String password) throws Exception {
-        String response = mvc.perform(post("/api/v1/auth/login")
+        String response = mvc.perform(post("/api/v1/auth/login/phone/password")
             .contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("username", username, "password", password))))
+            .content(json.writeValueAsString(Map.of("phone", phones.get(username), "password", password))))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return json.readTree(response).get("accessToken").asText();
     }
@@ -77,8 +77,8 @@ class PasswordSessionTests {
                 .content(json.writeValueAsString(Map.of("currentPassword", "newpass456", "newPassword", "another789"))))
                 .andExpect(status().isUnauthorized());
         }
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("username", username, "password", "oldpass123"))))
+        mvc.perform(post("/api/v1/auth/login/phone/password").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("phone", phones.get(username), "password", "oldpass123"))))
             .andExpect(status().isUnauthorized());
         String fresh = login(username, "newpass456");
         mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + fresh))
@@ -105,13 +105,11 @@ class PasswordSessionTests {
         }
         // 注销即物理删除：账号行不在了，登录只能报"账号不存在"
         assertTrue(users.findByUsername(username).isEmpty());
-        mvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("username", username, "password", "oldpass123"))))
+        mvc.perform(post("/api/v1/auth/login/phone/password").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("phone", phones.get(username), "password", "oldpass123"))))
             .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("ACCOUNT_NOT_FOUND"));
         // 用户名随删除释放，可以用原名重新注册
-        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON)
-            .content(json.writeValueAsString(Map.of("username", username, "password", "newpass123", "displayName", "测试"))))
-            .andExpect(status().isCreated());
+        MemberFixture.create(context, username, "newpass123", "测试", phones.get(username));
         assertTrue(users.findByUsername(username).isPresent());
         mvc.perform(get("/api/v1/me").header("Authorization", "Bearer " + otherAccount))
             .andExpect(status().isOk());
