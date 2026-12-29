@@ -93,7 +93,8 @@
         <button wx:if="{{detail.canEnable}}" class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" data-action="enable" bindtap="manage">开启提醒</button>
         <button wx:if="{{detail.canPause}}" class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" data-action="pause" bindtap="manage">暂停提醒</button>
         <button wx:if="{{detail.canResume}}" class="pl-btn pl-btn--ghost" disabled="{{managing || stockSaving}}" data-action="resume" bindtap="manage">恢复提醒</button>
-        <button wx:if="{{detail.canStop}}" class="pl-btn pl-danger" disabled="{{managing || stockSaving}}" data-action="stop" bindtap="manage">停止提醒</button>
+        <button wx:if="{{detail.canStop && (detail.canPause || detail.canResume)}}" class="pl-btn pl-danger" disabled="{{managing || stockSaving}}" data-action="stopReminder" bindtap="manage">停止提醒</button>
+        <button wx:if="{{detail.canTerminate}}" class="pl-btn pl-danger" disabled="{{managing || stockSaving}}" data-action="stop" bindtap="manage">停止计划</button>
         <button wx:if="{{detail.canWithdraw}}" class="pl-btn pl-danger" disabled="{{managing || stockSaving}}" data-action="withdraw" bindtap="manage">撤回计划</button>
       </view>
       <view class="pl-actions" wx:if="{{canSend}}">

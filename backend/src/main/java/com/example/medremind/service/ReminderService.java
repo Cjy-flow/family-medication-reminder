@@ -65,10 +65,13 @@ public class ReminderService {
     private final JdbcTemplate jdbc;
     private final ReminderAlertService alerts;
     private final PlanInventoryService stock;
+    private final PlanConflictService planConflicts;
 
     public ReminderService(ReminderRepository reminders, MedicationProfileService profiles, AuditService audit,
                            com.fasterxml.jackson.databind.ObjectMapper objectMapper,
-                           ReminderPreferenceService prefs, JdbcTemplate jdbc, ReminderAlertService alerts, PlanInventoryService stock) {
+                           ReminderPreferenceService prefs, JdbcTemplate jdbc, ReminderAlertService alerts,
+                           PlanInventoryService stock, PlanConflictService planConflicts) {
+        this.planConflicts = planConflicts;
         this.stock = stock;
         this.reminders = reminders;
         this.profiles = profiles;
@@ -188,8 +191,8 @@ public class ReminderService {
         if (start == null || start.isBefore(today)) start = today;
         LocalDate end = start.plusDays(spanDays - 1L);
 
-        ReminderRepository.PlanSpan conflict = reminders.findConflictingPlan(req.profileId(), medicine.id(), start, end);
-        if (conflict != null) throw planConflict(conflict);
+        planConflicts.requireNoOverlap(req.profileId(), medicine.id(), medicine.displayName(),
+            start, spanDays, intervalDays, times, null);
 
         String planId = UUID.randomUUID().toString();
         String sourceType = own ? "SELF_OTC" : "GUARDIAN_OTC";
@@ -1346,12 +1349,8 @@ public class ReminderService {
     void applyRevision(User actor, ReminderRepository.PlanRef plan, com.example.medremind.dto.PlanImportDtos.Candidate next) {
         LocalDate start = LocalDate.parse(next.startDate());
         LocalDate end = start.plusDays(next.durationDays()-1L);
-        if (!jdbc.queryForList("""
-                SELECT id FROM medication_plans WHERE profile_id=? AND medicine_id=? AND id<>?
-                  AND status='ACTIVE' AND deleted_at IS NULL AND care_pending=0
-                  AND start_date<=? AND (end_date IS NULL OR end_date>=?) FOR UPDATE
-                """,plan.profileId(),plan.medicineId(),plan.id(),end,start).isEmpty())
-            throw new BusinessException("PLAN_CONFLICT","与同一药品的其他计划重叠，请核对周期",HttpStatus.CONFLICT);
+        planConflicts.requireNoOverlap(plan.profileId(), plan.medicineId(), plan.medicineName(),
+            start, next.durationDays(), next.intervalDays(), normalizeTimes(next.times()), plan.id());
         reminders.updatePlanDosage(plan.id(),next.dosageText());
         jdbc.update("UPDATE medication_plans SET dose_amount=?,dose_unit=? WHERE id=?",
             next.doseAmount(),next.doseAmount()==null?null:next.doseUnit().trim(),plan.id());

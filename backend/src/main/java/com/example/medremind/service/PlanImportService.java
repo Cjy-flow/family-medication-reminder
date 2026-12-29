@@ -34,13 +34,15 @@ public class PlanImportService {
     private final ReminderAlertService alerts;
     private final PlanHistoryRepository history;
     private final ReminderService schedule;
+    private final PlanConflictService planConflicts;
     private static final SecureRandom RANDOM=new SecureRandom();
     public PlanImportService(JdbcTemplate jdbc, MedicationProfileService profiles, ReminderRepository reminders,
                              PlanExtractionClient extraction, ObjectMapper json, AuditService audit, CryptoService crypto,
                              NotificationService notifications, PlanInventoryService stock, ReminderAlertService alerts,
-                             PlanHistoryRepository history, ReminderService schedule) {
+                             PlanHistoryRepository history, ReminderService schedule, PlanConflictService planConflicts) {
         this.history=history;
         this.schedule=schedule;
+        this.planConflicts=planConflicts;
         this.stock=stock; this.alerts=alerts;
         this.jdbc=jdbc; this.profiles=profiles; this.reminders=reminders; this.extraction=extraction; this.json=json; this.audit=audit;
         this.crypto=crypto;
@@ -347,8 +349,10 @@ public class PlanImportService {
         if (base==null || !profile.equals(base.profile())) throw missing();
         var plan=reminders.findPlan(id);
         if (plan==null || !("SELF_OTC".equals(plan.sourceType()) || "GUARDIAN_OTC".equals(plan.sourceType()))) throw missing();
+        boolean authorizedViewer = profiles.hasPermissionForUser(actorId, profile, "VIEW_REMINDERS");
         if (!actorId.equals(base.recipient())
             && !actorId.equals(base.sender())
+            && !authorizedViewer
             && !jdbc.queryForList("SELECT id FROM medication_profiles WHERE id=? AND primary_contact_user_id=? AND owner_user_id IS NULL",
                 profile,actorId).isEmpty()) throw missing();
         if (!base.active() || base.revision()!=revision) throw invalid("原计划已变更或停止，请刷新后核对");
@@ -699,7 +703,8 @@ public class PlanImportService {
             String provider=invite==null?user.getId():invite.get("provider_user_id").toString();
             String medicineId=resolveMedicine(user,p);
             LocalDate start=LocalDate.parse(p.startDate()),end=start.plusDays(p.durationDays()-1L);
-            if(reminders.findConflictingPlan(profileId,medicineId,start,end)!=null) throw new BusinessException("PLAN_CONFLICT","该档案已有同药品的重叠计划，请调整已有计划",HttpStatus.CONFLICT);
+            planConflicts.requireNoOverlap(profileId, medicineId, p.medicineName(),
+                start, p.durationDays(), p.intervalDays(), p.times(), null);
             String planId=UUID.randomUUID().toString();
             String rule=encode(Map.of("times",p.times(),"intervalDays",p.intervalDays(),"durationDays",p.durationDays()));
             String source=invite==null && profiles.isPersonalProfile(user,profileId)?"SELF_OTC":"GUARDIAN_OTC";

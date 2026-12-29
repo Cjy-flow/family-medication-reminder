@@ -17,7 +17,8 @@ require('../miniprogram/pages/plan-code/plan-code')
 
 const target = { id: 'plan-123456', profileId: 'family', revision: 0, recipientId: 'other',
   medicineId: 'catalog', medicineName: '同名药品', recipientName: '接收人', profileName: '测试档案',
-  historyStatus: 'ACTIVE', canManage: true, canWithdraw: true, canStop: true, shared: true,
+  historyStatus: 'ACTIVE', canManage: true, canWithdraw: true, canStop: true, canTerminate: true,
+  canEnableReminder: true, shared: true,
   dosageText: '测试说明', doseAmount: 1, doseUnit: '片', times: ['08:00'], startDate: '2027-01-01',
   durationDays: 10, intervalDays: 1, endDate: '2027-01-10', pendingChanges: 0 }
 function setData(data, cb) { Object.assign(this.data, data); if (cb) cb() }
@@ -98,19 +99,18 @@ test('撤回确认范围、取消、重复点击、异常返回和无权限', as
   assert.equal(modal(), prompt)
 })
 
-test('停止需确认并明确提示不代表停止用药，失败不显示成功，成功后才刷新', async () => {
+test('停止提醒需确认并明确提示不代表停止用药，失败不显示成功，成功后才刷新', async () => {
   const { page, modal, toasts } = await setup()
   let calls = 0, refresh = 0
   page.load = () => { refresh++; return Promise.resolve() }
-  api.planAction = async (id, action, payload) => {
+  api.stopPlanReminder = async (id, profileId) => {
     calls++
     assert.equal(id, target.id)
-    assert.equal(action, 'stop')
-    assert.deepEqual(payload, { recipientId: 'other', profileId: 'family', revision: 0 })
+    assert.equal(profileId, 'family')
     if (calls === 1) throw new Error('网络不可用')
-    return { id: target.id, status: 'STOPPED' }
+    return { planId: target.id, reminderEnabled: false }
   }
-  page.manage(event({ action: 'stop' }))
+  page.manage(event({ action: 'stopReminder' }))
   const prompt = modal()
   assert.ok(prompt.content.includes('不代表停止用药'))
   await prompt.success({ confirm: true })
@@ -119,12 +119,53 @@ test('停止需确认并明确提示不代表停止用药，失败不显示成�
   assert.deepEqual(toasts, [])
   assert.equal(page.data.stockError, '网络不可用')
   assert.equal(refresh, 0)
-  page.manage(event({ action: 'stop' }))
+  page.manage(event({ action: 'stopReminder' }))
   await modal().success({ confirm: true })
   await tick()
   assert.equal(calls, 2)
-  assert.deepEqual(toasts, ['已停止'])
+  assert.deepEqual(toasts, ['已停止提醒'])
   assert.equal(refresh, 1)
+})
+
+test('已保存尚未执行的计划可停止执行，提示不再执行且保留历史', async () => {
+  const { page, modal, toasts } = await setup()
+  let refresh = 0
+  page.load = () => { refresh++; return Promise.resolve() }
+  page.data.detail = { ...page.data.detail, historyStatus: 'DISABLED', canStop: true, canTerminate: true }
+  let calls = 0
+  api.planAction = async (id, action, payload) => {
+    calls++
+    assert.equal(id, target.id)
+    assert.equal(action, 'stop')
+    assert.deepEqual(payload, { recipientId: 'other', profileId: 'family', revision: 0 })
+    return { id: target.id, status: 'STOPPED' }
+  }
+  page.manage(event({ action: 'stop' }))
+  const prompt = modal()
+  assert.ok(prompt.title.includes('停止计划'))
+  assert.ok(prompt.content.includes('尚未开始执行'))
+  assert.ok(prompt.content.includes('历史记录保留'))
+  await prompt.success({ confirm: true })
+  await tick()
+  assert.equal(calls, 1)
+  assert.deepEqual(toasts, ['计划已停止'])
+  assert.equal(refresh, 1)
+})
+
+test('照护人只有提醒控制权限时也能暂停或恢复，编辑按钮仍按编辑权限显示', async () => {
+  const { page } = await setup()
+  api.getPlanHistory = async id => ({ ...target, id, canManage: false, canEditMedicine: false,
+    canEditSchedule: false, canStop: true, canEnableReminder: true, canTerminate: false })
+  page.data.detailId = ''
+  await page.openDetail(event({ id: target.id }))
+  assert.equal(page.data.detail.canPause, true)
+  assert.equal(page.data.detail.canResume, false)
+  assert.equal(page.data.detail.canEdit, false)
+  page.data.detailId = ''
+  api.getPlanHistory = async id => ({ ...target, id, historyStatus: 'PAUSED', canManage: false,
+    canStop: true, canEnableReminder: true, canTerminate: false })
+  await page.openDetail(event({ id: target.id }))
+  assert.equal(page.data.detail.canResume, true)
 })
 
 test('补充和替换均交给原录入助手，确认请求绑定原档案和指定版本，重试复用草稿', async () => {

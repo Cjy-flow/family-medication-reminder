@@ -59,6 +59,12 @@ function decorateDraft(draft) {
   }
 }
 
+function localToday() {
+  const now = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
+}
+
 function decorate(item) {
   const times = item.times || []
   const interval = Number(item.intervalDays || 1)
@@ -66,6 +72,12 @@ function decorate(item) {
   const cycle = []
   if (duration > 0) cycle.push('共 ' + duration + ' 天')
   if (interval > 1) cycle.push('每 ' + interval + ' 天一次')
+  const editableStatus = ['DISABLED', 'PAUSED', 'ACTIVE']
+  // 暂停/恢复/停止提醒按服务端「提醒控制」权限显示，不再被编辑权限连带限制；
+  // 永久停止用于「已保存但尚未开始执行」的计划，需要独立的 DELETE_OWN_REMINDER 授权。
+  const canControl = item.canStop === true || (item.canStop === undefined && item.canManage)
+  const beforeStart = !!item.startDate && item.startDate > localToday()
+  const notStarted = item.historyStatus === 'DISABLED' || beforeStart
   return Object.assign({}, item, {
     key: item.id,
     statusCls: STATUS_CLASS[item.historyStatus] || 'tag--gray',
@@ -73,14 +85,14 @@ function decorate(item) {
     periodText: (item.startDate || '—') + ' 至 ' + (item.endDate || '—'),
     cycleText: cycle.join(' · '),
     dosageLine: item.dosageText || item.frequencyText || '未记录用法用量',
-    // 只读视角（照护人查看被照护人的档案）不提供开启/恢复：写操作仍须档案本人的授权接口
     stockText: item.mixedUnits ? '多种库存单位，分开统计' : (item.remainingQuantity == null ? '库存未知，请补录' :
       '登记剩余 ' + item.remainingQuantity + ' ' + item.quantityUnit) +
       (item.expiryDate ? ' · 最早到期 ' + item.expiryDate : Number(item.remainingQuantity) === 0 && item.remainingQuantity != null ? '' : ' · 有效期待补录'),
-    canEnable: item.canManage && item.canEnableReminder !== false && item.historyStatus === 'DISABLED',
-    canResume: item.canManage && item.historyStatus === 'PAUSED',
-    canPause: item.canManage && item.historyStatus === 'ACTIVE',
-    canEditTimes: item.canManage && ['DISABLED', 'PAUSED', 'ACTIVE'].includes(item.historyStatus)
+    canEnable: item.canEnableReminder === true && item.historyStatus === 'DISABLED',
+    canResume: canControl && item.historyStatus === 'PAUSED',
+    canPause: canControl && item.historyStatus === 'ACTIVE',
+    canEditTimes: item.canManage && editableStatus.includes(item.historyStatus),
+    canTerminate: item.canTerminate === true && editableStatus.includes(item.historyStatus) && notStarted
   })
 }
 
@@ -408,7 +420,8 @@ require('../../utils/care-mode').register({
       enable: [d.canEnable, '开启提醒', name + '将从之后的服药时点开始提醒。'],
       pause: [d.canPause, '暂停提醒', '仅暂停' + name + '后续提醒，保留已有服药记录。'],
       resume: [d.canResume, '恢复提醒', name + '将从之后的安排继续，暂停期间不补发、不记漏服。'],
-      stop: [d.canStop, '停止提醒', '取消' + name + '后续提醒，保留服药记录。停止的是小程序提醒，不代表停止用药。'],
+      stopReminder: [d.canStop && d.historyStatus !== 'DISABLED', '停止提醒', '取消' + name + '后续提醒，保留计划与服药记录。停止的是小程序提醒，不代表停止用药；之后可在计划详情重新开启。'],
+      stop: [d.canTerminate && d.historyStatus !== 'ENDED' && d.historyStatus !== 'STOPPED', '停止计划', '该计划尚未开始执行，停止后将不再执行，未来待服安排作废，历史记录保留。停止的是小程序计划，不代表停止用药。'],
       withdraw: [d.canWithdraw, '撤回已发送计划', '接收人 ' + d.recipientName + '，档案「' + d.profileName +
         '」，计划' + name + '（' + d.periodText + '，编号尾号 ' + d.id.slice(-6) +
         '）。仅取消该接收人的本计划后续提醒并通知对方。保留历史、档案和授权。停止的是小程序提醒，不代表停止用药。']
@@ -419,13 +432,17 @@ require('../../utils/care-mode').register({
       this.setData({ managing: true, stockError: '' })
       try {
         const end = action === 'stop' || action === 'withdraw'
-        const result = end ? await api.planAction(d.id, action, {
-          profileId: this.profileId, revision: d.revision, recipientId: d.recipientId
-        }) : await ({ pause: api.pausePlan, resume: api.resumePlan, enable: api.enablePlan }[action])(d.id, this.profileId)
-        if (!result || (end ? result.id !== d.id || result.status !== (action === 'stop' ? 'STOPPED' : 'WITHDRAWN')
-          : result.planId !== d.id)) throw new Error('未确认处理结果，请刷新核对')
+        const result = action === 'stopReminder'
+          ? await api.stopPlanReminder(d.id, this.profileId)
+          : end ? await api.planAction(d.id, action, {
+              profileId: this.profileId, revision: d.revision, recipientId: d.recipientId
+            }) : await ({ pause: api.pausePlan, resume: api.resumePlan, enable: api.enablePlan }[action])(d.id, this.profileId)
+        if (!result || (action === 'stopReminder'
+          ? result.planId !== d.id || result.reminderEnabled !== false
+          : end ? result.id !== d.id || result.status !== (action === 'stop' ? 'STOPPED' : 'WITHDRAWN')
+            : result.planId !== d.id)) throw new Error('未确认处理结果，请刷新核对')
         this.setData({ managing: false, enabledHere: action === 'enable' })
-        wx.showToast({ title: { enable: '提醒已开启', pause: '已暂停', resume: '已恢复', stop: '已停止', withdraw: '已撤回' }[action] })
+        wx.showToast({ title: { enable: '提醒已开启', pause: '已暂停', resume: '已恢复', stopReminder: '已停止提醒', stop: '计划已停止', withdraw: '已撤回' }[action] })
         await this.load(false)
       } catch (err) {
         this.setData({ managing: false, stockError: err.message || '操作失败，请刷新后重试' })

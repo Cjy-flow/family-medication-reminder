@@ -90,6 +90,9 @@ const lookupBarcode = (code) =>
   request({ url: '/medicines/barcode/' + encodeURIComponent(code) })
 /** 当前档案在服药品的相互作用与过敏冲突核对 */
 const checkInteractions = () => request({ url: '/medicines/interactions' })
+/** 保存/发送计划前按具体服药时刻预检：同周期重复、药效冲突、跨周期同药间隔与换药衔接作用 */
+const checkPlanConflicts = (data) =>
+  request({ url: '/reminders/plan-conflicts/check', method: 'POST', data })
 
 /* ---------- 统计与预警 ---------- */
 const getAnnouncements = () => request({ url: '/announcements', silent: true })
@@ -211,6 +214,9 @@ const resumePlan = (planId, profileId) =>
 /** 开启保存时未启用提醒的计划：按计划规则排期，已过去的时刻记为跳过 */
 const enablePlan = (planId, profileId) =>
   request({ url: '/reminders/plans/' + encodeURIComponent(planId) + '/enable' + (profileId ? '?profileId=' + encodeURIComponent(profileId) : ''), method: 'POST' })
+/** 紧急停止本计划后续提醒（保留计划与历史，可重新开启） */
+const stopPlanReminder = (planId, profileId) =>
+  request({ url: '/reminders/plans/' + encodeURIComponent(planId) + '/stop-reminder' + (profileId ? '?profileId=' + encodeURIComponent(profileId) : ''), method: 'POST' })
 
 /* ---------- 用药计划列表 ---------- */
 /** profileId 必填；status 取 PLANS / ACTIVE / DISABLED / PAUSED / ENDED / STOPPED / DELETED */
@@ -336,6 +342,7 @@ module.exports = {
   listMedicines,
   lookupBarcode,
   checkInteractions,
+  checkPlanConflicts,
   getAnnouncements,
   getStatistics,
   getExpiring,
@@ -368,6 +375,7 @@ module.exports = {
   pausePlan,
   resumePlan,
   enablePlan,
+  stopPlanReminder,
   planAction, planGrant,
   listPlanHistory,
   getPlanHistory,

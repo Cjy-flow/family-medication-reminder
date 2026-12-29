@@ -1,4 +1,5 @@
 const api = require('../../utils/api')
+const planConflict = require('../../utils/plan-conflict')
 
 function parseTimes(text) {
   const parts = String(text || '').split(/[,，、\s]+/).filter(Boolean)
@@ -109,6 +110,25 @@ require('../../utils/care-mode').register({
     }
     this.setData({ managing: true, stockError: '' })
     try {
+      let check = { conflicts: [], warnings: [] }
+      if (typeof api.checkPlanConflicts === 'function') {
+        check = await api.checkPlanConflicts({ profileId: this.profileId, excludePlanId: d.id, plans: [plan] })
+      }
+      const summary = planConflict.summarize(check)
+      if (summary.blocked) {
+        this.setData({ managing: false, stockError: summary.content })
+        return
+      }
+      if (!summary.empty) {
+        const proceed = await new Promise((resolve) => wx.showModal({
+          title: summary.title, content: summary.content, confirmText: summary.confirmText, cancelText: '返回修改',
+          success: res => resolve(!!res.confirm), fail: () => resolve(false)
+        }))
+        if (!proceed) {
+          this.setData({ managing: false })
+          return
+        }
+      }
       const result = await api.planAction(d.id, 'revision', { profileId: this.profileId, revision: d.revision, plan })
       if (!result || result.id !== d.id || typeof result.pending !== 'boolean') throw new Error('未确认保存结果，请刷新核对')
       this.setData({ revisionForm: null, managing: false })

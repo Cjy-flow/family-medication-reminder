@@ -925,7 +925,8 @@ class CareRequestPlanShareTests {
         grantPublished("EDIT_OWN_REMINDER",true);
         String code=publishAnother(id);
         String other=receivePublished(publishAnother(null));
-        jdbc.update("UPDATE medication_plans SET start_date=? WHERE id=?",LocalDate.now(),other);
+        jdbc.update("UPDATE medication_plans SET start_date=?, end_date=? WHERE id=?",
+            LocalDate.now().plusDays(1),LocalDate.now().plusDays(2),other);
         mvc.perform(post("/api/v1/plan-invitations/"+code+"/accept").header("Authorization",token(liDaYe))
             .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("confirmed",true,"profileId",profileId))))
             .andExpect(status().isConflict());

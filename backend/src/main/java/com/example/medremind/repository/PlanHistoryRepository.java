@@ -83,6 +83,8 @@ public class PlanHistoryRepository {
         item.put("canEditSchedule",eligible && canEditSchedule);
         item.put("canManage",eligible && (canEditMedicine || canEditSchedule));
         item.put("canStop",eligible && canControlReminder);
+        // 永久停止已保存但尚未执行的计划需要 DELETE_OWN_REMINDER，与日常暂停/停止提醒分开
+        item.put("canTerminate",eligible && canDelete);
         item.put("canWithdraw",eligible && canDelete && sender);
         if (sender) {
             item.put("recipientName",row.get("recipientName"));

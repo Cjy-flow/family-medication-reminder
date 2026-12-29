@@ -1,6 +1,7 @@
 const api = require('../../utils/api')
 const audio = require('../../utils/audio')
 const recorderHub = require('../../utils/recorder')
+const planConflict = require('../../utils/plan-conflict')
 
 const app = getApp()
 
@@ -1562,15 +1563,42 @@ Component({
         ? '将在「' + destination + '」创建 ' + plans.length + ' 个用药计划，并开启该档案的提醒。请核对药名、用量、疗程和时间。'
         : '将在「' + destination + '」保存 ' + plans.length + ' 个用药计划，暂不开启提醒。'
 
-    wx.showModal({
-      title: '核对并确认',
-      content: content + (old ? ' 将替换「' + old.label + '」。确认前原计划照常执行，确认后取消原计划后续提醒。' :
-        sendToFamily ? ' 补充计划，保留旧计划。' : ''),
-      confirmText: sendToFamily ? '发送' : '确认保存',
-      success: (res) => {
-        if (res.confirm) this.doConfirm(plans)
-      }
+    const confirmContent = content + (old ? ' 将替换「' + old.label + '」。确认前原计划照常执行，确认后取消原计划后续提醒。' :
+      sendToFamily ? ' 补充计划，保留旧计划。' : '')
+    const confirmTextValue = sendToFamily ? '发送' : '确认保存'
+    const confirmSave = (title, body, confirmText, cancelText) => wx.showModal({
+      title, content: body, confirmText, cancelText: cancelText || '取消',
+      success: (res) => { if (res.confirm) this.doConfirm(plans) }
     })
+
+    // 冲突预检失败时不放行保存；这是保存前最后一道提醒，不能静默跳过。
+    const checkProfileId = family ? this.data.targetProfileId : this.data.profileId
+    if (typeof api.checkPlanConflicts === 'function') {
+      if (this._conflictChecking) return
+      this._conflictChecking = true
+      return api.checkPlanConflicts({
+        profileId: checkProfileId,
+        excludePlanId: old ? old.id : null,
+        plans
+      }).then((result) => {
+        this._conflictChecking = false
+        const summary = planConflict.summarize(result)
+        if (summary.blocked) {
+          return wx.showModal({
+            title: summary.title, content: summary.content, showCancel: false, confirmText: summary.confirmText
+          })
+        }
+        if (!summary.empty) {
+          return confirmSave(summary.title, planConflict.appendTo(confirmContent, result),
+            summary.confirmText, '返回修改')
+        }
+        return confirmSave('核对并确认', confirmContent, confirmTextValue)
+      }).catch((err) => {
+        this._conflictChecking = false
+        wx.showToast({ title: err.message || '冲突检查失败，请稍后重试', icon: 'none' })
+      })
+    }
+    return confirmSave('核对并确认', confirmContent, confirmTextValue)
   },
 
   doConfirm(plans) {

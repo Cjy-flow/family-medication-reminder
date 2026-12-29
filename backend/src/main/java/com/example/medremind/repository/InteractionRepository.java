@@ -53,7 +53,7 @@ public class InteractionRepository {
               FROM medicine_interactions i
               JOIN medicines m ON m.id = i.medicine_id
              WHERE i.status = 'ACTIVE' AND i.medicine_id IN (%s)
-             ORDER BY FIELD(i.risk_level, 'HIGH', 'MEDIUM', 'LOW'), m.display_name
+             ORDER BY CASE i.risk_level WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 WHEN 'LOW' THEN 2 ELSE 3 END, m.display_name
             """.formatted(placeholders);
         return jdbc.query(sql, (rs, index) -> new InteractionRow(
             rs.getString("id"), rs.getString("medicine_id"), rs.getString("display_name"),
@@ -69,7 +69,7 @@ public class InteractionRepository {
               FROM medicine_interactions i
               JOIN medicines m ON m.id = i.medicine_id
              WHERE i.medicine_id = ? AND i.status = 'ACTIVE'
-             ORDER BY FIELD(i.risk_level, 'HIGH', 'MEDIUM', 'LOW'), i.interacting_generic
+             ORDER BY CASE i.risk_level WHEN 'HIGH' THEN 0 WHEN 'MEDIUM' THEN 1 WHEN 'LOW' THEN 2 ELSE 3 END, i.interacting_generic
             """, (rs, index) -> new InteractionRow(
             rs.getString("id"), rs.getString("medicine_id"), rs.getString("display_name"),
             rs.getString("interacting_generic"), rs.getString("risk_level"),
