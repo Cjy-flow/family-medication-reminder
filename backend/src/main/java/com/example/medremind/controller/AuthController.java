@@ -112,6 +112,11 @@ public class AuthController {
     @PostMapping("/auth/logout") @ResponseStatus(HttpStatus.NO_CONTENT) public void logout() { /* 第二阶段刷新令牌撤销表启用后实现 */ }
     @GetMapping("/me") public CurrentUserResponse me(@AuthenticationPrincipal User user) { return auth.current(user); }
 
+    @GetMapping("/me/account-closure")
+    public java.util.Map<String, Object> accountClosure(@AuthenticationPrincipal User user) {
+        return auth.accountClosure(user);
+    }
+
     @PostMapping("/me/close-account")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void closeAccount(@AuthenticationPrincipal User user, @Valid @RequestBody CloseAccountRequest req) {

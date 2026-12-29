@@ -28,10 +28,11 @@ import java.util.*;
 @Service
 public class FamilyService {
 
-    /** 与 care_authorizations.permission_code 的 CHECK 约束保持一致 */
-    private static final Set<String> PERMISSION_CODES = Set.of(
-        "VIEW_PROFILE", "VIEW_REMINDERS", "ADD_OTC_REMINDER", "EDIT_OWN_REMINDER",
-        "DELETE_OWN_REMINDER", "CONFIRM_MEDICATION", "VIEW_MEDICATION_RECORDS", "MANAGE_EMERGENCY_CONTACT");
+    /** 允许接收的旧授权码 + 本次细化的结构化权限码（库表 CHECK 仅约束旧表） */
+    private static final Set<String> PERMISSION_CODES = new LinkedHashSet<>() {{
+        addAll(CarePermissionService.LEGACY_CODES);
+        addAll(CarePermissionService.GRANULAR_CODES);
+    }};
 
     /**
      * 接受邀请后默认授予的两项。
@@ -90,8 +91,10 @@ public class FamilyService {
         rows = rows.stream().filter(row -> profiles.isOwnProfile(user, row.profileId())
             || user.getId().equals(row.relatedUserId())).toList();
         Map<String, List<String>> codes = new HashMap<>();
-        family.findAuthorizationCodesOf(rows.stream().map(RelationRow::id).toList())
-            .forEach(pair -> codes.computeIfAbsent(pair[0], key -> new ArrayList<>()).add(pair[1]));
+        for (RelationRow row : rows) {
+            codes.put(row.id(), "ACTIVE".equals(row.status())
+                ? profiles.activePermissionCodes(row.profileId(), row.relatedUserId()) : List.of());
+        }
 
         return rows.stream()
             .map(row -> toRelation(row, codes.getOrDefault(row.id(), List.of()), user))
@@ -587,19 +590,80 @@ public class FamilyService {
 
     @Transactional
     public FamilyDtos.RelationView planGrant(User user,String id,String code,boolean enabled) {
-        if (!Set.of("EDIT_OWN_REMINDER","DELETE_OWN_REMINDER","CONFIRM_MEDICATION").contains(code))
+        if (!PERMISSION_CODES.contains(code))
             throw new BusinessException("INVALID_PERMISSION_CODE","权限项不匹配",HttpStatus.BAD_REQUEST);
-        var relation=requireRelation(id);
-        /*
-         * 这三项授权开关只在照护人自己的账号上展示（被照护人多为老人，避免误关）：
-         * 因此除了档案本人/主要联系人，也允许这条关系的照护人本人（related_user_id）
-         * 调整自己能做什么；其他人仍然必须是档案管理者。关系必须处于生效状态。
-         */
-        if (!user.getId().equals(relation.relatedUserId())) requireProfileManager(user,relation.profileId());
-        if (!family.lockActiveRelation(id)) throw new BusinessException("RELATION_INACTIVE","授权关系已失效",HttpStatus.CONFLICT);
-        family.setPlanGrant(id,code,enabled,user.getId());
+        RelationRow relation = requireRelation(id);
+        if (!family.lockActiveRelation(id)) {
+            throw new BusinessException("RELATION_INACTIVE","授权关系已失效",HttpStatus.CONFLICT);
+        }
+        boolean caregiver = user.getId().equals(relation.relatedUserId());
+        boolean manager = profiles.isOwnProfile(user, relation.profileId());
+        if (!caregiver && !manager) {
+            throw new BusinessException("FORBIDDEN","只有档案本人或该关系的照护人可以调整这项授权",HttpStatus.FORBIDDEN);
+        }
+        if (caregiver) {
+            /*
+             * 照护人不得自行授予或扩大权限：开启必须由被照护人（档案本人）在授权页操作。
+             * 照护人可以主动关闭自己已有的权限（包括旧自授权留下的历史行，关闭时一并撤销）。
+             */
+            if (enabled) {
+                throw new BusinessException("SELF_GRANT_FORBIDDEN",
+                    "照护人不能自行授予或扩大自身权限，请由被照护人在「家庭与照护授权」中开启", HttpStatus.FORBIDDEN);
+            }
+            if ("EDIT_OWN_REMINDER".equals(code)) {
+                family.setPlanGrant(id, code, false, user.getId());
+                for (String expanded : CarePermissionService.LEGACY_EDIT_EXPANSION) {
+                    family.setPermissionGrant(id, relation.relatedUserId(), expanded, false, user.getId());
+                }
+            } else if (CarePermissionService.GRANULAR_CODES.contains(code)) {
+                family.setPermissionGrant(id, relation.relatedUserId(), code, false, user.getId());
+            } else {
+                family.setPlanGrant(id, code, false, user.getId());
+            }
+            audit.record(user,"PLAN_AUTHORIZATION","照护授权",id,"SUCCESS",Map.of("code",code,"enabled",false,"selfRevoke",true));
+            return toRelation(relation, profiles.activePermissionCodes(relation.profileId(), relation.relatedUserId()), user);
+        }
+
+        if ("EDIT_OWN_REMINDER".equals(code)) {
+            // 兼容历史入口：EDIT_OWN_REMINDER 展开为三项结构化权限，但不再作为实际判定码
+            family.setPlanGrant(id, code, enabled, user.getId());
+            for (String expanded : CarePermissionService.LEGACY_EDIT_EXPANSION) {
+                family.setPermissionGrant(id, relation.relatedUserId(), expanded, enabled, user.getId());
+            }
+        } else if (CarePermissionService.GRANULAR_CODES.contains(code)) {
+            family.setPermissionGrant(id, relation.relatedUserId(), code, enabled, user.getId());
+        } else {
+            family.setPlanGrant(id, code, enabled, user.getId());
+        }
         audit.record(user,"PLAN_AUTHORIZATION","照护授权",id,"SUCCESS",Map.of("code",code,"enabled",enabled));
-        return toRelation(relation,family.findAuthorizationCodes(id),user);
+        return toRelation(relation, profiles.activePermissionCodes(relation.profileId(), relation.relatedUserId()), user);
+    }
+
+    /**
+     * 照护人逐项允许/收回「被照护人自行修改某一项」的例外授权。
+     *
+     * 方向与 planGrant 相反：授权人是照护人，受益人是档案本人；只有处于该关系的照护人
+     * 可以操作，且不能借此修改照护人自己的权限。每项独立落库，收回立即生效。
+     */
+    @Transactional
+    public FamilyDtos.RelationView selfEditPermission(User user, String id, String code, boolean enabled) {
+        if (!CarePermissionService.SELF_EDIT_CODES.contains(code)) {
+            throw new BusinessException("INVALID_PERMISSION_CODE", "权限项不匹配", HttpStatus.BAD_REQUEST);
+        }
+        RelationRow relation = requireRelation(id);
+        if (!user.getId().equals(relation.relatedUserId())) {
+            throw new BusinessException("FORBIDDEN", "只有该关系的照护人可以设置档案本人的自修改授权",
+                HttpStatus.FORBIDDEN);
+        }
+        if (!family.lockActiveRelation(id)) {
+            throw new BusinessException("RELATION_INACTIVE", "授权关系已失效", HttpStatus.CONFLICT);
+        }
+        String ownerId = family.findProfileOwnerId(relation.profileId());
+        if (ownerId == null) throw new BusinessException("RELATION_INACTIVE", "档案归属不存在", HttpStatus.CONFLICT);
+        family.setPermissionGrant(id, ownerId, code, enabled, user.getId());
+        audit.record(user, "SELF_EDIT_AUTHORIZATION", "照护授权", id, "SUCCESS",
+            Map.of("code", code, "enabled", enabled));
+        return toRelation(relation, profiles.activePermissionCodes(relation.profileId(), relation.relatedUserId()), user);
     }
 
     @Transactional
@@ -607,28 +671,41 @@ public class FamilyService {
                                                        FamilyDtos.UpdateAuthorizationsRequest req) {
         RelationRow relation = requireRelation(relationId);
         requireProfileManager(user, relation.profileId());
+        if (user.getId().equals(relation.relatedUserId())) {
+            throw new BusinessException("SELF_GRANT_FORBIDDEN", "照护人不能自行调整或扩大自身权限", HttpStatus.FORBIDDEN);
+        }
+        if (!family.lockActiveRelation(relationId)) {
+            throw new BusinessException("RELATION_INACTIVE", "授权关系已失效", HttpStatus.CONFLICT);
+        }
 
-        List<String> codes = req == null || req.authorizations() == null
+        List<String> submitted = req == null || req.authorizations() == null
             ? List.of()
             : req.authorizations().stream().filter(Objects::nonNull).distinct().toList();
 
-        List<String> invalid = codes.stream().filter(code -> !PERMISSION_CODES.contains(code)).toList();
+        List<String> invalid = submitted.stream().filter(code -> !PERMISSION_CODES.contains(code)).toList();
         if (!invalid.isEmpty()) {
-            /*
-             * 前端选项里有一个 EDIT_PROFILE_INFO，而库表的 CHECK 不认它。
-             * 在这里明确报出非法项，而不是让数据库抛 500：前者能直接指出是哪一项不合法，
-             * 后者只会告诉调用方"服务器错误"，也顺带把"前端选项与权限表不一致"这件事暴露出来。
-             */
             throw new BusinessException("INVALID_PERMISSION_CODE",
                 "不支持的权限项：" + String.join("、", invalid), HttpStatus.BAD_REQUEST);
         }
-
-        family.replaceAuthorizations(relationId, codes, user.getId());
+        List<String> oldCodes = new ArrayList<>();
+        List<String> granular = new ArrayList<>();
+        for (String code : submitted) {
+            if (CarePermissionService.LEGACY_CODES.contains(code)) oldCodes.add(code);
+            if (CarePermissionService.GRANULAR_CODES.contains(code)) granular.add(code);
+            if ("EDIT_OWN_REMINDER".equals(code)) {
+                for (String expanded : CarePermissionService.LEGACY_EDIT_EXPANSION) {
+                    if (!granular.contains(expanded)) granular.add(expanded);
+                }
+            }
+        }
+        family.replaceAuthorizations(relationId, oldCodes, user.getId());
+        family.replacePermissionGrants(relationId, relation.relatedUserId(), granular, user.getId());
         audit.record(user, "FAMILY_AUTHORIZATION_UPDATE", "照护授权", relationId, "SUCCESS",
             Map.of("profileId", relation.profileId(), "relatedUserName", relation.relatedUserName(),
-                "authorizations", codes));
+                "authorizations", submitted));
 
-        return toRelation(family.findRelation(relationId), family.findAuthorizationCodes(relationId), user);
+        return toRelation(family.findRelation(relationId),
+            profiles.activePermissionCodes(relation.profileId(), relation.relatedUserId()), user);
     }
 
     /**
@@ -725,10 +802,11 @@ public class FamilyService {
         List<FamilyDtos.SentPlanView> sentPlans = "CAREGIVER".equals(myRole) && row.profileId() != null
             ? family.findSentPlans(user.getId(), row.profileId(), 5).stream().map(this::toSentPlan).toList()
             : List.of();
+        List<String> selfEditPermissions = "ACTIVE".equals(row.status()) ? family.findSelfEditCodes(row.id()) : List.of();
         return new FamilyDtos.RelationView(row.id(), row.profileId(), row.relatedUserId(), row.relatedUserName(),
             row.relationType(), row.status(), row.confirmedAt(), codes, row.profileName(),
             myRole, row.relatedUserPhoneMasked(), row.profilePersonName(), row.profileType(),
-            row.profileDependentRelation(), row.profileGender(), sentPlans);
+            row.profileDependentRelation(), row.profileGender(), sentPlans, selfEditPermissions);
     }
 
     /** 把一份邀请行转成关系卡上的计划条目；只取药名与状态，不下发完整候选 */

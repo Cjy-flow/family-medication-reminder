@@ -1,4 +1,17 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view class="page">
+  <view wx:if="{{!care.enabled}}" class="section-title">关怀模式</view>
+  <view wx:if="{{!care.enabled}}" class="card care-switch-card">
+    <view class="between field care-switch-row">
+      <view class="care-switch-copy">
+        <text class="field-label">关怀模式</text>
+        <text class="field-desc">大字、简明、可朗读，适合长辈使用</text>
+      </view>
+      <switch checked="{{careSwitch}}" bindchange="toggleCare" />
+    </view>
+  </view>
   <view wx:if="{{loadFailed}}" class="save-hint pending" bindtap="loadPreferences">预警设置加载失败，点此重试</view>
   <view wx:elif="{{!ready}}" class="save-hint">正在读取预警设置…</view>
   <view wx:else class="save-hint {{dirty ? 'pending' : ''}}">
@@ -44,6 +57,69 @@
     <view class="between field"><text class="field-label">自动播报 AI 回复</text><switch checked="{{autoSpeak}}" bindchange="changeVoice"/></view>
     <text class="field-desc">与小窗喇叭同步，只朗读新生成的回复。语音在本系统服务器本地生成。</text>
   </view>
+
+  <view class="section-title">账号与安全</view>
+  <view class="card menu">
+    <view class="menu-item" bindtap="goRealName">
+      <view class="menu-icon menu-icon--mint">实</view>
+      <text class="menu-text">实名认证</text>
+      <text class="menu-status menu-status--{{user.realNameStatus}}">{{realNameText}}</text>
+      <text class="menu-arrow">›</text>
+    </view>
+    <view class="menu-item" bindtap="openPassword">
+      <view class="menu-icon menu-icon--blue">密</view>
+      <text class="menu-text">{{pwdLabel}}</text>
+      <text class="menu-status {{pwdStatusClass}}">{{pwdStatusText}}</text>
+      <text class="menu-arrow">›</text>
+    </view>
+  </view>
+
+  <view class="section-title">其他</view>
+  <view class="card menu">
+    <view class="menu-item" bindtap="about">
+      <view class="menu-icon menu-icon--gray">关</view>
+      <text class="menu-text">关于系统</text>
+      <text class="menu-arrow">›</text>
+    </view>
+  </view>
+
+  <button class="btn btn--ghost logout {{reserveOrb ? 'ai-orb-space' : ''}}" bindtap="logout" disabled="{{busy}}">退出登录</button>
+  <view class="version">家庭用药智能问答提醒系统 · 小程序端 v0.1.0</view>
+
+  <view wx:if="{{showPassword}}" class="mask" bindtap="closePassword"></view>
+  <view wx:if="{{showPassword}}" class="sheet pwd-sheet">
+    <view class="sheet-head">
+      <text class="sheet-title">{{pwdMode === 'set' ? '设置登录密码' : '修改密码'}}</text>
+      <text class="sheet-close" bindtap="closePassword">关闭</text>
+    </view>
+
+    <block wx:if="{{pwdMode === 'set'}}">
+      <text class="sheet-field-label">绑定手机号</text>
+      <view class="pwd-field pwd-field--readonly">{{user.phoneMasked || '未绑定手机号'}}</view>
+
+      <text class="sheet-field-label">短信验证码</text>
+      <view class="code-row">
+        <input class="pwd-field code-input" type="number" maxlength="6" value="{{smsCode}}" bindinput="onSmsInput" cursor-spacing="24" placeholder="6 位验证码" placeholder-class="field-ph" />
+        <button class="code-btn" bindtap="sendPasswordCode" loading="{{smsSending}}" disabled="{{smsLeft > 0 || smsSending}}">{{smsLeft > 0 ? smsLeft + 's' : '获取验证码'}}</button>
+      </view>
+      <text wx:if="{{demoCode}}" class="sheet-tip">演示环境验证码 {{demoCode}} 已自动填入。</text>
+    </block>
+
+    <block wx:else>
+      <text class="sheet-field-label">当前密码</text>
+      <input class="pwd-field" password value="{{pwd.currentPassword}}" data-key="currentPassword" bindinput="onPwdInput" cursor-spacing="24" placeholder="请输入当前密码" placeholder-class="field-ph" />
+    </block>
+
+    <text class="sheet-field-label">新密码</text>
+    <input class="pwd-field" password value="{{pwd.newPassword}}" data-key="newPassword" bindinput="onPwdInput" cursor-spacing="24" placeholder="8 至 72 位" placeholder-class="field-ph" />
+
+    <text class="sheet-field-label">确认新密码</text>
+    <input class="pwd-field" password value="{{pwd.confirmPassword}}" data-key="confirmPassword" bindinput="onPwdInput" cursor-spacing="24" placeholder="再次输入新密码" placeholder-class="field-ph" />
+
+    <button class="sheet-btn {{reserveOrb ? 'ai-orb-space' : ''}}" bindtap="submitPassword" loading="{{busy}}" disabled="{{busy}}">{{pwdMode === 'set' ? '设置密码' : '保存新密码'}}</button>
+    <text class="sheet-tip">{{pwdMode === 'set' ? '设置后可用「手机号 + 新密码」登录，也可继续用短信验证码登录。' : '保存后需要重新登录，请使用新密码。'}}</text>
+  </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="SETTINGS" />
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="SETTINGS" />
+</view>

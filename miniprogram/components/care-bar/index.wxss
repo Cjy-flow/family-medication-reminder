@@ -1,0 +1,33 @@
+.bar,.overlay { font-size:17px; color:#102946; background:#fff; }
+.large { font-size:19px; }
+.bar,.row,.options { display:flex; align-items:center; gap:6px; }
+.bar { position:fixed; top:0; left:0; right:0; z-index:800; height:62px; padding:0 8px; justify-content:flex-end;
+  background:linear-gradient(180deg,rgba(255,255,255,.9) 0%,rgba(255,255,255,.78) 100%);
+  -webkit-backdrop-filter:blur(12px); backdrop-filter:blur(12px);
+  border-bottom:1px solid rgba(215,228,247,.55); box-sizing:content-box; }
+.bar::after { content:''; position:absolute; left:0; right:0; top:100%; height:14px; pointer-events:none;
+  background:linear-gradient(180deg,rgba(244,248,255,.55) 0%,rgba(244,248,255,0) 100%); }
+.bar-placeholder { width:100%; pointer-events:none; }
+.btn { background:#ecf4ff; color:#2f7bf6; border-radius:12px; font-size:inherit; line-height:1.3;
+  display:flex; align-items:center; justify-content:center; margin:0; min-height:48px;
+  padding:6px 9px; width:auto !important; font-weight:600; }
+.btn::after { border:0; }
+.back { margin-left:0 !important; margin-right:auto !important; background:#2f7bf6; color:white; }
+.bar--back { justify-content:flex-start; }
+.bar--back .back { margin-left:0 !important; margin-right:0 !important; }
+.overlay,.mask { position:fixed; inset:0; top:0; left:0; right:0; bottom:0; }
+.overlay { z-index:20000; background:transparent; }
+.mask { background:rgba(10,32,60,.48); }
+.sheet { position:absolute; bottom:0; left:0; right:0; background:white; border-radius:24px 24px 0 0;
+  padding:14px 18px calc(12px + env(safe-area-inset-bottom)); }
+.scroll { max-height:calc(82vh - 88px - env(safe-area-inset-bottom)); }
+.row { justify-content:space-between; min-height:58px; font-weight:600; }
+.title { font-size:23px; border-bottom:1px solid #d7e4f7; }
+.title-btn { font-size:18px; }
+.hint { color:#455973; font-size: .94em; line-height:1.55; }
+.label { padding:14px 0 10px; font-weight:600; }
+.opt-btn { flex:1; min-height:54px; }
+.active,.listen { background:#2f7bf6; color:white; }
+.bar .reading { background:#cfe4ff; color:#0b57d0; box-shadow:0 0 0 3px rgba(47,123,246,.22); }
+.listen { margin:18px 0 8px; width:100% !important; min-height:54px; }
+@media(max-width:340px){.bar-btn{padding:4px 6px;font-size:17px;}}

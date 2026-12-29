@@ -1,3 +1,4 @@
+const focus = require('../../utils/speech-focus')
 const { getBaseUrl } = require('../../utils/config')
 const TIMEOUT = 32000
 const GESTURE_DELAY = 1800
@@ -54,9 +55,9 @@ function player(update) {
   function next(failed = false) {
     clear()
     update('idle', failed ? '播报失败，请检查语音服务或网络' : '')
-    if (!queue.length) return
+    if (!queue.length) return focus.release(stop)
     const session = getApp().getSession()
-    if (!session) { queue.length = 0; return }
+    if (!session) { queue.length = 0; focus.release(stop); return }
     const job = current = { text: queue.shift() }
     const base = getBaseUrl()
     const header = { Authorization: 'Bearer ' + session.token }
@@ -81,7 +82,7 @@ function player(update) {
                   return fail()
                 }
                 job.file = file.tempFilePath
-                try { audio.src = job.file; play() } catch (_) { fail() }
+                try { audio.src = job.file; focus.rate(audio); play() } catch (_) { fail() }
               }
             })
           } catch (_) { fail() }
@@ -90,12 +91,14 @@ function player(update) {
     } catch (_) { fail() }
   }
   function stop() {
+    focus.release(stop)
     queue.length = 0
     clear()
     update('idle')
   }
   return {
     add(text) {
+      if (!text || !focus.claim(stop)) return
       while (text) {
         let end = MAX_SPEECH
         if (text.length > end && /[\uD800-\uDBFF]/.test(text[end - 1])) end--

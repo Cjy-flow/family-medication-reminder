@@ -944,11 +944,23 @@ class CareRequestPlanShareTests {
         acceptPlans(req,selected,200);
         assertEquals(liEr.getId(),jdbc.queryForObject("SELECT shared_by FROM medication_plans WHERE id=?",String.class,id));
         var next=plan();
+        next.put("dosageText","测试用法");
         next.put("startDate",LocalDate.now().minusDays(2).toString());
         next.put("durationDays",6);
         next.put("intervalDays",2);
+        var change=Map.<String,Object>of("profileId",source,"revision",0,"plan",next);
+        // 照护关系存续期间，被照护人默认不能自行修改服药周期/时间
         mvc.perform(post("/api/v1/reminders/plans/"+id+"/revision").header("Authorization",token(liDaYe))
-            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("profileId",source,"revision",0,"plan",next))))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(change)))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("CARE_MANAGEMENT_RESTRICTED"));
+        // 由该档案的照护人逐项开放「服药时间与周期」后，被照护人可以改这一项（其他项不自动开放）
+        String relationId = relationOf(liEr, source).path("id").asText();
+        mvc.perform(put("/api/v1/family/relations/" + relationId + "/self-edit-permissions/EDIT_PLAN_SCHEDULE")
+                .param("enabled", "true").header("Authorization", token(liEr)))
+            .andExpect(status().isOk());
+        mvc.perform(post("/api/v1/reminders/plans/"+id+"/revision").header("Authorization",token(liDaYe))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(change)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.pending").value(true));
         assertEquals(1,count("SELECT COUNT(*) FROM medication_plans WHERE plan_revision=0 AND id=?",id));
         mvc.perform(post("/api/v1/plan-invitations/"+changeCode(id)+"/accept").header("Authorization",token(liDaYe))
@@ -963,35 +975,62 @@ class CareRequestPlanShareTests {
      * 图片里被照护人账号上的三个开关已移到照护人账号：照护人本人可以切换这三项权限，
      * 与当前授权状态一致落库；无关的第三人仍然不能改。
      */
-    @Test void caregiverCanToggleTheThreePlanPermissionsOnOwnRelationship() throws Exception {
+    @Test void caregiverCannotSelfGrantAndOnlyOwnerCanTogglePermissions() throws Exception {
         JsonNode request = createRequest();
         approve(request.get("id").asText(), profileId, true);
         String relationId = relationOf(liEr, profileId).path("id").asText();
 
-        for (String code : List.of("CONFIRM_MEDICATION", "EDIT_OWN_REMINDER", "DELETE_OWN_REMINDER")) {
-            JsonNode toggledOn = body(mvc.perform(put("/api/v1/family/relations/" + relationId + "/plan-permissions/" + code)
+        // 照护人不能自己给自己开门：开启任何权限都 403
+        for (String code : List.of("CONFIRM_MEDICATION", "EDIT_OWN_REMINDER", "DELETE_OWN_REMINDER",
+            "EDIT_PLAN_SCHEDULE", "EDIT_PLAN_MEDICINE", "MANAGE_REMINDER_SETTINGS")) {
+            mvc.perform(put("/api/v1/family/relations/" + relationId + "/plan-permissions/" + code)
                     .param("enabled", "true").header("Authorization", token(liEr)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("SELF_GRANT_FORBIDDEN"));
+        }
+
+        // 被照护人（档案本人）逐项授权照护人：每一项独立、由本人授予
+        for (String code : List.of("CONFIRM_MEDICATION", "EDIT_PLAN_SCHEDULE", "DELETE_OWN_REMINDER")) {
+            JsonNode toggledOn = body(mvc.perform(put("/api/v1/family/relations/" + relationId + "/plan-permissions/" + code)
+                    .param("enabled", "true").header("Authorization", token(liDaYe)))
                 .andExpect(status().isOk()).andReturn());
             assertEquals(relationId, toggledOn.path("id").asText());
             assertTrue(toggledOn.path("authorizations").toString().contains(code),
-                "照护人打开 " + code + " 后应出现在授权列表");
-            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM care_authorizations WHERE family_relation_id=?"
-                + " AND permission_code=? AND granted_by=? AND revoked_at IS NULL",
-                Integer.class, relationId, code, liEr.getId()),
-                "授权应记在照护人名下");
+                "档案本人打开 " + code + " 后应出现在照护人授权列表");
+            if (List.of("CONFIRM_MEDICATION", "DELETE_OWN_REMINDER").contains(code)) {
+                assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM care_authorizations WHERE family_relation_id=?"
+                    + " AND permission_code=? AND granted_by=? AND revoked_at IS NULL",
+                    Integer.class, relationId, code, liDaYe.getId()),
+                    "授权应由档案本人授出");
+            }
         }
+        // 新结构化权限写入 care_permission_grants，按项独立
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM care_permission_grants WHERE family_relation_id=?"
+            + " AND grantee_user_id=? AND permission_code='EDIT_PLAN_SCHEDULE' AND granted_by=? AND revoked_at IS NULL",
+            Integer.class, relationId, liEr.getId(), liDaYe.getId()));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM care_permission_grants WHERE family_relation_id=?"
+            + " AND grantee_user_id=? AND permission_code='EDIT_PLAN_MEDICINE' AND revoked_at IS NULL",
+            Integer.class, relationId, liEr.getId()));
 
-        JsonNode toggledOff = body(mvc.perform(put("/api/v1/family/relations/" + relationId + "/plan-permissions/EDIT_OWN_REMINDER")
+        // 照护人可以主动放弃自己已有的权限（关闭成功）
+        JsonNode toggledOff = body(mvc.perform(put("/api/v1/family/relations/" + relationId + "/plan-permissions/EDIT_PLAN_SCHEDULE")
                 .param("enabled", "false").header("Authorization", token(liEr)))
             .andExpect(status().isOk()).andReturn());
-        assertTrue(!toggledOff.path("authorizations").toString().contains("EDIT_OWN_REMINDER"),
-            "照护人关闭后应被撤销");
+        assertTrue(!toggledOff.path("authorizations").toString().contains("EDIT_PLAN_SCHEDULE"),
+            "照护人主动放弃后应被撤销");
 
-        // 无关的第三人不能替别人改这三项开关
+        // 无关的第三人不能替别人改开关
         User stranger = user("路人甲");
         mvc.perform(put("/api/v1/family/relations/" + relationId + "/plan-permissions/CONFIRM_MEDICATION")
                 .param("enabled", "false").header("Authorization", token(stranger)))
             .andExpect(status().isForbidden());
+        // 照护人不能给被照护人设置自修改例外；只有照护人能设置
+        mvc.perform(put("/api/v1/family/relations/" + relationId + "/self-edit-permissions/EDIT_PLAN_SCHEDULE")
+                .param("enabled", "true").header("Authorization", token(liDaYe)))
+            .andExpect(status().isForbidden());
+        mvc.perform(put("/api/v1/family/relations/" + relationId + "/self-edit-permissions/EDIT_PLAN_SCHEDULE")
+                .param("enabled", "true").header("Authorization", token(liEr)))
+            .andExpect(status().isOk());
     }
 
     /**

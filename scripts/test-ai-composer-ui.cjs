@@ -1,6 +1,6 @@
 /**
  * AI 助手输入条改版回归（参照豆包样式）：
- * - 白底胶囊：左侧相机、中间「发消息或按住说话...」、右侧声波与加号；下方「内容由AI生成，注意核实」
+ * - 白底胶囊：左侧相机、中间「发消息或按住说话...」、右侧声波与加号；不显示「内容由AI生成，注意核实」提示语
  * - 点击最右加号：输入区贴底成为底部面板，加号变 ×，下方升起相机 / 相册 / 文件三个磁贴
  * - 输入文字（或选好图片）后：最右加号变为系统主色蓝色（#2f7bf6）圆形发送箭头
  */
@@ -42,9 +42,12 @@ function setup(props = {}) {
   return { c, host, events }
 }
 
-test('模板：左侧相机、占位文案、右侧声波与加号、AI 提示语齐全且顺序正确', () => {
+test('模板：左侧相机、占位文案、右侧声波与加号齐全且顺序正确，不显示 AI 提示语', () => {
   assert.ok(wxml.includes('发消息或按住说话...'), '占位文案应为「发消息或按住说话...」')
-  assert.ok(wxml.includes('内容由AI生成，注意核实'), '输入条下方应提示「内容由AI生成，注意核实」')
+  assert.ok(!wxml.includes('内容由AI生成'), '输入条下方不应再显示「内容由AI生成，注意核实」')
+  assert.ok(wxml.includes('wx:if="{{!moreOpen && voiceMode}}" class="composer-hint"'), '提示行只在语音输入时显示')
+  assert.ok(wxml.includes('按住说话，松开转成文字 · 上滑取消'), '语音模式保留按住说话提示')
+  assert.match(wxss, /\.composer\s*\{[^}]*padding:\s*8rpx 26rpx calc\(96rpx \+ env\(safe-area-inset-bottom\)\)/, '输入条应跟随通栏 Tab 下移（88rpx + 8rpx 间隙）')
   const camera = wxml.indexOf('bar-icon bar-camera')
   const input = wxml.indexOf('<input')
   const voice = wxml.indexOf('class="bar-icon mode-toggle"')

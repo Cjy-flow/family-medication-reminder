@@ -1,0 +1,22 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
+<view class="page">
+  <view wx:if="{{state === 'ready'}}" class="card article">
+    <text class="h2 title">{{notice.title}}</text>
+    <view class="meta">
+      <text class="badge">系统公告</text>
+      <text wx:if="{{notice.timeText}}">{{notice.timeText}} 发布</text>
+    </view>
+    <text class="body" user-select="{{true}}">{{notice.content}}</text>
+  </view>
+  <view wx:elif="{{state === 'error'}}" class="card status">
+    <text>公告加载失败，请检查网络后重试。</text>
+    <button class="btn btn--primary retry" bindtap="load">重新加载</button>
+  </view>
+  <view wx:elif="{{state === 'missing'}}" class="card status">该公告已下架或不存在</view>
+  <view wx:else class="card status">正在加载公告…</view>
+</view>
+
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="NOTIFICATIONS" />
+</view>

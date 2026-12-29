@@ -192,6 +192,84 @@ public class FamilyRepository {
     public void revokeAllAuthorizations(String relationId) {
         jdbc.update("UPDATE care_authorizations SET revoked_at = NOW() WHERE family_relation_id = ? AND revoked_at IS NULL",
             relationId);
+        jdbc.update("UPDATE care_permission_grants SET revoked_at = NOW() WHERE family_relation_id = ? AND revoked_at IS NULL",
+            relationId);
+    }
+
+    /* ------------------------- 细粒度/双向照护授权（V56） ------------------------- */
+
+    /** 为某个被授权账号设置一项独立权限；撤销只写 revoked_at，保留授权历史 */
+    public void setPermissionGrant(String relationId, String granteeUserId, String code,
+                                   boolean enabled, String grantor) {
+        if (!enabled) {
+            jdbc.update("""
+                UPDATE care_permission_grants SET revoked_at=NOW()
+                 WHERE family_relation_id=? AND grantee_user_id=? AND permission_code=? AND revoked_at IS NULL
+                """, relationId, granteeUserId, code);
+            return;
+        }
+        int updated = jdbc.update("""
+            UPDATE care_permission_grants
+               SET revoked_at=NULL, expires_at=NULL, granted_by=?, granted_at=NOW()
+             WHERE family_relation_id=? AND grantee_user_id=? AND permission_code=?
+            """, grantor, relationId, granteeUserId, code);
+        if (updated == 0) {
+            jdbc.update("""
+                INSERT INTO care_permission_grants
+                    (id, family_relation_id, grantee_user_id, permission_code, granted_by)
+                VALUES (?,?,?,?,?)
+                """, UUID.randomUUID().toString(), relationId, granteeUserId, code, grantor);
+        }
+    }
+
+    /** 整体替换某位受让人在关系上的新表权限（未提交的撤销，不删行） */
+    public void replacePermissionGrants(String relationId, String granteeUserId,
+                                        List<String> codes, String grantor) {
+        List<Object> args = new ArrayList<>();
+        args.add(relationId);
+        args.add(granteeUserId);
+        StringBuilder revoke = new StringBuilder("""
+            UPDATE care_permission_grants SET revoked_at=NOW()
+             WHERE family_relation_id=? AND grantee_user_id=? AND revoked_at IS NULL
+            """);
+        if (!codes.isEmpty()) {
+            revoke.append(" AND permission_code NOT IN (")
+                .append(String.join(",", codes.stream().map(c -> "?").toList())).append(")");
+            args.addAll(codes);
+        }
+        jdbc.update(revoke.toString(), args.toArray());
+        for (String code : codes) setPermissionGrant(relationId, granteeUserId, code, true, grantor);
+    }
+
+    public List<String> findActivePermissionGrants(String relationId, String granteeUserId) {
+        return jdbc.queryForList("""
+            SELECT permission_code FROM care_permission_grants
+             WHERE family_relation_id=? AND grantee_user_id=? AND revoked_at IS NULL
+               AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+             ORDER BY permission_code
+            """, String.class, relationId, granteeUserId);
+    }
+
+    /** 档案本人/主要联系人 id：用于给被照护人授予「自行修改」例外 */
+    public String findProfileOwnerId(String profileId) {
+        List<String> ids = jdbc.queryForList("""
+            SELECT COALESCE(owner_user_id, primary_contact_user_id) FROM medication_profiles WHERE id=?
+            """, String.class, profileId);
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    /** 该关系上照护人已经允许被照护人自行修改的权限项（仅有效关系） */
+    public List<String> findSelfEditCodes(String relationId) {
+        return jdbc.queryForList("""
+            SELECT g.permission_code FROM care_permission_grants g
+              JOIN family_relations r ON r.id=g.family_relation_id
+              JOIN medication_profiles p ON p.id=r.profile_id
+             WHERE g.family_relation_id=? AND r.status='ACTIVE'
+               AND g.grantee_user_id=COALESCE(p.owner_user_id,p.primary_contact_user_id)
+               AND g.granted_by=r.related_user_id AND g.revoked_at IS NULL
+               AND (g.expires_at IS NULL OR g.expires_at > CURRENT_TIMESTAMP)
+             ORDER BY g.permission_code
+            """, String.class, relationId);
     }
 
     /* --------------------------------- 邀请 --------------------------------- */

@@ -177,7 +177,7 @@ class CarePlanHandoff {
                  WHERE id=? AND profile_id=? AND care_pending=1 AND status='ACTIVE' AND deleted_at IS NULL
                 """, row.requesterId(), source.id(), target) != 1) throw changed();
             if (row.startReminder()) {
-                reminders.enablePlan(recipient, source.id());
+                reminders.enablePlanForCareHandoff(recipient, source.id());
             }
             audit.record(recipient, "CARE_PLAN_RECEIVE", "用药计划", source.id(), "SUCCESS",
                 Map.of("requestId", row.id(), "startReminder", row.startReminder()));

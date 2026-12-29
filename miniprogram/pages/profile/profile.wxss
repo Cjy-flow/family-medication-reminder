@@ -412,3 +412,7 @@
   margin-top: 12rpx;
   font-size: 26rpx;
 }
+
+/* 关怀模式：底部给「语音播报」胶囊留出足够空间，最后一项「设置」可完整滚到按钮上方 */
+.care-ui .page { padding-bottom:calc(104px + env(safe-area-inset-bottom)); }
+.care-ui .page .me-card,.care-ui .page .cell { height:auto; min-height:58px; flex-wrap:wrap; }

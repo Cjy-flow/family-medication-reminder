@@ -3,7 +3,7 @@ const fmt = require('../../utils/format')
 const subscribe = require('../../utils/subscribe')
 const app = getApp()
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   onFloatLayout: require('../../utils/ai-float').onFloatLayout,
   data: {
@@ -184,7 +184,11 @@ Page({
         api.reminderAction(item.id, action, extra)
           .then(() => {
             wx.showToast({ title: '已记录', icon: 'success' })
-            setTimeout(() => wx.navigateBack(), 600)
+            // 导航与播放器解耦。切页、停止播报或打开设置本身都不能触发返回。
+            const reading = action === 'TAKEN' && require('../../utils/care-speech').feedback(this, 'saved')
+            setTimeout(() => {
+              if (this.careVisible && this.data.item === item) wx.navigateBack()
+            }, reading ? 3500 : 600)
           })
           .catch(() => { this.setData({ busy: false }); this.refresh(item.id) })
       }

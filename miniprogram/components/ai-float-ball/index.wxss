@@ -85,7 +85,7 @@
 .close { font-size: 22px; font-weight: 400; }
 .body { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .context { flex: none; height: 29px; padding: 0 12px; color: #52657e; font-size: 12px; }
-.scope, .history-title view { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scope, .history-title-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scope.active { color: #205cb6; }
 .action { color: #155ccb; margin-left: 12px; line-height: 28px; flex: none; }
 .compact .context { height: 24px; }
@@ -97,7 +97,7 @@
   transition: transform .2s ease;
 }
 .history-drawer.shown { transform: translateX(0); pointer-events: auto; }
-.history-title text { flex: none; padding-left: 10px; }
+.history-back { flex: none; padding-left: 10px; }
 .history-feed, .window-feed { flex: 1 1 auto; height: 0; min-height: 0; background: #fff; }
 .guide { margin: 16rpx 20rpx 0; padding: 14rpx 18rpx; background: #f7f9fc; border-radius: 14rpx; font-size: 21rpx; line-height: 32rpx; color: #748094; }
 .profile { font-size: 24rpx; font-weight: 600; color: #2a3d5c; margin-bottom: 4rpx; }
@@ -133,6 +133,25 @@
 .dock { flex: none; display: block; }
 
 .history-title { display: flex; justify-content: space-between; padding: 18rpx 24rpx; font-size: 24rpx; color: #52657e; border-bottom: 1rpx solid #edf1f7; }
-.history-title text { color: #2262bd; }
+.history-back { color: #2262bd; }
 .past { padding: 20rpx 24rpx; border-bottom: 1rpx solid #edf1f7; font-size: 26rpx; color: #243147; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .past.is-pinned { color: #2f7bf6; font-weight: 600; }
+
+/* 关怀模式 */
+.window-card.standard { --font:17px; }
+.window-card.large { --font:20px; }
+.standard .bubble,.large .bubble,.standard .heading,.large .heading,.standard .past,.large .past,
+.standard .guide,.large .guide,.standard .history-title,.large .history-title {
+  font-size:var(--font); line-height:1.5; word-break:break-all; white-space:pre-wrap; }
+.standard .guide,.large .guide { color:#314563; }
+.standard .tool,.large .tool { width:40px; height:40px; }
+.standard .context,.large .context { height:auto; min-height:40px; font-size:16px; }
+.standard .action,.large .action { font-size:16px; margin-left:6px; }
+.standard .profile,.large .profile,.standard .notice,.large .notice { font-size:16px; line-height:1.4; }
+.compact.standard .topbar,.compact.large .topbar { height:40px; }
+
+
+/* 键盘上方高度极小时优先保留关闭按钮和输入区，收键盘后恢复上下文与消息。 */
+.low-space .context { display:none; }
+.low-space .notice { max-height:26px; padding:0 6px; overflow-y:auto; }
+.low-space .window-feed { flex:1 1 0; min-height:0; }

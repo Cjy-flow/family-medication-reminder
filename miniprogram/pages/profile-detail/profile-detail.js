@@ -18,7 +18,7 @@ const ageOf = (birthDate) => {
   return age + ' 岁'
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     loading: true,

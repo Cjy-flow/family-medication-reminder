@@ -463,3 +463,15 @@
 .date-part { box-sizing: border-box; width: 53rpx; min-width: 0; text-align: center; background: #f3f6fb; border-radius: 8rpx; font-size: 25rpx; }
 .date-year { width: 84rpx; }
 .unit { margin-left: 8rpx; color: #47566c; font-size: 24rpx; }
+
+.care-ui .hero { background:linear-gradient(155deg,#3d8dff 0%,#2f7bf6 46%,#1f61d5 100%); }
+.care-ui .hero-name { font-size:var(--care-title); white-space:normal; max-height:none; }
+.care-ui .hero-sub,.care-ui .hero-type,.care-ui .entry-sub,.care-ui .sheet-note {
+  font-size:var(--care-small); line-height:1.55; white-space:normal; }
+.care-ui .entry-sub,.care-ui .sheet-note { color:#465a74; }
+.care-ui .kv,.care-ui .entry,.care-ui .sheet-actions { height:auto; flex-wrap:wrap; gap:10px; }
+.care-ui .kv-label,.care-ui .kv-value,.care-ui .entry-title,.care-ui .section-title,
+.care-ui .btn,.care-ui .sbtn,.care-ui .sheet-title,.care-ui .danger-link {
+  font-size:var(--care-text); line-height:1.55; white-space:normal; height:auto; }
+.care-ui .kv-value { flex:1 1 140px; overflow:visible; }
+.care-ui .btn,.care-ui .sbtn,.care-ui .danger-link { min-height:52px; padding:11px 10px; box-sizing:border-box; }

@@ -98,4 +98,37 @@ class AdminAnnouncementTests {
             .andExpect(status().isBadRequest());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM announcements WHERE title = ?", Integer.class, " ")).isZero();
     }
+
+    private String memberToken() {
+        User user = new User(UUID.randomUUID().toString(), "member_" + UUID.randomUUID(),
+            encoder.encode("ExistingSecret123"), "普通用户");
+        user.addRole(roles.findById("USER").orElseThrow());
+        return "Bearer " + jwt.create(users.saveAndFlush(user));
+    }
+
+    @org.springframework.transaction.annotation.Transactional
+    @Test void membersSeeOnlyPublishedNewestFirst() throws Exception {
+        mvc.perform(get("/api/v1/announcements")).andExpect(status().isUnauthorized());
+        String token = memberToken();
+        String newest = UUID.randomUUID().toString();
+        for (String state : new String[]{"DRAFT", "PUBLISHED", "OFFLINE"}) {
+            jdbc.update("""
+                INSERT INTO announcements(id,title,content,status,published_by,published_at,created_at,updated_at)
+                VALUES (?,?,?, ?,?, '2098-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                """, UUID.randomUUID().toString(), state, "正文", state, admin.getId());
+        }
+        jdbc.update("""
+            INSERT INTO announcements(id,title,content,status,published_by,published_at,created_at,updated_at)
+            VALUES (?,'最新','公告正文','PUBLISHED',?, '2099-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+            """, newest, admin.getId());
+        mvc.perform(get("/api/v1/announcements").header("Authorization", token))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(newest))
+            .andExpect(jsonPath("$[0].content").value("公告正文")).andExpect(jsonPath("$[0].publishedAt").isNotEmpty())
+            .andExpect(jsonPath("$[0].publishedBy").doesNotExist())
+            .andExpect(jsonPath("$[1].title").value("PUBLISHED")).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(post("/api/v1/admin/announcements/" + newest + "/offline").header("Authorization", auth()))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/announcements").header("Authorization", token))
+            .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].title").value("PUBLISHED"));
+    }
 }

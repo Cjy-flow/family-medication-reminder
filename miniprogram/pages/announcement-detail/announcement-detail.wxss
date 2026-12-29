@@ -1,0 +1,46 @@
+.article {
+  padding: 40rpx 34rpx 52rpx;
+  word-break: break-all;
+}
+
+.title {
+  display: block;
+  font-size: 38rpx;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  margin: 20rpx 0 30rpx;
+  padding-bottom: 28rpx;
+  border-bottom: 1rpx solid #e8edf4;
+  font-size: 24rpx;
+  color: #626f84;
+}
+
+.badge {
+  margin-right: 16rpx;
+  padding: 4rpx 12rpx;
+  border-radius: 8rpx;
+  background: #e8f1fe;
+  color: #2167d3;
+}
+
+.body {
+  display: block;
+  white-space: pre-wrap;
+  font-size: 31rpx;
+  line-height: 1.85;
+  color: #303c50;
+}
+
+.status {
+  padding: 64rpx 28rpx;
+  text-align: center;
+  color: #536077;
+}
+
+.retry {
+  margin: 32rpx auto 0;
+  width: 240rpx;
+}

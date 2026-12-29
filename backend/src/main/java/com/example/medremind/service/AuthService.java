@@ -306,6 +306,12 @@ public class AuthService {
      * 用户自己注销后想用原用户名重新注册会被"用户名已存在"挡住，
      * 而他在系统里已经什么都看不到了——这正是管理员注销要改成删除的原因。
      */
+    /** 注销预检：返回未解除照护关系、阻断项与是否可注销；实际注销仍由后端再次校验 */
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> accountClosure(User user) {
+        return accountDeletion.closurePreflight(user);
+    }
+
     @Transactional
     public void closeAccount(User user, CloseAccountRequest req) {
         if (!user.isPasswordSet())

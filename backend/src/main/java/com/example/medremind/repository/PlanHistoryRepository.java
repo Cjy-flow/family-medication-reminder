@@ -52,7 +52,8 @@ public class PlanHistoryRepository {
         default -> PAST;
     };}
     public Map<String,Object> list(String profile,String status,String keyword,int page,
-                                  String actorId,boolean canEdit,boolean maintainsProfile,boolean canDelete){
+                                  String actorId,boolean canEditMedicine,boolean canEditSchedule,
+                                  boolean canDelete,boolean canManageSettings,boolean canControlReminder){
         String where=" WHERE p.care_pending=0 AND p.profile_id=? AND "+filter(status)+" AND (?='' OR LOCATE(?,m.display_name)>0)";
         Long total=jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans p JOIN medicines m ON m.id=p.medicine_id"+where,Long.class,profile,keyword,keyword);
         var rows=jdbc.queryForList(SELECT+where+"""
@@ -62,21 +63,26 @@ public class PlanHistoryRepository {
             """,profile,keyword,keyword,(page-1)*20);
         var items=rows.stream().map(row -> {
             var item=normalize(row);
-            manage(item,row,actorId,canEdit,maintainsProfile,canDelete);
+            manage(item,row,actorId,canEditMedicine,canEditSchedule,canDelete,canManageSettings,canControlReminder);
             return item;
         }).toList();
         return Map.of("items",items,"total",total==null?0:total,"page",page,"pageSize",20);
     }
-    private void manage(Map<String,Object> item, Map<String,Object> row, String actorId, boolean canEdit, boolean maintainsProfile, boolean canDelete) {
+    private void manage(Map<String,Object> item, Map<String,Object> row, String actorId,
+                        boolean canEditMedicine, boolean canEditSchedule, boolean canDelete, boolean canManageSettings,
+                        boolean canControlReminder) {
         boolean shared = row.get("senderId") != null && row.get("recipientId") != null;
         boolean sender = shared && actorId.equals(row.get("senderId"));
         boolean eligible = Set.of("ACTIVE","PAUSED","DISABLED").contains(item.get("historyStatus"))
             && ("SELF_OTC".equals(row.get("sourceType")) || "GUARDIAN_OTC".equals(row.get("sourceType")));
-        boolean own = maintainsProfile || (shared ? sender : actorId.equals(row.get("createdBy")));
+        boolean own = canManageSettings || canEditMedicine || canEditSchedule || canDelete
+            || (shared ? sender : actorId.equals(row.get("createdBy")));
         item.put("shared",shared);
-        item.put("canEnableReminder",maintainsProfile);
-        item.put("canManage",eligible && canEdit && own);
-        item.put("canStop",eligible && canDelete && own);
+        item.put("canEnableReminder",eligible && canManageSettings);
+        item.put("canEditMedicine",eligible && canEditMedicine);
+        item.put("canEditSchedule",eligible && canEditSchedule);
+        item.put("canManage",eligible && (canEditMedicine || canEditSchedule));
+        item.put("canStop",eligible && canControlReminder);
         item.put("canWithdraw",eligible && canDelete && sender);
         if (sender) {
             item.put("recipientName",row.get("recipientName"));
@@ -85,11 +91,13 @@ public class PlanHistoryRepository {
         }
     }
 
-    public Map<String,Object> detail(String profile,String id,String actorId,boolean canEdit,boolean maintainsProfile,boolean canDelete) {
+    public Map<String,Object> detail(String profile,String id,String actorId,boolean canEditMedicine,
+                                     boolean canEditSchedule,boolean canDelete,boolean canManageSettings,
+                                     boolean canControlReminder) {
         var rows=jdbc.queryForList(SELECT+" WHERE p.care_pending=0 AND p.profile_id=? AND p.id=?",profile,id);
         if (rows.isEmpty()) return null;
         var item=normalize(rows.get(0));
-        manage(item,rows.get(0),actorId,canEdit,maintainsProfile,canDelete);
+        manage(item,rows.get(0),actorId,canEditMedicine,canEditSchedule,canDelete,canManageSettings,canControlReminder);
         return item;
     }
 

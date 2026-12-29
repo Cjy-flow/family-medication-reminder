@@ -71,8 +71,8 @@ function resizeWindow(rect, edge, dx, dy, g) {
   const top = edge === 'tl' || edge === 'tr' || edge === 'top'
   const right = rect.x + rect.w
   const bottom = rect.y + rect.h
-  const minW = Math.min(264, g.right - g.minX)
-  const minH = Math.min(224, g.tabBarTop - g.gap - g.minY)
+  const minW = Math.min(g.care ? 304 : 264, g.right - g.minX)
+  const minH = Math.min(g.care ? 332 : 224, g.tabBarTop - g.gap - g.minY)
   const x = left ? clamp(rect.x + dx, g.minX, right - minW) : rect.x
   const y = top ? clamp(rect.y + dy, g.minY, bottom - minH) : rect.y
   const w = rightEdge ? clamp(rect.w + dx, minW, g.right - x) : right - x
@@ -82,8 +82,8 @@ function resizeWindow(rect, edge, dx, dy, g) {
 
 function initialWindow(point, g) {
   const available = g.tabBarTop - g.minY - g.gap
-  const w = Math.min(g.right - g.minX, Math.max(284, Math.round(g.width * .8)))
-  const h = Math.min(available, Math.max(248, Math.ceil(g.screen / 3), Math.round(available * .45)))
+  const w = Math.min(g.right - g.minX, Math.max(g.care ? 304 : 284, Math.round(g.width * .8)))
+  const h = Math.min(available, Math.max(g.care ? 332 : 248, Math.ceil(g.screen / 3), Math.round(available * .45)))
   // 初开为角落留出可继续放大的空间。拖动后允许贴到可用区域的边界。
   const marginX = Math.min(16, (g.right - g.minX - w) / 2)
   const marginY = Math.min(16, (available - h) / 2)

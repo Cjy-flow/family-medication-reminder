@@ -409,7 +409,10 @@ public class AiAuthorizedContextRepository {
               FROM medicine_leaflets l
               JOIN medicines m ON m.id = l.medicine_id
              WHERE l.status = 'PUBLISHED' AND m.status = 'PUBLISHED'
-             ORDER BY l.published_at DESC
+               AND l.id = (SELECT l2.id FROM medicine_leaflets l2
+                           WHERE l2.medicine_id=l.medicine_id AND l2.status='PUBLISHED'
+                           ORDER BY l2.published_at DESC, l2.id DESC LIMIT 1)
+             ORDER BY l.published_at DESC, l.id DESC
              LIMIT 5
             """;
         List<Map<String, Object>> rows = jdbc.queryForList(sql);

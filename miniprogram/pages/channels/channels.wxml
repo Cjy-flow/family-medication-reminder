@@ -1,3 +1,6 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view class="page ch-page">
   <view class="card">
     <text class="h2">提醒方式</text>
@@ -131,4 +134,5 @@
   </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="CHANNELS" />
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="CHANNELS" />
+</view>

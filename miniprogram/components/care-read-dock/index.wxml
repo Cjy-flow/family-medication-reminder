@@ -1,0 +1,7 @@
+<view wx:if="{{visible}}" class="dock {{raised ? 'dock--raised' : ''}}">
+  <button class="pill {{big ? 'pill--big' : ''}} {{reading ? 'pill--on' : ''}}" bindtap="toggle" hover-class="pill--hover">
+    <view wx:if="{{reading}}" class="pause"><view class="pause-bar"></view><view class="pause-bar"></view></view>
+    <view wx:else class="play"><view class="triangle"></view></view>
+    <text class="label">{{reading ? '暂停播报' : '语音播报'}}</text>
+  </button>
+</view>

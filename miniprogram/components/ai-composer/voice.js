@@ -23,11 +23,14 @@ function permissionMessage(err) {
 
 function begin(state, done, wantsCancel) {
   if (owner) { state('', '正在结束上次录音，请稍后重试'); return null }
+  const focus = require('../../utils/speech-focus')
+  focus.microphone(true)
   const job = owner = {}
   const active = () => owner === job && !job.cancelled
   let releaseRecorder = null
 
   function cleanup() {
+    focus.microphone(false)
     clearTimeout(job.timer)
     if (releaseRecorder) { releaseRecorder(); releaseRecorder = null }
   }

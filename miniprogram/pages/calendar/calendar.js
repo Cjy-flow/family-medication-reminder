@@ -202,7 +202,7 @@ function isTimeText(value) {
   return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(value || ''))
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     weekdays: ['日', '一', '二', '三', '四', '五', '六'],

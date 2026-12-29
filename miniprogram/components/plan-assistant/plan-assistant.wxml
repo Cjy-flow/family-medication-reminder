@@ -1,21 +1,13 @@
-<view class="pa">
-  <view class="pa-head">
-    <view class="pa-title-row">
-      <view class="pa-brand"><view class="mi mi--edit mi--brand"></view></view>
-      <view class="pa-copy">
-        <text class="pa-title">计划录入助手</text>
-        <text class="pa-sub">整理资料 · 提取草稿 · 人工核对</text>
-      </view>
-    </view>
-
-    <view wx:if="{{!standalone}}" class="pa-tabs">
+<view class="pa {{careFont}} {{standalone ? 'standalone' : 'tab-host'}}">
+  <view wx:if="{{!standalone}}" class="pa-head">
+    <view class="pa-tabs">
       <view class="pa-tab" bindtap="goChat" hover-class="pa-tab--hover">智能问答</view>
       <view class="pa-tab pa-tab--on">计划录入助手</view>
     </view>
   </view>
 
   <scroll-view class="pa-body" scroll-y scroll-into-view="{{scrollInto}}" scroll-with-animation>
-    <view id="pa-top"></view>
+    <view id="pa-top" class="pa-top"></view>
     <!-- 本人计划保存结果：核对区清空后，这里说明存了什么、当前是否开启提醒 -->
     <block wx:if="{{savedOpen}}">
       <view class="card result-card" id="saved-head">
@@ -49,12 +41,6 @@
     </block>
 
     <block wx:else>
-      <view class="hero">
-        <text class="hero-eyebrow">用药计划智能体</text>
-        <text class="hero-title">把用药资料，整理成计划</text>
-        <text class="hero-desc">说一段、拍一张，或粘贴原文。先生成草稿，再由你核对保存。</text>
-      </view>
-
       <view class="purpose">
         <view
           class="purpose-item {{purpose === 'own' ? 'purpose-item--on' : ''}}"
@@ -69,9 +55,8 @@
       </view>
 
       <view class="purpose-info">
-        <text class="purpose-note">{{purpose === 'family'
-          ? '保存到照护档案，或发给已授权的家人确认。'
-          : '核对后保存到本人档案。'}}</text>
+        <view wx:if="{{drafts.length}}" class="pa-link" bindtap="openDrafts">我的草稿（{{drafts.length}}）</view>
+        <text wx:else class="purpose-note">{{purpose === 'family' ? '请先核对家人档案' : '保存到本人档案'}}</text>
         <view class="pa-link" bindtap="openPlanList" hover-class="pa-link--hover">
           <text>{{purpose === 'family' ? '查看家人计划 ›' : '查看本人计划 ›'}}</text>
         </view>
@@ -83,7 +68,7 @@
         </view>
         <view wx:for="{{familyPlanProfiles}}" wx:key="id" class="profile-row"
           data-id="{{item.id}}" bindtap="viewFamilyPlans" hover-class="pick-item--hover">
-          <text class="profile-name">{{item.displayName}} · {{item.managed ? '我维护' : '家人授权'}}</text>
+          <text class="profile-name">{{item.label}} · {{item.managed ? '我维护' : '家人授权'}}</text>
           <text class="pick-meta">查看 ›</text>
         </view>
         <view wx:if="{{!familyPlanProfiles.length}}" class="profile-empty" bindtap="goFamilyAuth">
@@ -91,80 +76,47 @@
         </view>
       </view>
 
-      <view class="steps">
-        <text class="step {{stage === 1 ? 'step--on' : ''}}">1 提交资料</text>
-        <text class="step-sep">›</text>
-        <text class="step {{stage === 2 ? 'step--on' : ''}}">2 核对草稿</text>
-        <text class="step-sep">›</text>
-        <text class="step {{stage === 3 ? 'step--on' : ''}}">3 {{purpose === 'family' && !targetManaged ? '确认发送' : '确认保存'}}</text>
-      </view>
-
-      <view class="card">
-        <text class="card-title">选择录入方式</text>
-        <view class="method-grid">
-          <view
-            wx:for="{{methods}}"
-            wx:key="id"
-            class="method {{sourceType === item.id ? 'method--on' : ''}}"
-            data-id="{{item.id}}"
-            bindtap="chooseMethod"
-            hover-class="method--hover"
-          >
+      <view class="card entry-card">
+        <view class="method-grid" aria-label="选择录入方式">
+          <view wx:for="{{methods}}" wx:key="id" class="method {{sourceType === item.id ? 'method--on' : ''}}"
+            data-id="{{item.id}}" bindtap="chooseMethod" hover-class="method--hover">
             <view class="mi mi--{{item.icon}}"></view>
-            <text class="method-name">{{item.name}}</text>
-            <text class="method-desc">{{item.desc}}</text>
+            <text>{{item.name}}</text>
           </view>
         </view>
-        <view wx:if="{{drafts.length}}" class="drafts-entry" bindtap="openDrafts" hover-class="drafts-entry--hover">
-          <text class="drafts-entry-text">有 {{drafts.length}} 份未核对完的草稿</text>
-          <text class="drafts-entry-arrow">继续编辑 ›</text>
+        <view class="recipient {{purpose === 'own' ? 'self' : ''}}" id="{{purpose === 'own' ? 'own-profile' : 'family-profile'}}">
+          <text class="field-label">用药人</text>
+          <view class="hint" wx:if="{{profilesLoading}}">正在读取档案…</view>
+          <view class="profile-empty" wx:elif="{{profilesError}}" bindtap="loadProfiles">档案加载失败，点此重试 ›</view>
+          <block wx:elif="{{purpose === 'own'}}">
+            <view wx:if="{{!profiles.length}}" class="profile-empty" bindtap="createProfile">还没有本人档案，去创建 ›</view>
+            <picker class="recipient-picker" wx:elif="{{profiles.length > 1 && !draftId}}" range="{{profiles}}" range-key="label" value="{{ownIndex}}" bindchange="selectRecipient">
+              <view class="select">{{ownLabel || '请选择本人档案'}}</view>
+            </picker>
+            <view wx:else class="recipient-name">{{ownLabel || '当前档案不可用，请重新选择'}}</view>
+          </block>
+          <block wx:else>
+            <view wx:if="{{familyError}}" class="profile-empty" bindtap="loadProfiles">家人授权未加载完整，点此重试 ›</view>
+            <view wx:if="{{boundTargetId}}" class="recipient-name">{{familyLabel || '当前档案不可用，请检查授权'}}</view>
+            <picker class="recipient-picker" wx:elif="{{careProfiles.length}}" range="{{careProfiles}}" range-key="option" value="{{familyIndex}}" bindchange="selectRecipient">
+              <view class="select">{{familyLabel || '请选择家人档案'}}</view>
+            </picker>
+            <view wx:elif="{{!familyError}}" class="profile-empty" bindtap="goFamilyAuth">暂无可代录档案，去家庭照护 ›</view>
+            <text wx:if="{{targetProfileName}}" class="field-hint">{{targetManaged ? '保存在这份档案中，由你管理。' : '发给家人确认，接收后才生效。'}}</text>
+          </block>
         </view>
       </view>
 
-      <view id="own-profile" class="card" wx:if="{{purpose === 'own'}}">
-        <text class="card-title">本人用药档案</text>
-        <view
-          wx:for="{{profiles}}"
-          wx:key="id"
-          class="profile-row {{profileId === item.id ? 'profile-row--on' : ''}}"
-          data-id="{{item.id}}"
-          bindtap="chooseProfile"
-        >
-          <text class="profile-name">{{item.displayName}}</text>
-          <view class="check {{profileId === item.id ? 'check--on' : ''}}"></view>
+      <block wx:if="{{sourceType !== 'MANUAL'}}">
+        <view class="steps">
+          <text class="{{draftReady ? '' : 'active'}}">1 录入资料</text><text>›</text>
+          <text class="{{draftReady ? 'active' : ''}}">2 核对计划</text><text>›</text>
+          <text>{{purpose === 'family' && !targetManaged ? '3 确认发送' : '3 确认保存'}}</text>
         </view>
-        <view class="profile-empty" wx:if="{{!profiles.length}}" bindtap="createProfile">
-          <text>还没有本人用药档案，去创建 ›</text>
-        </view>
-        <text class="field-hint" wx:else>本人计划只能保存到本人的档案；为他人建立请切到「为家人代录」。</text>
-      </view>
-
-      <view class="card" wx:if="{{purpose === 'family'}}">
-        <text class="card-title">为哪位家人录入</text>
-
-        <block wx:if="{{careProfiles.length}}">
-          <view
-            wx:for="{{careProfiles}}"
-            wx:key="id"
-            class="profile-row {{targetProfileId === item.id ? 'profile-row--on' : ''}}"
-            data-id="{{item.id}}"
-            data-name="{{item.displayName}}"
-            bindtap="chooseCareProfile"
-          >
-            <text class="profile-name">{{item.displayName}} · {{item.managed ? '仅存原档案' : '发送给本人'}}</text>
-            <view class="check {{targetProfileId === item.id ? 'check--on' : ''}}"></view>
-          </view>
-          <text class="field-hint">{{targetManaged ? '目前由你负责提醒。可稍后在「家庭与照护授权」中转交档案，勾选计划并选择是否开启提醒。' : '计划将发给家人，家人确认后按所选设置启用提醒。'}}</text>
-        </block>
-
-        <view wx:else class="profile-empty" bindtap="goFamilyAuth">
-          <text>还没有可代建计划的家人，先去「家庭与照护」申请授权 ›</text>
-        </view>
-      </view>
-
-      <view class="card" wx:if="{{sourceType !== 'MANUAL'}}">
-        <text class="card-title">{{currentMethod.name}}资料</text>
-        <text class="field-hint {{sourceType === 'VOICE' ? 'voice-intro' : ''}}">{{sourceHint}}</text>
+      </block>
+      <view class="card" id="source-entry" wx:if="{{sourceType !== 'MANUAL' && !draftReady}}">
+        <text class="card-title">{{currentMethod.name}}</text>
+        <text class="field-hint">{{sourceHint}}</text>
 
         <view class="voice-box" wx:if="{{sourceType === 'VOICE'}}">
           <view class="voice-guide">
@@ -188,7 +140,7 @@
               <view class="wave-bar wave-bar--2"></view>
               <view class="wave-bar wave-bar--3"></view>
             </view>
-            <text class="voice-text">{{recording ? (recordCancel ? '松开取消' : '松开转文字 · ' + recordSeconds + 's') : (transcribing ? '正在转文字…' : '按住 说话')}}</text>
+            <text class="voice-text">{{recording ? (recordCancel ? '松开取消' : '松开转文字 · ' + recordSeconds + 's') : (transcribing ? '正在转文字…' : '按住说话')}}</text>
           </view>
           <text class="voice-hint">上滑取消，每段最长 60 秒。松开转文字，可再按住补充。</text>
         </view>
@@ -212,7 +164,7 @@
           placeholder="{{imageMode ? '可补充本张图片的说明（选填）' : sourceType === 'VOICE' ? '语音识别的文字会显示在这里，请核对药名、剂量和时间' : '粘贴用药资料或用药聊天记录'}}"
         />
         <view class="count-row"><text>{{textCount}}/12000</text></view>
-        <text wx:if="{{sourceType === 'VOICE'}}" class="field-hint voice-intro">先核对文字，再提取草稿。每盒（袋）的数量和单位、盒（袋）数及有效期，请对照包装在草稿中填写。</text>
+        <text wx:if="{{sourceType === 'VOICE'}}" class="field-hint voice-intro">核对文字后再提取，库存和有效期稍后填写。</text>
 
         <view class="consent" bindtap="toggleConsent">
           <view class="check {{consent ? 'check--on' : ''}}"></view>
@@ -224,204 +176,164 @@
         </view>
       </view>
 
-      <view class="card" wx:if="{{originalText}}">
-        <text class="card-title">原始资料</text>
-        <text class="original">{{originalText}}</text>
-        <text class="field-hint">{{model ? '识别模型：' + model + '；结果待人工核对' : '手动录入资料'}}</text>
-      </view>
-
       <block wx:if="{{draftReady}}">
-        <view class="review-head" id="review-head">
-          <text class="review-title">核对用药计划草稿</text>
-          <text class="review-desc">核对每一种药品的用量、日期和时间，确认后才会保存。</text>
+        <view id="review-head"></view>
+        <view class="card" wx:if="{{sourceType !== 'MANUAL'}}">
+          <view class="field-head">
+            <text class="card-title">请核对识别结果</text>
+            <text class="link" wx:if="{{originalText}}" bindtap="toggleOriginal">{{showOriginal ? '收起原文' : '查看原文'}}</text>
+          </view>
+          <text class="field-hint">请逐项对照原始资料，补齐用量、时间和库存。</text>
+          <text class="original" wx:if="{{showOriginal}}">{{originalText}}</text>
+          <text wx:if="{{model && showOriginal}}" class="hint">识别模型 {{model}}</text>
+          <view class="link" wx:if="{{filePath}}" bindtap="previewImage">查看原图 ›</view>
+          <view class="link" wx:if="{{text || filePath}}" bindtap="reviseSource">修改资料并重新提取 ›</view>
         </view>
 
-        <view class="card candidate" wx:for="{{candidates}}" wx:key="key" wx:for-index="ci">
-          <view class="candidate-head">
-            <text class="candidate-title">药品 {{ci + 1}} · 核对草稿</text>
-            <text
-              class="candidate-remove"
-              wx:if="{{candidates.length > 1}}"
-              data-index="{{ci}}"
-              bindtap="removeCandidate"
-            >移除</text>
+        <view class="candidate" wx:for="{{candidates}}" wx:key="key" wx:for-index="ci">
+          <view class="section-title" id="name-{{ci}}">
+            <text>{{candidates.length > 1 ? '药品 ' + (ci + 1) : '药品信息'}}</text>
+            <text class="remove" wx:if="{{candidates.length > 1}}" data-index="{{ci}}" bindtap="removeCandidate">移除药品</text>
           </view>
-          <text class="candidate-warn" wx:if="{{item.uncertainties}}">待核对：{{item.uncertainties}}</text>
-
-          <view class="field">
+          <view class="card">
+            <view class="warning" wx:if="{{item.uncertainties}}">待核对：{{item.uncertainties}}</view>
+            <text class="error" wx:if="{{errorId === 'name-' + ci}}">{{formError}}</text>
             <text class="field-label">药品名称</text>
-            <input class="field-input" placeholder-class="ph" value="{{item.medicineName}}" data-index="{{ci}}" data-field="medicineName" bindinput="onField" placeholder="按原始资料填写" maxlength="160" />
-          </view>
-          <view class="med-tools">
-            <view class="med-tool" data-index="{{ci}}" bindtap="openPicker">从目录选择</view>
-            <view class="med-tool" data-index="{{ci}}" bindtap="scanBarcode">{{scanBusy ? '识别中…' : '扫包装条码'}}</view>
-            <text class="med-tool-hint">扫码只匹配药名，仍需核对</text>
-          </view>
-
-          <view class="field-block">
-            <text class="field-label">用法用量</text>
-            <view class="chips dose-timing">
-              <view class="chip {{item.timing === 'BEFORE' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="BEFORE" bindtap="pickTiming">饭前服</view>
-              <view class="chip {{item.timing === 'AFTER' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="AFTER" bindtap="pickTiming">饭后服</view>
-              <view class="chip {{item.timing === 'BEDTIME' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="BEDTIME" bindtap="pickTiming">睡前服</view>
-              <view class="chip {{item.timing === 'ANY' ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="ANY" bindtap="pickTiming">不限</view>
+            <input class="field-input" placeholder-class="ph" value="{{item.medicineName}}" data-index="{{ci}}" data-field="medicineName" bindinput="onField" placeholder="请输入包装上的药品全名" maxlength="160" cursor-spacing="90" />
+            <view class="med-tools">
+              <view class="med-tool" data-index="{{ci}}" bindtap="openPicker"><view class="mi mi--text"></view>从目录选择</view>
+              <view class="med-tool" data-index="{{ci}}" bindtap="scanBarcode"><view class="mi mi--scan"></view>{{scanBusy ? '识别中…' : '扫包装条码'}}</view>
             </view>
-            <view class="dose-line">
-              <text class="dose-prefix">一次</text>
-              <input class="field-input dose-amount" type="digit" placeholder-class="ph" value="{{item.doseAmount}}" data-index="{{ci}}" data-field="doseAmount" bindinput="onDoseInput" placeholder="1" maxlength="6" />
-              <picker range="{{doseUnits}}" value="{{item.doseUnitIndex}}" data-index="{{ci}}" bindchange="onDoseUnitChange">
-                <view class="dose-unit">{{item.doseUnit || '片'}}<text class="dose-unit-arrow">▾</text></view>
-              </picker>
-              <view class="dose-summary">
-                <text>每日 {{item.timesPerDay || 0}} 次</text>
-                <text wx:if="{{item.durationDays}}"> · 共 {{item.durationDays}} 天</text>
+            <view class="consent" wx:if="{{item.medicineName && !item.medicineId}}" data-index="{{ci}}" bindtap="toggleOtc">
+              <view class="check {{item.customOtcConfirmed ? 'check--on' : ''}}"></view>
+              <text class="consent-text">我已核对药名与原始资料一致</text>
+            </view>
+            <text class="field-hint" wx:if="{{item.medicineId}}">已匹配药品目录，请核对名称和规格。</text>
+
+            <view class="field" id="dose-{{ci}}">
+              <text class="error" wx:if="{{errorId === 'dose-' + ci}}">{{formError}}</text>
+              <text class="field-label">每次用量</text>
+              <view class="pair">
+                <input class="field-input" type="digit" value="{{item.doseAmount}}" data-index="{{ci}}" bindinput="onDoseInput" placeholder="输入数量" placeholder-class="ph" cursor-spacing="90" />
+                <picker class="unit" range="{{doseUnits}}" value="{{item.doseUnitIndex}}" data-index="{{ci}}" bindchange="onDoseUnitChange">
+                  <view class="select">{{item.doseUnit || '选单位'}}</view>
+                </picker>
+              </view>
+              <text class="field-hint" wx:if="{{item.dosageText && !item.structured}}">原用法：{{item.dosageText}}</text>
+            </view>
+            <view class="field">
+              <text class="field-label">服用要求（选填）</text>
+              <view class="chips">
+                <view wx:for="{{timings}}" wx:for-item="timing" wx:key="id" class="chip {{item.timing === timing.id ? 'chip--on' : ''}}" data-index="{{ci}}" data-timing="{{timing.id}}" bindtap="pickTiming">{{timing.label}}</view>
               </view>
             </view>
-            <text class="field-hint">每日次数由下方「服药时间」决定，疗程由「持续天数」决定。</text>
-            <text class="dose-original" wx:if="{{item.dosageText && !item.structured}}">识别原文：{{item.dosageText}}</text>
           </view>
 
-          <view class="field-block">
-            <view class="field-head">
+          <view class="section-title">服药安排</view>
+          <view class="card">
+            <view id="period-{{ci}}">
+              <text class="error" wx:if="{{errorId === 'period-' + ci}}">{{formError}}</text>
+              <text class="field-label">开始日期</text>
+              <picker mode="date" value="{{item.startDate || today}}" start="{{today}}" end="{{latestStart}}" data-index="{{ci}}" bindchange="onDate">
+                <view class="select {{item.startDate ? '' : 'ph'}}">{{item.startDate || '请选择开始日期'}}</view>
+              </picker>
+            </view>
+            <view class="field">
+              <text class="field-label">持续天数</text>
+              <view class="with-unit">
+                <input type="number" class="field-input" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="请输入 1 至 365" cursor-spacing="90" />
+                <text class="unit-suffix">天</text>
+              </view>
+              <text class="calculated" wx:if="{{item.endDate}}">至 {{item.endDate}} 结束（含开始当天）</text>
+            </view>
+            <view class="field" id="schedule-{{ci}}">
+              <text class="error" wx:if="{{errorId === 'schedule-' + ci}}">{{formError}}</text>
+              <text class="field-label">服用频率</text>
+              <picker range="{{frequencies}}" value="{{item.frequencyIndex}}" data-index="{{ci}}" bindchange="onFrequency">
+                <view class="select">{{frequencies[item.frequencyIndex] || '请重新选择'}}</view>
+              </picker>
+            </view>
+            <view class="field">
+              <text class="field-label">{{item.frequencyIndex ? '每个服药日的次数' : '每天服用次数'}}</text>
+              <picker range="{{counts}}" value="{{item.slots.length}}" data-index="{{ci}}" bindchange="onCount">
+                <view class="select {{item.slots.length ? '' : 'ph'}}">{{item.slots.length ? item.slots.length + ' 次' : '请选择次数'}}</view>
+              </picker>
+            </view>
+            <view class="field" wx:if="{{item.slots.length}}">
               <text class="field-label">服药时间</text>
-              <text class="field-count" wx:if="{{item.times.length}}">{{item.times.length}} 个 · 从早到晚</text>
+              <view class="time-row" wx:for="{{item.slots}}" wx:for-item="slot" wx:for-index="ti" wx:key="id">
+                <picker class="time-picker" mode="time" value="{{slot.time}}" data-index="{{ci}}" data-slot="{{ti}}" bindchange="onTime">
+                  <view class="select"><text>第 {{ti + 1}} 次</text><text class="{{slot.time ? 'calculated' : 'ph'}}">{{slot.time || '选择时间'}}</text></view>
+                </picker>
+                <view class="remove" wx:if="{{item.slots.length > 1}}" data-index="{{ci}}" data-slot="{{ti}}" bindtap="removeTime">删除</view>
+              </view>
+              <text class="field-hint" wx:if="{{item.slots.length > 1}}">点时间可修改，选完后按时间排序。</text>
             </view>
-            <view class="chips" wx:if="{{item.times.length}}">
-              <view
-                wx:for="{{item.times}}"
-                wx:for-item="t"
-                wx:key="*this"
-                class="chip chip--on chip--time"
-                data-index="{{ci}}"
-                data-time="{{t}}"
-                bindtap="removeTime"
-              >{{t}}<text class="chip-x">×</text></view>
-            </view>
-            <view class="time-empty" wx:else>
-              <text>还没有添加时间。请按药品说明点下方按钮添加，添加后会自动从早到晚排序。</text>
-            </view>
-            <picker mode="time" data-index="{{ci}}" bindchange="addTime">
-              <view class="add-time">+ 添加服药时间</view>
-            </picker>
           </view>
 
-          <view class="field">
-            <text class="field-label">开始日期</text>
-            <picker mode="date" value="{{item.startDate || today}}" data-index="{{ci}}" bindchange="onDate">
-              <view class="field-input {{item.startDate ? '' : 'field-input--empty'}}">{{item.startDate || '选择日期'}}</view>
-            </picker>
-          </view>
-
-          <view class="field-block">
-            <text class="field-label">持续天数</text>
-            <view class="input-with-unit">
-              <input class="field-input" type="number" placeholder-class="ph" value="{{item.durationDays}}" data-index="{{ci}}" data-field="durationDays" bindinput="onField" placeholder="按药品说明填写" maxlength="3" />
-              <text class="input-unit">天</text>
-            </view>
-            <text class="field-hint">填 1 至 365 天，按药品说明或药盒说明填写。</text>
-          </view>
-
-          <view class="field-block">
-            <text class="field-label">间隔</text>
-            <view class="input-with-unit">
-              <input class="field-input" type="number" placeholder-class="ph" value="{{item.intervalDays}}" data-index="{{ci}}" data-field="intervalDays" bindinput="onField" placeholder="不间隔可不填" maxlength="2" />
-              <text class="input-unit">天</text>
-            </view>
-            <text class="field-hint">多数药每天服，留空即可；需要隔天或更久时再填，1 为每天、2 为隔天。</text>
-          </view>
-
-          <view id="stock-{{ci}}" class="stock-toggle">库存与有效期</view>
-          <view class="stock-body">
-            <text wx:if="{{inventoryError && inventoryErrorIndex === ci}}" class="draft-feedback draft-feedback--failed">{{inventoryError}}</text>
-            <view class="stock-note">填每盒（袋）规格与盒（袋）数，合计自动换算成片/粒；统计按合计扣减并在到期前预警。</view>
-            <view class="stock-note" wx:if="{{item.doseAmount}}">每次剂量：{{item.doseAmount}} {{item.doseUnit || '片'}}（在上方「用法用量」修改）</view>
-            <view class="stock-note" wx:else>先在上方「用法用量」填写一次剂量，剩余量的估算会更准确。</view>
-            <view class="stock-field">
-              <text class="stock-field-label">每盒 / 袋规格</text>
-              <input class="field-input stock-input" type="digit" placeholder-class="ph" value="{{item.packageSize}}" data-index="{{ci}}" data-field="packageSize" bindinput="onStockInput" placeholder="如 24" maxlength="8" />
-              <picker class="stock-unit-picker" range="{{stockUnits}}" value="{{item.quantityUnitIndex}}" data-index="{{ci}}" bindchange="onQuantityUnitChange">
-                <view class="stock-unit">{{item.quantityUnit || '选单位'}}<text class="stock-unit-arrow">▾</text></view>
+          <view class="section-title" id="stock-{{ci}}">库存与有效期</view>
+          <view class="card">
+            <text class="error" wx:if="{{errorId === 'stock-' + ci}}">{{formError}}</text>
+            <text class="error" wx:if="{{inventoryError && inventoryErrorIndex === ci}}">{{inventoryError}}</text>
+            <text class="field-label">每盒或每袋的数量</text>
+            <view class="pair">
+              <input class="field-input" type="digit" placeholder-class="ph" value="{{item.packageSize}}" data-index="{{ci}}" data-field="packageSize" bindinput="onStockInput" placeholder="例如 24" cursor-spacing="90" />
+              <picker class="unit" range="{{stockUnits}}" value="{{item.quantityUnitIndex}}" data-index="{{ci}}" bindchange="onQuantityUnitChange">
+                <view class="select">{{item.quantityUnit || '选单位'}}</view>
               </picker>
             </view>
-            <view class="stock-field">
-              <text class="stock-field-label">盒 / 袋数</text>
-              <input class="field-input stock-input" type="number" placeholder-class="ph" value="{{item.packageCount}}" data-index="{{ci}}" data-field="packageCount" bindinput="onStockInput" placeholder="如 2" maxlength="4" />
+            <view class="field">
+              <text class="field-label">共有几盒或几袋</text>
+              <input class="field-input" type="number" placeholder-class="ph" value="{{item.packageCount}}" data-index="{{ci}}" data-field="packageCount" bindinput="onStockInput" placeholder="例如 2" cursor-spacing="90" />
             </view>
-            <view class="stock-total">
-              <text class="stock-total-label">合计</text>
-              <text wx:if="{{item.stockTotalText}}" class="stock-total-value">{{item.stockTotalText}}</text>
-              <text wx:else class="stock-total-hint">填规格与盒（袋）数后自动计算</text>
-            </view>
-            <view class="stock-date">
-              <picker class="stock-date-picker" mode="date" value="{{item.expiryDate}}" data-index="{{ci}}" bindchange="onExpiry">
-                <view class="field-input {{item.expiryDate ? '' : 'field-input--empty'}}">{{item.expiryDate || '选择有效期（药盒上的到期日）'}}</view>
+            <view class="stock-total"><text>库存合计</text><text>{{item.stockTotalText || '填写后自动计算'}}</text></view>
+            <text class="warning" wx:if="{{item.doseUnit && item.quantityUnit && item.doseUnit !== item.quantityUnit}}">库存和用量单位不同，请核对。无法换算时不会自动扣减。</text>
+            <view class="field">
+              <view class="field-head">
+                <text class="field-label">有效期至</text>
+                <text wx:if="{{item.expiryDate}}" class="link" data-index="{{ci}}" catchtap="clearExpiry">清空</text>
+              </view>
+              <picker mode="date" value="{{item.expiryDate || today}}" data-index="{{ci}}" bindchange="onExpiry">
+                <view class="select {{item.expiryDate ? '' : 'ph'}}">{{item.expiryDate || '请选择包装上的到期日'}}</view>
               </picker>
-              <text wx:if="{{item.expiryDate}}" class="stock-date-clear" data-index="{{ci}}" catchtap="clearExpiry">清空</text>
-            </view>
-          </view>
-
-          <view class="consent" wx:if="{{!item.medicineId}}" data-index="{{ci}}" bindtap="toggleOtc">
-            <view class="check {{item.customOtcConfirmed ? 'check--on' : ''}}"></view>
-            <text class="consent-text">已核对药品名称与原始资料；目录外录入不会发布为公共药品资料</text>
-          </view>
-        </view>
-
-        <view class="ghost-btn" bindtap="addCandidate">＋ 添加另一种药品</view>
-
-        <view class="reminder-choice" wx:if="{{purpose === 'own'}}">
-          <view class="consent" bindtap="toggleStartReminder">
-            <view class="check {{startReminder ? 'check--on' : ''}}"></view>
-            <text class="consent-text">保存用药计划并立即开启用药提醒</text>
-          </view>
-          <text class="reminder-choice-hint">{{startReminder
-            ? '保存后按设定的服药时间开始提醒。'
-            : '先保存计划，不发送提醒；之后可在「我的用药计划」里开启。'}}</text>
-        </view>
-
-        <view class="reminder-choice" wx:if="{{purpose === 'family' && !targetManaged && targetProfileId}}">
-          <text class="reminder-choice-title">{{replacement ? '替换旧计划' : '补充新计划'}}</text>
-          <text class="reminder-choice-hint">{{replacement ? '被替换的计划为 ' + replacement.label + '。接收人确认后才切换。' : '保留原有计划和提醒。'}}</text>
-        </view>
-        <view class="reminder-choice" wx:if="{{purpose === 'family'}}">
-          <text class="reminder-choice-title">提醒设置</text>
-          <view
-            class="reminder-option {{!startReminder ? 'reminder-option--on' : ''}}"
-            data-value="off"
-            bindtap="chooseReminder"
-          >
-            <view class="radio {{!startReminder ? 'radio--on' : ''}}"></view>
-            <view class="reminder-copy">
-              <text class="reminder-option-label">仅用药计划，暂不开启提醒</text>
-              <text class="reminder-option-hint">{{targetManaged ? '保存到家属档案，暂不提醒你。' : '家人确认后仅保存计划，可稍后开启提醒。'}}</text>
-            </view>
-          </view>
-          <view
-            class="reminder-option {{startReminder ? 'reminder-option--on' : ''}}"
-            data-value="on"
-            bindtap="chooseReminder"
-          >
-            <view class="radio {{startReminder ? 'radio--on' : ''}}"></view>
-            <view class="reminder-copy">
-              <text class="reminder-option-label">用药计划，并按计划开启提醒</text>
-              <text class="reminder-option-hint">{{targetManaged ? '保存后由你接收提醒并记录，家人无需注册。' : '家人确认接收后开始提醒。'}}</text>
+              <text class="field-hint">库存和有效期可留空存草稿，正式提交前需补齐。</text>
             </view>
           </view>
         </view>
 
-        <view class="action-row {{reserveOrb ? 'save-with-ai' : ''}}">
-          <button class="secondary-btn" bindtap="saveDraft" disabled="{{busy}}" loading="{{draftSaving}}">{{draftSaving ? '保存中…' : '保存为草稿'}}</button>
-          <view wx:if="{{purpose === 'family'}}" class="primary-btn action-primary {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">{{targetManaged ? '保存到被照护档案' : '确认并发送给被照护人'}}</view>
-          <view wx:else class="primary-btn action-primary {{busy ? 'primary-btn--busy' : ''}}" bindtap="save">
-            {{startReminder ? '保存并应用计划提醒' : '核对并保存（暂不提醒）'}}
+        <view class="ghost-btn" wx:if="{{!replacement && candidates.length < 12}}" bindtap="addCandidate">＋ 添加另一种药品</view>
+        <view class="section-title" id="review-options">提醒设置</view>
+        <view class="card">
+          <view class="field-head">
+            <text class="card-title">{{purpose === 'family' && !targetManaged ? '家人确认后开启提醒' : '按计划提醒我'}}</text>
+            <switch class="field-switch" color="#216ee8" checked="{{startReminder}}" disabled="{{busy}}" bindchange="toggleStartReminder" />
           </view>
+          <text class="field-hint" wx:if="{{purpose === 'family' && !targetManaged}}">{{startReminder ? '对方确认接收并同意开启后，按所选时间提醒对方。' : '对方确认接收后只保存计划，暂不提醒。'}}</text>
+          <text class="field-hint" wx:else>{{startReminder ? (purpose === 'family' ? '由你接收提醒并记录，不发送给家人。' : '保存后，按所选时间提醒你。') : '只保存计划，可稍后在计划列表开启提醒。'}}</text>
+          <text class="warning" wx:if="{{replacement}}">将替换「{{replacement.label}}」。对方确认前原计划继续执行。</text>
+          <view class="summary">
+            <text class="card-title">核对计划</text>
+            <text class="field-hint">{{purpose === 'family' ? (familyLabel || '请选择家人档案') : (ownLabel || '请选择本人档案')}} · 共 {{candidates.length}} 种药品</text>
+            <view wx:for="{{candidates}}" wx:key="key" class="summary-item" data-index="{{index}}" bindtap="locateMedicine">
+              <view class="field-head"><text>{{item.medicineName || '药品 ' + (index + 1)}}</text><text class="link">修改 ›</text></view>
+              <text class="field-hint">{{item.dosageText || '待填写用量'}}</text>
+              <text class="field-hint">{{item.startDate || '待选日期'}}{{item.endDate ? ' 至 ' + item.endDate : ''}} · {{frequencies[item.frequencyIndex]}} · {{item.timesText || '待选时间'}}</text>
+            </view>
+          </view>
+          <text class="field-hint">请对照原始资料确认药名、用量和时间。</text>
         </view>
-        <text wx:if="{{draftFeedback}}" class="draft-feedback {{draftFailed ? 'draft-feedback--failed' : ''}}">{{draftFeedback}}</text>
-        <text class="foot-note">识别只生成草稿，计划以你的核对结果为准。不会把说明书通用用法自动认定为个人用药方案。</text>
+        <text id="draft-result" wx:if="{{draftFeedback}}" class="draft-feedback {{draftFailed ? 'draft-feedback--failed' : ''}}">{{draftFeedback}}</text>
       </block>
     </block>
-    <!-- 底部悬浮标签栏是 fixed 的，留出等高的空白，滚到底也不会被压住 -->
     <view class="bottom-space"></view>
   </scroll-view>
+
+  <view wx:if="{{draftReady && !sent && !savedOpen}}" class="action-row {{reserveOrb ? 'save-with-ai' : ''}}">
+    <button class="secondary-btn action-btn {{busy || scanBusy ? 'action-btn--disabled' : ''}}" aria-label="保存为草稿" bindtap="saveDraft" disabled="{{busy || scanBusy}}" loading="{{draftSaving}}">{{draftSaving ? '保存中' : '存草稿'}}</button>
+    <button class="primary-btn action-btn {{busy || scanBusy || profilesLoading ? 'action-btn--disabled' : ''}}" bindtap="save" disabled="{{busy || scanBusy || profilesLoading}}" loading="{{busy && !draftSaving}}">
+      {{purpose === 'family' ? (targetManaged ? '保存到档案' : '发送给家人') : (startReminder ? '保存并提醒' : '保存计划')}}
+    </button>
+  </view>
 
   <view wx:if="{{pickerOpen}}" class="pick-mask" bindtap="closePicker"></view>
   <view wx:if="{{pickerOpen}}" class="pick-sheet">
@@ -475,13 +387,13 @@
         <view class="record-wave record-wave--5"></view>
       </view>
       <text class="record-time">{{recordSeconds}}s</text>
-      <text class="record-tip">{{recordCancel ? '松开手指，取消录音' : '松开发送，上滑取消'}}</text>
+      <text class="record-tip">{{recordCancel ? '松开手指，取消录音' : '松开转文字，上滑取消'}}</text>
     </view>
   </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PLAN" scope="{{purpose}}"
-  profile-id="{{purpose === 'family' ? (boundTargetId || targetProfileId) : profileId}}"
+<ai-float-ball wx:if="{{!suspended}}" care-font="{{careFont}}" id="floatingAI" bind:open="onAssistantOpen" scene="PLAN" scope="{{purpose}}"
+  profile-id="{{purpose === 'family' ? (boundTargetId || targetProfileId || '') : (profileId || '')}}"
   profile-name="{{purpose === 'family' ? targetProfileName : ownProfileName}}"
   voice-busy="{{recording || transcribing}}"
   bind:floatlayout="onFloatLayout" />

@@ -1,1 +1,5 @@
-<plan-assistant standalone="{{true}}" bind:openplans="openPlanList" />
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
+<plan-assistant care-font="{{care.enabled ? care.font : ''}}" standalone="{{true}}" bind:openplans="openPlanList" />
+</view>

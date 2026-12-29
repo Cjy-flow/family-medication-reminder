@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const tabBar = require('../../utils/tab-bar')
 const subscribe = require('../../utils/subscribe')
 
 const app = getApp()
@@ -25,7 +26,7 @@ const ROUTES = {
   history: '/pages/plan-history/plan-history'
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     tabs: [
@@ -51,10 +52,8 @@ Page({
   onShow() {
     if (!app.requireSession()) return
     if (require('../../utils/ai-media').returning(this)) return
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      // 从 AI 页（历史抽屉会隐藏标签栏）或其它页面切回来时，一并恢复显示
-      this.getTabBar().setData({ selected: 1, hidden: false })
-    }
+    // 从 AI 页（历史抽屉会隐藏标签栏）或其它页面切回来时，一并恢复显示
+    tabBar.sync(this, 1, false)
     const requested = app.globalData.reminderProfileId
     app.globalData.reminderProfileId = ''
     if (requested) this.setData({ active: 'PENDING' })
@@ -67,8 +66,13 @@ Page({
 
   chooseProfile(e) {
     const p = this.data.options[Number(e.detail.value)]
-    if (p) this.load(p.id)
+    if (p) {
+      require('../../utils/speech-focus').stop()
+      this.load(p.id)
+    }
   },
+
+  toggleTools() { this.setData({ toolsOpen: !this.data.toolsOpen }) },
 
   onShortcut(e) {
     const key = e.currentTarget.dataset.key
@@ -243,11 +247,13 @@ Page({
         // 剩余额度不足时，在「已服用」这次点击的调用栈里顺带补一次订阅授权；
         // 订阅结果不阻断服药登记，也不会因失败回滚已写入的记录。
         const topUp = subscribe.topUpIfLow(this.channels)
+        const target = this.data.profileId
         this.submitting = true
         wx.showLoading({ title: '提交中' })
         api.reminderAction(item.id, 'TAKEN')
           .then(() => {
             wx.hideLoading()
+            if (target === this.data.profileId) require('../../utils/care-speech').feedback(this, 'saved')
             wx.showToast({ title: '已记录', icon: 'success' })
             this.load()
             topUp.then((result) => { if (result && result.accepted) this.refreshWechat() })

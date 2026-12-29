@@ -6,7 +6,7 @@ const api = require('../../utils/api.js')
  * 扫码只是"查目录的快捷键"：扫到后把药名/规格/批号/有效期作为建议值回填，
  * 用户核对后手动保存；目录未收录则直接手动填写。绝不扫码即落库。
  */
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     profileId: '',

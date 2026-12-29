@@ -68,4 +68,31 @@ class CryptoServiceTest {
         CryptoService crypto = new CryptoService(base64);
         assertThat(crypto.decrypt(crypto.encrypt("13800000000"))).isEqualTo("13800000000");
     }
+
+    @Test void migrationReadsLegacyButWritesOnlyNewKeyAndPreservesExistingIndex() {
+        var ds = new org.springframework.jdbc.datasource.DriverManagerDataSource(
+            "jdbc:h2:mem:crypto_legacy;DB_CLOSE_DELAY=-1", "sa", "");
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(ds);
+        jdbc.execute("CREATE TABLE users(phone_hash VARCHAR(64), id_card_hash VARCHAR(64))");
+        var old = new CryptoService("");
+        var current = new CryptoService(KEY);
+        var migration = new CryptoService(KEY, true, new org.springframework.mock.env.MockEnvironment(), jdbc);
+        String phone = "13812345678";
+        String oldHash = old.lookupHash(phone);
+        jdbc.update("INSERT INTO users(phone_hash) VALUES (?)", oldHash);
+        assertThat(migration.lookupHash(phone)).isEqualTo(oldHash);
+        assertThat(migration.lookupHash("13912345678")).isEqualTo(current.lookupHash("13912345678"));
+        assertThat(migration.decrypt(old.encrypt("旧档案"))).isEqualTo("旧档案");
+        assertThat(current.decrypt(migration.encrypt("新档案"))).isEqualTo("新档案");
+        assertThat(current.decrypt(old.encrypt("旧档案"))).isEmpty();
+    }
+
+    @Test void legacyCompatibilityCannotRunInProductionOrWithoutNewKey() {
+        var env = new org.springframework.mock.env.MockEnvironment();
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new CryptoService("", true, env, null))
+            .isInstanceOf(IllegalStateException.class);
+        env.setActiveProfiles("production");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new CryptoService(KEY, true, env, null))
+            .isInstanceOf(IllegalStateException.class);
+    }
 }

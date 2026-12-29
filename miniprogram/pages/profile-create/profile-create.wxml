@@ -1,4 +1,7 @@
-<view class="page">
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" raised="{{true}}" />
+<view class="{{careClass}}">
+<view class="page page--footer">
   <view wx:if="{{loadingDraft}}" class="group-tip">正在读取草稿…</view>
   <view wx:elif="{{draftError}}" class="group-tip" bindtap="loadDraft">草稿暂时无法读取，点击重试</view>
   <block wx:else>
@@ -208,4 +211,5 @@
   </block>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PROFILE_CREATE" />
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="PROFILE_CREATE" />
+</view>

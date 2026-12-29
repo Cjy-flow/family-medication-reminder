@@ -65,16 +65,18 @@ public class MedicationProfileService {
     private final ProfileMedicineRepository medicines;
     private final AuditService audit;
     private final UserRepository users;
-
     private final MedicationProfileDraftService drafts;
+    private final CarePermissionService carePermissions;
 
     public MedicationProfileService(MedicationProfileRepository profiles, ProfileMedicineRepository medicines,
-                                    AuditService audit, UserRepository users, MedicationProfileDraftService drafts) {
+                                    AuditService audit, UserRepository users, MedicationProfileDraftService drafts,
+                                    CarePermissionService carePermissions) {
         this.profiles = profiles;
         this.medicines = medicines;
         this.audit = audit;
         this.users = users;
         this.drafts = drafts;
+        this.carePermissions = carePermissions;
     }
 
     /* --------------------------------- 查询 --------------------------------- */
@@ -110,13 +112,68 @@ public class MedicationProfileService {
     public boolean hasPermission(User user, String profileId, String permission) {
         ProfileRow profile = profiles.findById(profileId);
         if (profile == null || !"ACTIVE".equals(profile.status())) return false;
-        if (isOwnProfile(user, profileId)) return true;
-        return profiles.activePermissionCodes(profileId, user.getId()).contains(permission);
+        return hasPermission(user.getId(), profile, permission);
+    }
+
+    /** 同 hasPermission，但以用户 id 判断（邀请接收流程校验授权人时复用，避免自行复制规则） */
+    public boolean hasPermissionForUser(String userId, String profileId, String permission) {
+        ProfileRow profile = profiles.findById(profileId);
+        if (profile == null || !"ACTIVE".equals(profile.status())) return false;
+        return hasPermission(userId, profile, permission);
+    }
+
+    public boolean isCareManaged(String profileId) {
+        return carePermissions.isCareManaged(profileId);
+    }
+
+    public List<String> activePermissionCodes(String profileId, String userId) {
+        return profiles.activePermissionCodes(profileId, userId);
+    }
+
+    private boolean hasPermission(String userId, ProfileRow profile, String permission) {
+        if (permission == null) return false;
+        boolean own = userId.equals(profile.ownerUserId()) || userId.equals(profile.primaryContactUserId());
+        if (own) {
+            if (!CarePermissionService.isStructural(permission)) return true;
+            if (!carePermissions.isCareManaged(profile.id())) return true;
+            String ownerId = profile.ownerUserId() != null ? profile.ownerUserId() : profile.primaryContactUserId();
+            return carePermissions.hasOwnerException(profile.id(), ownerId, permission);
+        }
+        return carePermissions.hasCaregiverPermission(profile.id(), userId, permission);
     }
 
     public void requirePermission(User user, String profileId, String permission) {
-        if (!hasPermission(user, profileId, permission)) {
+        ProfileRow profile = profiles.findById(profileId);
+        if (profile == null || !"ACTIVE".equals(profile.status())) {
             throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+        }
+        if (hasPermission(user.getId(), profile, permission)) return;
+        boolean own = isOwnProfile(user, profileId);
+        boolean relatedCaregiver = carePermissions.isCaregiverForProfile(profileId, user.getId());
+        if (CarePermissionService.isStructural(permission) && own) {
+            throw new BusinessException("CARE_MANAGEMENT_RESTRICTED",
+                "该档案处于照护管理中，请联系照护人授权后再修改", HttpStatus.FORBIDDEN);
+        }
+        throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+    }
+
+    /**
+     * 计划暂停/恢复/停止提醒等日常控制：被照护人本人始终保留；
+     * 照护人需要取得「提醒设置」授权；读权限仍需具备。
+     */
+    /** 与 requireReminderControl 同一规则的非抛错版本，供列表/详情决定是否显示「停止提醒」入口 */
+    public boolean canControlReminders(User user, String profileId) {
+        if (!hasPermission(user, profileId, "VIEW_REMINDERS")) return false;
+        if (isOwnProfile(user, profileId)) return true;
+        return hasPermission(user, profileId, "MANAGE_REMINDER_SETTINGS");
+    }
+
+    public void requireReminderControl(User user, String profileId) {
+        if (!hasPermission(user, profileId, "VIEW_REMINDERS")) {
+            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+        }
+        if (!isOwnProfile(user, profileId)) {
+            requirePermission(user, profileId, "MANAGE_REMINDER_SETTINGS");
         }
     }
 
@@ -209,9 +266,7 @@ public class MedicationProfileService {
      * 不新增权限码，避免改 care_authorizations.permission_code 的 CHECK 约束。
      */
     public void requireManageMedicines(User user, String profileId) {
-        if (!isOwnProfile(user, profileId)) {
-            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
-        }
+        requirePermission(user, profileId, "MANAGE_PROFILE_MEDICINES");
     }
 
     /* ------------------------------ 当前用药档案 ------------------------------ */
@@ -321,23 +376,22 @@ public class MedicationProfileService {
             // 与 ai 模块一致：不区分"不存在"与"无权限"，避免泄露档案是否存在
             throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
         }
-        List<String> allowed = editableFields(profile, user);
-        if (allowed.isEmpty()) {
-            /*
-             * 与"档案不存在"返回同一个 404，而不是 403。
-             *
-             * 403 等于回答了一句"这个 id 确实存在，只是你没权限"——那本身就是可被利用的信息，
-             * 用它可以逐个 id 试探哪些档案真实存在。接口对外只需要表达"改不了"这一种结果。
-             * 提醒模块的 requireAccessible 用的是同一口径，两个模块必须一致，
-             * 否则同一个问题在不同接口给出不同答案，反而更暴露。
-             */
-            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
-        }
-
         String targetType = blankToNull(req.profileType()) == null ? profile.profileType() : req.profileType();
         if (!targetType.equals(profile.profileType())) {
             throw new BusinessException("PROFILE_TYPE_IMMUTABLE", "档案创建后不能更改归属类型，请单独建立对应档案",
                 HttpStatus.CONFLICT);
+        }
+        List<String> allowed = editableFields(profile, user);
+        if (allowed.isEmpty()) {
+            boolean own = isOwnProfile(user, profileId);
+            boolean relatedCaregiver = carePermissions.isCaregiverForProfile(profileId, user.getId());
+            if (own || relatedCaregiver) {
+                throw new BusinessException("CARE_MANAGEMENT_RESTRICTED",
+                    own ? "该档案处于照护管理中，请联系照护人授权后再修改"
+                        : "该档案处于照护管理中，当前账号尚未取得修改授权",
+                    HttpStatus.FORBIDDEN);
+            }
+            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
         }
 
         Map<String, String> submitted = new LinkedHashMap<>();
@@ -367,6 +421,33 @@ public class MedicationProfileService {
         current.put("heightCm", formatMeasurement(profile.heightCm()));
         current.put("weightKg", formatMeasurement(profile.weightKg()));
         current.put("dependentRelation", profile.dependentRelation());
+
+        // 请求中若夹带了未获授权的字段且值确实发生变化，明确拒绝而不是静默忽略，
+        // 否则调用方会以为保存成功；未变化的字段不做限制，兼容旧页面整表提交。
+        boolean ownProfile = isOwnProfile(user, profileId);
+        for (String field : OWNER_EDITABLE) {
+            if (allowed.contains(field)) continue;
+            if ("dependentRelation".equals(field) && "SELF".equals(targetType)) continue;
+            String raw = submitted.get(field);
+            if (raw == null) continue;
+            String value;
+            if ("birthDate".equals(field)) {
+                value = normalizeBirthDate(raw);
+            } else if ("heightCm".equals(field)) {
+                value = formatMeasurement(normalizeMeasurement(raw, "身高", "INVALID_HEIGHT"));
+            } else if ("weightKg".equals(field)) {
+                value = formatMeasurement(normalizeMeasurement(raw, "体重", "INVALID_WEIGHT"));
+            } else if ("emergencyContactPhoneMasked".equals(field)) {
+                value = blankToNull(raw);
+                if (value != null && !value.equals(current.get(field))) value = PhoneNumbers.normalize(value);
+            } else {
+                value = blankToNull(raw);
+            }
+            if (java.util.Objects.equals(current.get(field), value)) continue;
+            throw new BusinessException("CARE_MANAGEMENT_RESTRICTED",
+                ownProfile ? "该档案处于照护管理中，请联系照护人授权后再修改"
+                    : "该档案处于照护管理中，当前账号尚未取得该项修改授权", HttpStatus.FORBIDDEN);
+        }
 
         List<String> changes = new ArrayList<>();
         Map<String, String> next = new LinkedHashMap<>(current);
@@ -442,10 +523,16 @@ public class MedicationProfileService {
     @Transactional
     public void delete(User user, String profileId) {
         ProfileRow profile = profiles.findById(profileId);
-        boolean own = profile != null && "ACTIVE".equals(profile.status())
-            && (user.getId().equals(profile.ownerUserId()) || user.getId().equals(profile.primaryContactUserId()));
+        if (profile == null || !"ACTIVE".equals(profile.status())) {
+            throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+        }
+        boolean own = user.getId().equals(profile.ownerUserId()) || user.getId().equals(profile.primaryContactUserId());
         if (!own) {
             throw new BusinessException("PROFILE_NOT_FOUND", "该用药档案不存在或你没有访问权限", HttpStatus.NOT_FOUND);
+        }
+        if (!hasPermission(user, profileId, "EDIT_PROFILE_INFO")) {
+            throw new BusinessException("CARE_MANAGEMENT_RESTRICTED",
+                "该档案处于照护管理中，请联系照护人授权后再执行归档操作", HttpStatus.FORBIDDEN);
         }
 
         profiles.archive(profileId);
@@ -461,15 +548,17 @@ public class MedicationProfileService {
 
     /* ------------------------------ 编辑权限范围 ------------------------------ */
 
-    /** 当前账号对该档案可修改的字段；空列表表示不可修改 */
+    /** 当前账号对该档案可修改的字段；空列表表示不可修改。每类字段独立判断，不互相扩大 */
     public List<String> editableFields(ProfileRow profile, User user) {
-        if (user.getId().equals(profile.ownerUserId()) || user.getId().equals(profile.primaryContactUserId())) {
-            return OWNER_EDITABLE;
+        boolean basic = hasPermission(user, profile.id(), "EDIT_PROFILE_INFO");
+        boolean contact = hasPermission(user, profile.id(), "MANAGE_EMERGENCY_CONTACT");
+        if (!basic && !contact) return List.of();
+        List<String> fields = new ArrayList<>();
+        for (String field : OWNER_EDITABLE) {
+            boolean isContact = CONTACT_EDITABLE.contains(field);
+            if ((isContact && contact) || (!isContact && basic)) fields.add(field);
         }
-        if (profiles.activePermissionCodes(profile.id(), user.getId()).contains("MANAGE_EMERGENCY_CONTACT")) {
-            return CONTACT_EDITABLE;
-        }
-        return List.of();
+        return List.copyOf(fields);
     }
 
     /* -------------------------------- 映射 -------------------------------- */
@@ -483,6 +572,19 @@ public class MedicationProfileService {
         List<String> authorizations = isOwner ? List.of()
             : profiles.activePermissionCodes(profile.id(), user.getId());
         String relationLabel = !isOwner ? "照护型" : "SELF".equals(profile.profileType()) ? "本人型" : "被照护型";
+        List<String> editable = editableFields(profile, user);
+        boolean careManaged = carePermissions.isCareManaged(profile.id());
+        boolean ownManager = user.getId().equals(profile.ownerUserId()) || user.getId().equals(profile.primaryContactUserId());
+        boolean contactEditable = editable.contains("emergencyContactName");
+        boolean basicEditable = editable.contains("displayName");
+        boolean careRestricted = careManaged && (ownManager ? !(basicEditable && contactEditable) : editable.isEmpty());
+        String careNotice = null;
+        if (careManaged && careRestricted) {
+            careNotice = ownManager
+                ? "该档案处于照护管理中，部分修改需先联系照护人授权；你仍可解除照护关系，日常服药记录不受影响。"
+                : "该档案处于照护管理中，当前账号尚未取得该项修改授权。";
+        }
+        List<String> caregiverNames = careManaged ? carePermissions.activeCaregiverNames(profile.id()) : List.of();
         return new ProfileDtos.ProfileResponse(
             profile.id(), profile.profileType(), profile.displayName(), profile.personName(),
             full ? profile.birthDate() : null,
@@ -492,7 +594,8 @@ public class MedicationProfileService {
             full ? profile.ownerUserId() : null, full ? profile.primaryContactUserId() : null,
             contact ? profile.emergencyContactName() : null, contact ? profile.emergencyContactPhoneMasked() : null,
             full ? profile.creationReason() : null, profile.status(),
-            isOwner, relationLabel, editableFields(profile, user), authorizations);
+            isOwner, relationLabel, editable, authorizations,
+            careManaged, careRestricted, careNotice, caregiverNames);
     }
 
     private ProfileDtos.UpdateProfileResponse toUpdateResponse(ProfileRow profile, User user,
@@ -506,7 +609,7 @@ public class MedicationProfileService {
             base.emergencyContactName(), base.emergencyContactPhoneMasked(),
             base.creationReason(), base.status(),
             base.isOwner(), base.relationLabel(), base.editableFields(), base.authorizations(),
-            changed, changes);
+            changed, changes, base.careManaged(), base.careRestricted(), base.careNotice(), base.caregiverNames());
     }
 
     private static String blankToNull(String value) {

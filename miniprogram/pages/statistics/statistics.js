@@ -5,19 +5,17 @@ const formatDate = (d) => {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
 }
 const today = () => formatDate(new Date())
-const daysAgo = (n) => formatDate(new Date(Date.now() - n * 86400000))
-/** offset=0 本月，offset=1 上月；起止按自然月首尾日，不跨月 */
+/** offset=0 本月，offset=1 上月；本月截至今天，上月截至月末 */
 const monthRange = (offset) => {
   const now = new Date()
   const first = new Date(now.getFullYear(), now.getMonth() - offset, 1)
-  const last = new Date(now.getFullYear(), now.getMonth() - offset + 1, 0)
+  const last = offset === 0 ? now : new Date(now.getFullYear(), now.getMonth() - offset + 1, 0)
   return { from: formatDate(first), to: formatDate(last) }
 }
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
-    from: daysAgo(29),
-    to: today(),
+    ...monthRange(0),
     today: today(),
     loading: true,
     failed: false,
@@ -31,12 +29,13 @@ Page({
   },
 
   onLoad(options) {
+    this.setData({ ...monthRange(0), today: today() })
     this.profileId = (options && options.profileId) || undefined
     this.load()
   },
 
-  onFrom(e) { this.setData({ from: e.detail.value }) },
-  onTo(e) { this.setData({ to: e.detail.value }) },
+  onFrom(e) { this.setData({ from: e.detail.value }, () => this.load()) },
+  onTo(e) { this.setData({ to: e.detail.value }, () => this.load()) },
 
   /** 快捷项只改 from/to，统计与导出仍走原有 load / exportReport，不引入新接口 */
   applyThisMonth() { this.setData(monthRange(0), () => this.load()) },
@@ -47,12 +46,14 @@ Page({
       wx.showToast({ title: '开始日期不能晚于结束日期', icon: 'none' })
       return
     }
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1
     this.setData({ loading: true, failed: false })
     Promise.all([
       api.getStatistics({ from: this.data.from, to: this.data.to, ...(this.profileId ? { profileId: this.profileId } : {}) }),
       api.getExpiring(this.profileId)
     ])
       .then(([stats, expiring]) => {
+        if (seq !== this.loadSeq) return
         const summary = (stats && stats.summary) || null
         const rate = summary && typeof summary.adherenceRate === 'number'
           ? summary.adherenceRate + '%' : '暂无数据'
@@ -68,7 +69,7 @@ Page({
           withinDays: (expiring && expiring.withinDays) || 30
         })
       })
-      .catch(() => this.setData({ loading: false, failed: true }))
+      .catch(() => { if (seq === this.loadSeq) this.setData({ loading: false, failed: true }) })
   },
 
   /** 真实导出：后端返回带 UTF-8 BOM 的 CSV 二进制，写入本地临时文件后转发保存 */

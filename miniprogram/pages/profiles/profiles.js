@@ -24,7 +24,7 @@ const expiryLabel = (days) => {
   return days + ' 天'
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     list: [],
@@ -131,6 +131,7 @@ Page({
   switchMember(e) {
     const item = e.currentTarget.dataset.item
     if (!item || item.id === this.data.currentId) return
+    require('../../utils/speech-focus').stop()
     const list = this.data.list.map((p) => Object.assign({}, p, { isCurrent: p.id === item.id }))
     this.setData({ list, currentId: item.id, current: list.find((p) => p.id === item.id) })
     this.loadProfileData(item.id)

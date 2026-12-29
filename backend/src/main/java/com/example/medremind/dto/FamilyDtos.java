@@ -56,7 +56,12 @@ public final class FamilyDtos {
          * 照护人需要一个能回看"发过什么、对方收没收"的地方；这里直接挂在关系行上，
          * 避免前端为每条关系再发一次请求。被照护人视角恒为空数组。
          */
-        List<SentPlanView> sentPlans) { }
+        List<SentPlanView> sentPlans,
+        /**
+         * 照护人允许被照护人自行修改的权限项（仅照护人设置、被照护人可见的例外授权）。
+         * 与 authorizations（照护人获得的授权）分开，避免两个方向混在一个列表里。
+         */
+        List<String> selfEditPermissions) { }
 
     /** 已发送计划的最小展示信息；plans_json 里的完整候选不在这里下发 */
     public record SentPlanView(

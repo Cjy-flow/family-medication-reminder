@@ -188,6 +188,16 @@ public class ReminderController {
     }
 
     /**
+     * 紧急停止本计划的后续提醒：不删除计划、不改既定时间与剂量、不删历史；
+     * 停止提醒不代表停止用药。被照护人本人始终可操作。
+     */
+    @PostMapping("/plans/{planId}/stop-reminder")
+    public java.util.Map<String, Object> stopReminder(@AuthenticationPrincipal User user, @PathVariable String planId,
+            @RequestParam(required=false) String profileId) {
+        return reminders.stopPlan(user, planId, profileId);
+    }
+
+    /**
      * 删除计划（软删除）。
      * 待服剂次作废、已处理的剂次原样保留——删计划不该抹掉已经发生的事。
      */

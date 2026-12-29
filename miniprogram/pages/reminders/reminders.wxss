@@ -345,3 +345,24 @@
 .page {
   padding-bottom: calc(190rpx + env(safe-area-inset-bottom));
 }
+
+/* 关怀模式 */
+.care-ui .reminder-page { padding-bottom:calc(28px + env(safe-area-inset-bottom)); }
+.care-ui .reminder-page .board-head,.care-ui .reminder-page .board { height:auto; }
+.care-ui .reminder-page .board-name-row,.care-ui .reminder-page .board-stats,.care-ui .reminder-page .reminder-meta {
+  flex-wrap:wrap; gap:8px; }
+.care-ui .reminder-page .board { background:linear-gradient(155deg,#3d8dff 0%,#2f7bf6 46%,#1f61d5 100%);
+  box-shadow:0 12rpx 32rpx rgba(37,99,216,.22); }
+.care-ui .reminder-page .board-profile-btn { min-height:48px; line-height:48px; }
+.care-ui .reminder-page .board-stats-gap { margin:0; }
+.care-ui .reminder-page .more-tools { width:100%; margin:12px 0 0; background:#fff; color:#2f7bf6; }
+.care-ui .reminder-page .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:12px 0 0; }
+.care-ui .reminder-page .grid-item { margin:0; width:auto; height:auto; padding:12px; }
+.care-ui .reminder-page .grid-sub { color:#fff; font-size:var(--care-small); }
+.care-ui .reminder-page .reminder { display:block; padding:16px; }
+.care-ui .reminder-page .reminder-left { width:auto; text-align:left; }
+.care-ui .reminder-page .reminder-line { display:none; }
+.care-ui .reminder-page .reminder-name { flex:1 1 100%; }
+.care-ui .reminder-page .mini-btn { width:100%; margin-top:12px; background:#2f7bf6; color:white; }
+.care-ui .reminder-page .tab { flex:1 1 88px; }
+.care-ui .reminder-page .reminder-time { color:#2f7bf6; }

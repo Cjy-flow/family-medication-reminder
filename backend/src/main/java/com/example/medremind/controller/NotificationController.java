@@ -33,6 +33,19 @@ public class NotificationController {
         return notifications.markRead(user, id);
     }
 
+    /** 消息管理：勾选多条后统一标为已读或未读 */
+    @PostMapping("/read")
+    public NotificationDtos.ReadResult markReadBatch(@AuthenticationPrincipal User user,
+                                                     @RequestBody(required = false) NotificationDtos.IdsRequest body) {
+        return notifications.markReadBatch(user, body == null ? null : body.ids());
+    }
+
+    @PostMapping("/unread")
+    public NotificationDtos.ReadResult markUnreadBatch(@AuthenticationPrincipal User user,
+                                                       @RequestBody(required = false) NotificationDtos.IdsRequest body) {
+        return notifications.markUnreadBatch(user, body == null ? null : body.ids());
+    }
+
     @PostMapping("/read-all")
     public NotificationDtos.ReadResult markAllRead(@AuthenticationPrincipal User user) {
         return notifications.markAllRead(user);

@@ -56,6 +56,7 @@ const empty = () => ({
 
 Component({
   properties: {
+    careFont: String,
     initialOpen: { type: Boolean, value: false },
     scene: { type: String, value: 'HOME' }, scope: String,
     profileId: String, profileName: String, voiceBusy: Boolean, editing: Boolean
@@ -70,6 +71,7 @@ Component({
     compact: false, expanded: false, ttsEnabled: true
   },
   observers: {
+    'careFont'() { if (this.alive && this.active && this.data.enabled) this.position() },
     'scene, scope, profileId'() { if (this.alive) this.refresh() }
   },
   lifetimes: {
@@ -172,7 +174,14 @@ Component({
     },
     renderBall(point, patch) {
       this.point = point
-      this.setData({ ...patch, ...point, nativeX: point.x - this.bounds.minX, nativeY: point.y - this.bounds.minY })
+      const next = {
+        ...patch, ...point,
+        nativeX: point.x - this.bounds.minX,
+        nativeY: point.y - this.bounds.minY
+      }
+      // 切页回来时位置和可用区域常常没变，跳过 setData，避免悬浮球整棵重绘拖慢切页。
+      const d = this.data
+      if (Object.keys(next).some(key => d[key] !== next[key])) this.setData(next)
       this.layout(this.bounds.needsSpace(point))
     },
     startBall(e) {
@@ -266,8 +275,8 @@ Component({
       const maxW = bounds.right - g.minX
       if (!this.windowRect) this.windowRect = geo.initialWindow(this.point, { ...g, right: bounds.right })
       const preferred = this.windowRect
-      const w = this.data.expanded ? maxW : Math.min(preferred.w, maxW)
-      const h = this.data.expanded ? maxWinH : Math.min(preferred.h, maxWinH)
+      const w = this.data.expanded ? maxW : Math.min(Math.max(preferred.w, this.data.careFont ? 304 : 0), maxW)
+      const h = this.data.expanded ? maxWinH : Math.min(Math.max(preferred.h, this.data.careFont ? 332 : 0), maxWinH)
       // 键盘和临时变小的视口只影响显示，不改写原窗口尺寸或球的位置。
       const pos = geo.fitWindow(preferred, { w, h }, bounds)
       this.drawWindow({ ...pos, w, h }, { keyboard, maxWinH })
@@ -418,6 +427,7 @@ Component({
     },
     toggleConsult() {
       if (!this.data.sending && !this.data.recording && !this.data.transcribing && this.data.profileId) {
+        this.audio.stop()
         this.setData({ consult: !this.data.consult })
       }
     },
@@ -447,7 +457,7 @@ Component({
       const n = this.data.messages.length
       const key = 'turn-' + (++this.seq)
       this.failed = null
-      this.turn = { text, consult, attachment, speak: this.data.ttsEnabled, index: n + 1, content: '', context: this.context }
+      this.turn = { text, consult, attachment, voiceVersion: require('../../utils/speech-focus').version(), speak: this.data.ttsEnabled, index: n + 1, content: '', context: this.context }
       this.setData({
         ['messages[' + n + ']']: { id: key, role: 'user', content: text, status: 'done', ...(attachment ? { imagePath: attachment.path } : {}) },
         ['messages[' + (n + 1) + ']']: { id: key + '-ai', role: 'assistant', content: '', status: 'loading', paragraphs: [], selectingKey: '' },
@@ -505,7 +515,7 @@ Component({
             this.setData({ conversationId: result.conversationId })
           }
           this.scrollEnd()
-          if (turn.speak && this.data.open && !this.inMedia && this.data.ttsEnabled) this.audio.add(answer)
+          if (turn.speak && turn.voiceVersion === require('../../utils/speech-focus').version() && this.data.open && !this.inMedia && this.data.ttsEnabled) this.audio.add(answer)
         }, fail)
       } catch (err) { fail(err) }
     },

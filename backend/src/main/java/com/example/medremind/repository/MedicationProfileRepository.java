@@ -145,9 +145,15 @@ public class MedicationProfileRepository {
                                 WHERE fr.profile_id = p.id
                                   AND fr.related_user_id = ?
                                   AND fr.status = 'ACTIVE'
-                                  AND EXISTS (SELECT 1 FROM care_authorizations ca
+                                  AND (EXISTS (SELECT 1 FROM care_authorizations ca
                                       WHERE ca.family_relation_id = fr.id AND ca.revoked_at IS NULL
-                                        AND (ca.expires_at IS NULL OR ca.expires_at > NOW()))))
+                                        AND (ca.expires_at IS NULL OR ca.expires_at > NOW())
+                                        AND (ca.granted_by IS NULL OR ca.granted_by <> fr.related_user_id))
+                                    OR EXISTS (SELECT 1 FROM care_permission_grants g
+                                      WHERE g.family_relation_id = fr.id AND g.grantee_user_id = fr.related_user_id
+                                        AND g.revoked_at IS NULL
+                                        AND (g.expires_at IS NULL OR g.expires_at > NOW())
+                                        AND g.granted_by <> fr.related_user_id))))
              ORDER BY p.created_at
             """.formatted(COLUMNS), mapper(), userId, userId, userId);
     }
@@ -155,13 +161,25 @@ public class MedicationProfileRepository {
     /** 该档案上、该用户仍然有效的照护授权码（已撤销或已过期的都排除） */
     public List<String> activePermissionCodes(String profileId, String userId) {
         return jdbc.queryForList("""
-            SELECT ca.permission_code
-              FROM care_authorizations ca
-              JOIN family_relations fr ON fr.id = ca.family_relation_id
-             WHERE fr.profile_id = ? AND fr.related_user_id = ? AND fr.status = 'ACTIVE'
-               AND ca.revoked_at IS NULL
-               AND (ca.expires_at IS NULL OR ca.expires_at > NOW())
-            """, String.class, profileId, userId);
+            SELECT permission_code FROM (
+                SELECT ca.permission_code
+                  FROM care_authorizations ca
+                  JOIN family_relations fr ON fr.id = ca.family_relation_id
+                 WHERE fr.profile_id = ? AND fr.related_user_id = ? AND fr.status = 'ACTIVE'
+                   AND ca.permission_code <> 'EDIT_OWN_REMINDER'
+                   AND ca.revoked_at IS NULL
+                   AND (ca.expires_at IS NULL OR ca.expires_at > NOW())
+                   AND (ca.granted_by IS NULL OR ca.granted_by <> fr.related_user_id)
+                UNION
+                SELECT g.permission_code
+                  FROM care_permission_grants g
+                  JOIN family_relations fr ON fr.id = g.family_relation_id
+                 WHERE fr.profile_id = ? AND fr.related_user_id = ?
+                   AND g.grantee_user_id = fr.related_user_id AND fr.status = 'ACTIVE'
+                   AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > NOW())
+                   AND g.granted_by <> fr.related_user_id
+            ) t ORDER BY permission_code
+            """, String.class, profileId, userId, profileId, userId);
     }
 
     public void insert(String id, String ownerUserId, String profileType, String displayName, String personName,

@@ -4,7 +4,9 @@ var num = function (v) {
 }
 module.exports = { num: num }
 </wxs>
-
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view class="page">
   <view class="intro">
     <text class="intro-title">用药统计</text>
@@ -89,5 +91,6 @@ module.exports = { num: num }
   </block>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="STATISTICS" profile-id="{{profileId}}"
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="STATISTICS" profile-id="{{profileId || ''}}"
   profile-name="{{profileName}}" />
+</view>

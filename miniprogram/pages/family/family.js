@@ -79,7 +79,7 @@ function sentPlanNameText(plan) {
   return text
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     list: [],
@@ -574,6 +574,7 @@ Page({
     })
       .then(receipt => {
         if (!receipt || !receipt.profileId || receipt.status !== 'APPROVED') throw new Error('未取得接收结果')
+        if (receipt.hasPlanBundle) require('../../utils/care-speech').feedback(this, 'accepted')
         this.setData({ busy: false, showApprove: false, approveRequest: null, receipt, historical: false })
         this.load()
         wx.pageScrollTo({ scrollTop: 0 })

@@ -64,6 +64,16 @@ export const banAdminUser = (id, data) => request({ url:`/admin/users/${id}/ban`
 export const unbanAdminUser = (id, data) => request({ url:`/admin/users/${id}/unban`,method:'post',data },null,'admin.user-unban')
 
 /* 药品资料：列表可按状态与关键字筛选；详情由列表按 id 定位（后端未提供单条 GET） */
+// 说明书审核必须由服务端记录审核人和审计，不回退到本地模拟发布。
+export const listLeaflets = (medicineId) =>
+  request({ url: '/admin/medicines/' + medicineId + '/leaflets', method: 'get' })
+export const createLeaflet = (medicineId, data) =>
+  request({ url: '/admin/medicines/' + medicineId + '/leaflets', method: 'post', data })
+export const updateLeaflet = (id, data) =>
+  request({ url: '/admin/leaflets/' + id, method: 'put', data })
+export const setLeafletStatus = (id, status) =>
+  request({ url: '/admin/leaflets/' + id + '/status', method: 'post', data: { status } })
+
 export const listAdminMedicines = (params = {}) =>
   request({ url: '/admin/medicines', method: 'get', params }, () => demoListAdminMedicines(params), 'admin.medicines.list')
 

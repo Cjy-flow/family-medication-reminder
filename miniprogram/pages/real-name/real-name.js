@@ -42,7 +42,7 @@ const DEMO_CASES = [
   { tag: '未满16周岁', name: '小明', idCard: '110101201501010011' }
 ]
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     loading: true,

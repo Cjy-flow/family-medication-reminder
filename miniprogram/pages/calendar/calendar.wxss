@@ -804,3 +804,53 @@
   line-height: 1;
   color: #c8d2e0;
 }
+
+/* 关怀模式：全局大字规则会把日期与 0/3 计数一起放大，固定 92rpx 格高装不下导致上下重影。
+   这里让格子按内容自动撑高，并把日期、计数、标记和箭头调成适配 7 列的尺寸。 */
+.care-ui .cal-page .cal-cell {
+  height: auto;
+  min-height: 64px;
+  padding: 4px 0;
+  justify-content: flex-start;
+  gap: 2px;
+}
+.care-ui .cal-page .cal-day {
+  font-size: 18px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.care-ui .cal-page .cal-marks {
+  min-height: 12px;
+  margin-top: 2px;
+  gap: 1px;
+}
+.care-ui .cal-page .cal-mark {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+  margin: 0 1px;
+}
+.care-ui .cal-page .cal-count {
+  font-size: 13px;
+  line-height: 1.2;
+  margin-top: 1px;
+  white-space: nowrap;
+}
+.care-ui .cal-page .cal-week-item {
+  font-size: 16px;
+  line-height: 1.4;
+}
+.care-ui .cal-page .cal-nav-btn {
+  width: 44px;
+  height: 44px;
+  line-height: 40px;
+  font-size: 28px;
+}
+.care-ui .cal-page .legend-item {
+  font-size: 16px;
+  gap: 4px;
+}
+.care-ui .cal-page .legend-item text {
+  font-size: 16px;
+  line-height: 1.3;
+}

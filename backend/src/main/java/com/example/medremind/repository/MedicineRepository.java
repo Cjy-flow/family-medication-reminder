@@ -41,7 +41,7 @@ public class MedicineRepository {
           LEFT JOIN medicine_leaflets l
                  ON l.id = (SELECT l2.id FROM medicine_leaflets l2
                              WHERE l2.medicine_id = m.id AND l2.status = 'PUBLISHED'
-                             ORDER BY l2.published_at DESC LIMIT 1)
+                             ORDER BY l2.published_at DESC, l2.id DESC LIMIT 1)
           LEFT JOIN users u ON u.id = l.reviewed_by
         """;
 

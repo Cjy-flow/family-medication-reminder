@@ -1,3 +1,6 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view wx:if="{{loading}}" class="empty">正在加载…</view>
 
 <view wx:elif="{{missing}}" class="empty">档案不存在或无权访问</view>
@@ -220,5 +223,6 @@
   <view class="sheet-cancel" bindtap="closeRelationSheet">取消</view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="PROFILE" profile-id="{{profile.id}}"
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="PROFILE" profile-id="{{profile.id || ''}}"
   profile-name="{{profile.displayName}}" editing="{{editOpen}}" />
+</view>

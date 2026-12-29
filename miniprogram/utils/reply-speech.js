@@ -1,3 +1,4 @@
+const focus = require('./speech-focus')
 const api = require('./api')
 
 function createReplySpeech(onChange, onError) {
@@ -8,6 +9,7 @@ function createReplySpeech(onChange, onError) {
     if (path) wx.getFileSystemManager().unlink({ filePath: path, fail: () => {} })
   }
   function stop() {
+    focus.release(stop)
     generation++
     if (context) {
       context.stop()
@@ -20,6 +22,7 @@ function createReplySpeech(onChange, onError) {
   }
   async function play(id, text) {
     stop()
+    if (!focus.claim(stop)) return
     const current = generation
     onChange(id)
     const characters = Array.from(String(text || '').trim())
@@ -63,6 +66,7 @@ function createReplySpeech(onChange, onError) {
           onError('语音播放失败，请重试')
         })
         player.src = path
+        focus.rate(player)
         player.play()
       } catch (error) {
         if (generation !== current) return

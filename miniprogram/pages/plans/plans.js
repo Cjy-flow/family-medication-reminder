@@ -20,7 +20,7 @@ function parsePositiveInt(text, min, max) {
   return value >= min && value <= max ? value : null
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   onFloatLayout: require('../../utils/ai-float').onFloatLayout,
   data: { loading: true, revisionForm: null, managing: false, stockError: '' },

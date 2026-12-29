@@ -1,4 +1,5 @@
 // 只持久化本机当前账号的开关和屏幕坐标。聊天、录音留在当前页。
+const careMode = require('./care-mode')
 const subscribers = new Set()
 const settingKey = id => 'aiFloat.enabled.' + id
 const positionKey = id => 'aiFloat.position.' + id
@@ -62,12 +63,15 @@ const tabRoutes = ['pages/home/home', 'pages/reminders/reminders', 'pages/ai/ai'
 
 // 沿用设置页的布尔值。历史用户显式关闭时不能被默认值覆盖。
 function autoSpeak() {
+  if (careMode.account()) return careMode.current().speech !== false
   try { return wx.getStorageSync('autoSpeakAi') !== false }
   catch (_) { return false }
 }
 
 function setAutoSpeak(value) {
-  wx.setStorageSync('autoSpeakAi', value)
+  if (careMode.account()) careMode.update({ speech: value })
+  else wx.setStorageSync('autoSpeakAi', value)
+  if (!value) require('./speech-focus').stop()
   speechListeners.forEach(sync => sync(value))
   const stop = getApp().stopAiSpeech
   if (!value && typeof stop === 'function') stop()
@@ -124,7 +128,7 @@ function tabBarTop(scene, width, height, inset) {
   const page = stack[stack.length - 1]
   const hasBar = page && page.route ? tabRoutes.includes(page.route)
     : ['HOME', 'REMINDERS', 'AI', 'ACCOUNT', 'PLAN'].includes(scene)
-  if (!hasBar) return height - inset
+  if (careMode.current().enabled || !hasBar) return height - inset
   const bar = currentBar()
   if (bar && bar.data && bar.data.hidden) return height - inset
   const measured = measurements.get(bar)
@@ -160,7 +164,7 @@ function geometry(scene) {
   const maxX = Math.max(minX, Math.min(width, safe.right || width) - size)
   const minY = Math.max(0, controls - origin) + EDGE
   const maxY = Math.max(minY, top - size - EDGE)
-  const bounds = { width, height, minX, maxX, minY, maxY, tabBarTop: top, ballSize: size, gap: EDGE }
+  const bounds = { care: careMode.current().enabled, width, height, minX, maxX, minY, maxY, tabBarTop: top, ballSize: size, gap: EDGE }
   // 未拖放时各页也共用相同的默认屏幕位置，底部留出操作按钮空间。
   const start = { x: maxX - 12, y: screen - Math.max(0, screen - (safe.bottom || screen))
     - geo.tabBarReserve(width, 0) - size - EDGE - 86 }

@@ -1,3 +1,4 @@
+const careMode = require('./utils/care-mode')
 const LOGIN_PATH = 'pages/login/login'
 const PASSWORD_RESET_PATH = 'pages/password-reset/password-reset'
 const BACKGROUND_LOCK_MS = 5 * 60 * 1000
@@ -5,6 +6,7 @@ const SESSION_KEY = 'medremind.session.v1'
 const LEGACY_SESSION_KEYS = ['token', 'tokenExpiresAt', 'user', 'activeReminder', 'reminderPrefs', 'lastPhone']
 
 App({
+  careMode,
   globalData: {
     user: null,
     profileId: ''
@@ -33,6 +35,7 @@ App({
 
     this.session = { token: saved.token, expiresAt: saved.expiresAt }
     this.globalData.user = saved.user
+    careMode.bind(saved.user.id)
     this.globalData.profileId = saved.user.currentProfileId || ''
     this.backgroundAt = saved.backgroundAt || null
   },
@@ -71,6 +74,7 @@ App({
   },
 
   onHide() {
+    require('./utils/speech-focus').stop()
     this.backgroundAt = Date.now()
     this.persistSession()
   },
@@ -100,6 +104,7 @@ App({
     const duration = Number(expiresIn)
     this.session = { token, expiresAt: Number.isFinite(duration) && duration > 0 ? Date.now() + duration * 1000 : 0 }
     this.globalData.user = user
+    careMode.bind(user.id)
     this.globalData.profileId = user.currentProfileId || ''
     this.persistSession()
   },
@@ -113,6 +118,9 @@ App({
       // 本次运行的会话已清除。
     }
     this.globalData.user = null
+    careMode.bind('')
+    this.globalData.reminderProfileId = ''
+    this.globalData.planPublication = null
     this.globalData.profileId = ''
     this.globalData.activeReminder = null
     this.globalData.carePlanTarget = ''
@@ -150,6 +158,10 @@ App({
       baseUrl: wx.getStorageSync('baseUrl'),
       rememberedPhone: wx.getStorageSync('rememberedPhone')
     }
+    try {
+      const prefs = careMode.preferences()
+      if (Object.keys(prefs).length) keep[careMode.KEY] = prefs
+    } catch (_) { /* 不因读取偏好失败而阻止退出 */ }
     wx.clearStorageSync()
     Object.keys(keep).forEach((key) => {
       if (keep[key]) wx.setStorageSync(key, keep[key])

@@ -1,3 +1,5 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<view class="{{careClass}}">
 <view class="ai {{mode === 'assistant' ? 'ai--assistant' : ''}}">
   <block wx:if="{{mode === 'chat'}}">
   <view class="ai-head">
@@ -174,7 +176,7 @@
     </view>
   </block>
 
-  <ai-composer class="chat-composer" id="composer" question="{{question}}" attachment="{{attachment}}" voice-mode="{{voiceMode}}"
+  <ai-composer care-font="{{care.enabled ? care.font : ''}}" class="chat-composer" id="composer" question="{{question}}" attachment="{{attachment}}" voice-mode="{{voiceMode}}"
     uploading="{{uploading}}" sending="{{sending}}" bind:draft="onDraft" bind:submit="onComposerSubmit" bind:action="onComposerAction"
     wx:if="{{!historyOpen}}" reserve-orb="{{reserveOrb}}" bind:menu="onComposerMenu" />
 
@@ -261,15 +263,17 @@
       <text class="drawer-note" wx:else>长按对话可重命名、置顶或删除</text>
     </view>
   </view>
-  <ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="AI" profile-id="{{selectedProfileId}}"
+  <ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="AI" profile-id="{{selectedProfileId || ''}}"
     profile-name="{{profileName}}" voice-busy="{{recording || transcribing || uploading}}" bind:floatlayout="onFloatLayout" bind:planentry="openAssistant" />
   </block>
 
-  <plan-assistant
-    wx:else
+  <view wx:if="{{mode==='assistant' || keepAssistant}}" hidden="{{mode!=='assistant'}}">
+  <plan-assistant care-font="{{care.enabled ? care.font : ''}}" suspended="{{mode!=='assistant'}}"
     id="assistant"
     care-target="{{careTarget}}"
     bind:gochat="switchToChat"
     bind:openplans="openPlanList"
   />
+  </view>
+</view>
 </view>

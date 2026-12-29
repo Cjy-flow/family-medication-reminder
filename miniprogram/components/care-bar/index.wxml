@@ -1,0 +1,29 @@
+<view class="bar {{prefs.font}} {{home ? 'bar--home' : 'bar--back'}}" style="padding-top:{{inset}}px">
+  <button wx:if="{{!home}}" class="btn bar-btn back" bindtap="goBack" style="margin-left:0; margin-right:auto;">{{back ? '‹ 返回' : '返回首页'}}</button>
+  <button wx:if="{{home}}" class="btn bar-btn {{readingKey==='bar-settings'?'reading':''}}" bindtap="settings">设置</button>
+  <button wx:if="{{home}}" class="btn bar-btn {{readingKey==='bar-exit'?'reading':''}}" bindtap="exit">退出关怀模式</button>
+</view>
+<view class="bar-placeholder" style="height:{{inset + 62}}px"></view>
+<view wx:if="{{opened}}" class="overlay {{prefs.font}}">
+  <view class="mask" catchtouchmove="noop" bindtap="close"></view>
+  <view class="sheet">
+    <view class="row title">关怀设置<button class="btn title-btn" bindtap="close">完成</button></view>
+    <scroll-view scroll-y class="scroll">
+      <view class="label">字体大小</view>
+      <view class="options">
+        <button class="btn opt-btn {{prefs.font==='standard'?'active':''}}" data-value="standard" bindtap="font">标准版</button>
+        <button class="btn opt-btn {{prefs.font==='large'?'active':''}}" data-value="large" bindtap="font">大字版</button>
+      </view>
+      <view class="row">功能模块朗读<switch checked="{{prefs.read}}" bindchange="toggleRead" /></view>
+      <view class="hint">开启后，可点读首页功能，部分操作成功时会有语音提示。</view>
+      <view class="row">AI 回复自动朗读<switch checked="{{autoSpeak}}" bindchange="toggleSpeech" /></view>
+      <view class="label">朗读语速</view>
+      <view class="options">
+        <button class="btn opt-btn {{prefs.rate===0.8?'active':''}}" data-value="0.8" bindtap="rate">慢</button>
+        <button class="btn opt-btn {{prefs.rate===1?'active':''}}" data-value="1" bindtap="rate">正常</button>
+        <button class="btn opt-btn {{prefs.rate===1.2?'active':''}}" data-value="1.2" bindtap="rate">快</button>
+      </view>
+      <button class="btn listen" bindtap="preview">试听语速</button>
+    </scroll-view>
+  </view>
+</view>

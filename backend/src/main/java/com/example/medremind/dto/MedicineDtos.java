@@ -24,7 +24,7 @@ public final class MedicineDtos {
         String versionLabel,
         String reviewerName,
         String publishedAt,
-        String content) { }
+        String content) implements java.io.Serializable { }
 
     public record MedicineResponse(
         String id,
@@ -53,7 +53,7 @@ public final class MedicineDtos {
         @JsonInclude(JsonInclude.Include.NON_NULL) String specialBasis,
 
         // 说明书可能尚未发布，此时为 null，前端会显示"说明书尚未发布"
-        @JsonInclude(JsonInclude.Include.NON_NULL) LeafletView leaflet) { }
+        @JsonInclude(JsonInclude.Include.NON_NULL) LeafletView leaflet) implements java.io.Serializable { }
 
     /**
      * 扫码结果。

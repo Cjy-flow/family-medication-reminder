@@ -28,7 +28,7 @@ function decorate(items) {
   }))
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     tabs: STATUS_TABS,

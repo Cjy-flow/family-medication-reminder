@@ -284,4 +284,28 @@ public class AdminController {
     public void deleteAiConversation(@AuthenticationPrincipal User user, @PathVariable String id) {
         admin.deleteAiConversation(user, id);
     }
+
+    @GetMapping("/medicines/{medicineId}/leaflets")
+    public List<AdminDtos.LeafletView> leaflets(@PathVariable String medicineId) {
+        return admin.leaflets(medicineId);
+    }
+
+    @PostMapping("/medicines/{medicineId}/leaflets")
+    @ResponseStatus(HttpStatus.CREATED)
+    public AdminDtos.LeafletView createLeaflet(@AuthenticationPrincipal User user, @PathVariable String medicineId,
+                                               @Valid @RequestBody AdminDtos.LeafletRequest request) {
+        return admin.createLeaflet(user, medicineId, request);
+    }
+
+    @PutMapping("/leaflets/{id}")
+    public AdminDtos.LeafletView updateLeaflet(@AuthenticationPrincipal User user, @PathVariable String id,
+                                               @Valid @RequestBody AdminDtos.LeafletRequest request) {
+        return admin.updateLeaflet(user, id, request);
+    }
+
+    @PostMapping("/leaflets/{id}/status")
+    public AdminDtos.LeafletView setLeafletStatus(@AuthenticationPrincipal User user, @PathVariable String id,
+                                                  @Valid @RequestBody AdminDtos.LeafletStatus request) {
+        return admin.setLeafletStatus(user, id, request.status());
+    }
 }

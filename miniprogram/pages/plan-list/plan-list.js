@@ -84,7 +84,7 @@ function decorate(item) {
   })
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   onFloatLayout: require('../../utils/ai-float').onFloatLayout,
   data: {

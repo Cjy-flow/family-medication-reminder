@@ -1,3 +1,6 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" raised="{{true}}" />
+<view class="{{careClass}}">
 <view class="page page--footer">
   <view class="notice">
     <text class="notice-icon">ⓘ</text>
@@ -81,5 +84,6 @@
   </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="MEDICINE" profile-id="{{profileId}}"
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="MEDICINE" profile-id="{{profileId || ''}}"
   profile-name="{{profileName}}" />
+</view>

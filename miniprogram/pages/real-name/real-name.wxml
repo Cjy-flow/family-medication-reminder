@@ -1,3 +1,6 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view class="page">
   <!-- 状态头：四态共用一块，颜色与文案随状态变化 -->
   <view class="hero hero--{{statusTone}}">
@@ -150,4 +153,5 @@
   <text class="foot-version">实名信息仅用于本系统身份核验，不对外提供</text>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="IDENTITY" />
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="IDENTITY" />
+</view>

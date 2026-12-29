@@ -17,6 +17,7 @@
     "pages/plan-entry/plan-entry",
     "pages/profile/profile",
     "pages/notifications/notifications",
+    "pages/announcement-detail/announcement-detail",
     "pages/reminder-settings/reminder-settings",
     "pages/profiles/profiles",
     "pages/profile-create/profile-create",
@@ -26,6 +27,8 @@
     "pages/real-name/real-name"
   ],
   "usingComponents": {
+    "care-bar": "/components/care-bar/index",
+    "care-read-dock": "/components/care-read-dock/index",
     "ai-float-ball": "/components/ai-float-ball/index"
   },
   "window": {

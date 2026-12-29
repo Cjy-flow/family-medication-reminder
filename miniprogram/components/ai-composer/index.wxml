@@ -1,4 +1,4 @@
-<view class="composer {{floating ? 'floating' : ''}} {{compact ? 'compact' : ''}} {{moreOpen && !floating ? 'composer--sheet' : ''}}">
+<view class="composer {{careFont}} {{floating ? 'floating' : ''}} {{compact ? 'compact' : ''}} {{moreOpen && !floating ? 'composer--sheet' : ''}}">
   <view class="attach" wx:if="{{attachment}}">
     <image
       class="attach-img"
@@ -31,7 +31,7 @@
       wx:if="{{!voiceMode}}"
       class="bar-input"
       value="{{question}}"
-      placeholder="{{uploading ? '正在选择或上传图片…' : transcribing ? '正在转文字…' : '发消息或按住说话...'}}"
+      placeholder="{{uploading ? '上传中…' : transcribing ? '转文字中…' : careFont ? '请输入' : '发消息或按住说话...'}}"
       placeholder-class="bar-input-ph"
       confirm-type="send" maxlength="500" adjust-position="{{!floating}}"
       bindkeyboardheightchange="keyboardChange"
@@ -63,7 +63,8 @@
       bindtap="toggleVoice"
       hover-class="bar-icon--hover"
     >
-      <view wx:if="{{voiceMode}}" class="ic-keyboard-circle">
+      <text wx:if="{{careFont}}">{{voiceMode ? '键盘' : '语音'}}</text>
+      <view wx:elif="{{voiceMode}}" class="ic-keyboard-circle">
         <view class="kb-row">
           <view class="kb-dot"></view><view class="kb-dot"></view><view class="kb-dot"></view>
         </view>
@@ -105,7 +106,7 @@
     </view>
   </view>
 
-  <text wx:if="{{!moreOpen}}" class="composer-hint">{{voiceMode ? '按住说话，松开转成文字 · 上滑取消' : '内容由AI生成，注意核实'}}</text>
+  <text wx:if="{{!moreOpen && voiceMode}}" class="composer-hint">按住说话，松开转成文字 · 上滑取消</text>
 
   <!-- 页内输入条：点击加号后面板从底部升起（相机 / 相册 / 文件） -->
   <view wx:if="{{!floating}}" class="tile-panel {{moreOpen ? 'is-open' : ''}}">
@@ -128,7 +129,7 @@
 
 <!-- 点击面板外收起；浮窗额外渲染独立底部面板（多一个「录入计划」入口） -->
 <view class="more-mask {{moreOpen ? 'is-open' : ''}}" bindtap="closeMore" catchtouchmove="noop"></view>
-<view wx:if="{{floating && moreOpen}}" class="more-sheet floating-sheet">
+<view wx:if="{{floating && moreOpen}}" class="more-sheet floating-sheet {{careFont}}">
   <view class="tile-grid">
     <view class="tile" data-key="camera" bindtap="moreAction" hover-class="tile--hover">
       <view class="tile-ic"><view class="ic ic-camera"></view></view>

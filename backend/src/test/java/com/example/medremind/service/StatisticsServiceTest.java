@@ -178,4 +178,17 @@ class StatisticsServiceTest {
         assertThat(csv).contains("档案,统计区间,药品,用法,已处理次数,已服次数,漏服次数,跳过次数");
         assertThat(csv).contains("未登记不代表未服药");
     }
+
+    @Test void missingStartUsesCalendarMonthOfEndForReportAndCsv() {
+        var report = service.statistics(user, null, null, "2024-02-29", null);
+        assertThat(report.from()).isEqualTo("2024-02-01");
+        assertThat(report.to()).isEqualTo("2024-02-29");
+        var current = service.statistics(user, null, null, null, null);
+        assertThat(current.from()).isEqualTo(LocalDate.now().withDayOfMonth(1).toString());
+        assertThat(current.to()).isEqualTo(LocalDate.now().toString());
+        service.csv(user, null, null, "2024-02-29", null);
+        when(profiles.resolveCurrentProfileId(user)).thenReturn(null);
+        assertThat(service.statistics(user, null, null, "2024-02-29", null).from()).isEqualTo("2024-02-01");
+        verify(reminders, times(2)).findTasksBetween(eq("p1"), eq(LocalDate.of(2024,2,1).atStartOfDay()), any());
+    }
 }

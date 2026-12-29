@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS care_authorizations (
  id VARCHAR(36) PRIMARY KEY, family_relation_id VARCHAR(36), permission_code VARCHAR(40),
  granted_by VARCHAR(36), revoked_at TIMESTAMP, expires_at TIMESTAMP, granted_at TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS care_permission_grants (
+ id VARCHAR(36) PRIMARY KEY, family_relation_id VARCHAR(36), grantee_user_id VARCHAR(36),
+ permission_code VARCHAR(48), granted_by VARCHAR(36), granted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+ expires_at TIMESTAMP, revoked_at TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS ai_conversations (
  id VARCHAR(36) PRIMARY KEY, requester_id VARCHAR(36), profile_id VARCHAR(36), status VARCHAR(24),
  provider VARCHAR(32), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -131,8 +136,9 @@ ALTER TABLE medicine_categories ADD COLUMN IF NOT EXISTS status VARCHAR(24);
 -- 药品目录的 SELECT 会 LEFT JOIN 说明书取"最新已发布版本"；缺列会让 /api/v1/medicines 整页 500
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS medicine_id VARCHAR(36);
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS title VARCHAR(200);
-ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS version_label VARCHAR(64);
-ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS content CLOB;
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS version_label VARCHAR_IGNORECASE(64);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_leaflet_version ON medicine_leaflets(medicine_id,version_label);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS content VARCHAR(65535);
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS published_at TIMESTAMP;
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS status VARCHAR(24);
 ALTER TABLE reminder_tasks ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMP;

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 站内消息。
@@ -65,5 +66,36 @@ public class NotificationService {
     public NotificationDtos.ReadResult markAllRead(User user) {
         repository.markAllRead(user.getId());
         return new NotificationDtos.ReadResult(repository.unreadCount(user.getId()));
+    }
+
+    /**
+     * 批量标为已读/未读，供消息中心的多选管理使用。
+     *
+     * 最多处理 200 个 id，重复与空白 id 直接丢弃；SQL 始终带 user_id，
+     * 所以即使传入别人的消息 id 也改不动任何行。结果以数据库当前未读数为准。
+     */
+    @Transactional
+    public NotificationDtos.ReadResult markReadBatch(User user, List<String> ids) {
+        List<String> clean = cleanIds(ids);
+        if (!clean.isEmpty()) repository.markReadBatch(user.getId(), clean);
+        return new NotificationDtos.ReadResult(repository.unreadCount(user.getId()));
+    }
+
+    @Transactional
+    public NotificationDtos.ReadResult markUnreadBatch(User user, List<String> ids) {
+        List<String> clean = cleanIds(ids);
+        if (!clean.isEmpty()) repository.markUnreadBatch(user.getId(), clean);
+        return new NotificationDtos.ReadResult(repository.unreadCount(user.getId()));
+    }
+
+    private static List<String> cleanIds(List<String> ids) {
+        if (ids == null) return List.of();
+        return ids.stream()
+            .filter(Objects::nonNull)
+            .map(String::trim)
+            .filter(id -> !id.isEmpty())
+            .distinct()
+            .limit(200)
+            .toList();
     }
 }

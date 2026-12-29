@@ -1,16 +1,10 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const tabBar = require('../../utils/tab-bar')
 const { deviceId } = require('../../utils/wechat-identity')
 const app = getApp()
 
-const REAL_NAME_TEXT = {
-  UNVERIFIED: '未认证',
-  PENDING: '认证中',
-  VERIFIED: '已认证',
-  FAILED: '认证失败'
-}
-
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   onFloatLayout: require('../../utils/ai-float').onFloatLayout,
   data: {
@@ -19,7 +13,6 @@ Page({
     initial: '我',
     roleText: '',
     accountLine: '',
-    realNameText: '未认证',
     wechatBound: false,
     wechatStatusReady: false,
     wechatBusy: false,
@@ -40,7 +33,6 @@ Page({
     unreadCount: 0,
     loading: true,
     loadError: false,
-    showPassword: false,
     showAccount: false,
     accountBusy: false,
     // 昵称展示在「我的」与家庭关系里；用户名是登录/添加家人用的标识。
@@ -50,12 +42,7 @@ Page({
       username: ''
     },
     accountNameTip: '',
-    // change：已有密码，验旧密码后改；set：手机号账号还没有密码，先验短信验证码
-    pwdMode: 'change',
-    smsCode: '',
-    smsLeft: 0,
-    smsSending: false,
-    demoCode: '',
+    // 仅用于管理员重置后的临时密码强制修改流程
     busy: false,
     pwd: {
       currentPassword: '',
@@ -84,16 +71,14 @@ Page({
     if (typeof this.getTabBar !== 'function' || !this.getTabBar()) return
     const tab = this.getTabBar()
     // 从 AI 页的弹层状态切回来时，保证底部标签栏重新出现
-    tab.setData({ selected: 3, hidden: !!(this.data.user.mustChangePassword || this.data.showPassword || this.data.showAccount || this.data.showWechatVerify || this.data.showUnbindVerify) })
+    tabBar.sync(this, 3, !!(this.data.user.mustChangePassword || this.data.showAccount || this.data.showWechatVerify || this.data.showUnbindVerify))
     if (typeof tab.syncSelected === 'function') tab.syncSelected()
   },
 
   onHide() {
     if (this.data.user.mustChangePassword) return
     // 切走前恢复导航，避免弹层期间离开导致底部栏一直不出现
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ hidden: false })
-    }
+    tabBar.sync(this, undefined, false)
   },
 
   applyUser(user) {
@@ -104,12 +89,11 @@ Page({
       initial: String(user.displayName || '我').slice(0, 1),
       roleText,
       accountLine: account + ' · ' + roleText,
-      realNameText: REAL_NAME_TEXT[user.realNameStatus] || '未认证',
       wechatBound: !!user.wechatBound,
       wechatStatusReady: typeof user.wechatBound === 'boolean'
     }
     if (user.mustChangePassword) {
-      Object.assign(patch, { pwdMode: 'change', showAccount: false, showPassword: false })
+      Object.assign(patch, { showAccount: false })
     }
     this.setData(patch)
   },
@@ -172,14 +156,6 @@ Page({
     wx.navigateTo({ url: '/pages/reminder-settings/reminder-settings' })
   },
 
-  about() {
-    wx.showModal({
-      title: '关于系统',
-      content: '基于 Spring Boot 的家庭用药智能问答提醒系统（毕业设计原型）。\n\n小程序是用户与家属的客户端；Web 端仅提供管理员后台。所有演示数据均为虚构，系统不提供诊断、处方或剂量建议。',
-      showCancel: false
-    })
-  },
-
   /* ---------------- 编辑个人资料：昵称 + 登录用户名 ---------------- */
 
   /**
@@ -189,11 +165,10 @@ Page({
    * 用户看到的「家庭用户0001」就是昵称，所以两者都放在这里改。
    */
   openAccount() {
-    if (this.data.user.mustChangePassword || this.data.busy || this.data.accountBusy) return
+    if (this.data.user.mustChangePassword || this.data.accountBusy) return
     const user = this.data.user || {}
     this.setData({
       showAccount: true,
-      showPassword: false,
       account: {
         displayName: user.displayName || '',
         username: user.username || ''
@@ -254,32 +229,13 @@ Page({
 
   /** 自定义 tabBar 浮在页面之上，弹层期间先收起，关闭后放回 */
   setTabBarHidden(hidden) {
-    if (typeof this.getTabBar !== 'function') return
-    const tab = this.getTabBar()
-    if (tab) tab.setData({ hidden: hidden || !!this.data.user.mustChangePassword })
+    tabBar.sync(this, undefined, hidden || !!this.data.user.mustChangePassword)
   },
 
-  openPassword() {
-    const user = this.data.user || {}
-    if (user.mustChangePassword) return
-    // 有没有密码决定这是「改密」还是「首次设密」：手机号开户的账号库里只有随机占位哈希，
-    // 直接走修改密码必然失败，所以据 hasPassword 分流。
-    this.setData({
-      showPassword: true,
-      showAccount: false,
-      pwdMode: user.hasPassword ? 'change' : 'set',
-      smsCode: '',
-      demoCode: '',
-      pwd: { currentPassword: '', newPassword: '', confirmPassword: '' }
-    })
-    this.setTabBarHidden(true)
-  },
-
-  closePassword() {
-    if (this.data.busy) return
-    this.clearSmsTimer()
-    this.setData({ showPassword: false })
-    this.setTabBarHidden(false)
+  onUnload() {
+    this.unloaded = true
+    clearInterval(this.wechatTimer)
+    clearInterval(this.unbindTimer)
   },
 
   onPwdInput(e) {
@@ -287,80 +243,18 @@ Page({
     this.setData({ ['pwd.' + key]: e.detail.value })
   },
 
-  onSmsInput(e) {
-    this.setData({ smsCode: e.detail.value })
-  },
-
-  /** 验证码发到账号绑定手机号；后端不接收号码，前端也没有明文号码可传 */
-  sendPasswordCode() {
-    if (this.data.smsSending || this.data.smsLeft > 0) return
-    this.setData({ smsSending: true })
-    api.sendPasswordCode()
-      .then((res) => {
-        const demoCode = (res && res.demoCode) || ''
-        this.setData({
-          smsSending: false,
-          smsLeft: (res && res.cooldownSeconds) || 60,
-          // 演示环境回传随机验证码：直接填入，省掉在短信与页面之间来回看
-          smsCode: demoCode || this.data.smsCode,
-          demoCode: demoCode
-        })
-        this.startSmsTimer()
-        wx.showToast({ title: '验证码已发送', icon: 'none' })
-      })
-      .catch(() => this.setData({ smsSending: false }))
-  },
-
-  startSmsTimer() {
-    this.clearSmsTimer()
-    this.smsTimer = setInterval(() => {
-      const left = this.data.smsLeft - 1
-      if (left <= 0) {
-        this.clearSmsTimer()
-        this.setData({ smsLeft: 0 })
-        return
-      }
-      this.setData({ smsLeft: left })
-    }, 1000)
-  },
-
-  clearSmsTimer() {
-    if (this.smsTimer) {
-      clearInterval(this.smsTimer)
-      this.smsTimer = null
-    }
-  },
-
-  onUnload() {
-    this.unloaded = true
-    clearInterval(this.wechatTimer)
-    clearInterval(this.unbindTimer)
-    this.clearSmsTimer()
-  },
-
   submitPassword() {
     if (this.data.busy) return
-    const pwd = this.data.pwd
-    const required = this.data.user.mustChangePassword
-    const isSet = !required && this.data.pwdMode === 'set'
-
-    if (isSet && !/^\d{6}$/.test(this.data.smsCode)) {
-      wx.showToast({ title: '请输入 6 位验证码', icon: 'none' })
+    const pwd = this.data.pwd || {}
+    if (!pwd.currentPassword) {
+      wx.showToast({ title: '请输入管理员提供的临时密码', icon: 'none' })
       return
     }
-    if (!isSet && !pwd.currentPassword) {
-      wx.showToast({ title: required ? '请输入管理员提供的临时密码' : '请输入当前密码', icon: 'none' })
-      return
-    }
-    if (!pwd.newPassword) {
-      wx.showToast({ title: '请输入新密码', icon: 'none' })
-      return
-    }
-    if (pwd.newPassword.length < 8 || pwd.newPassword.length > 72) {
+    if (!pwd.newPassword || pwd.newPassword.length < 8 || pwd.newPassword.length > 72) {
       wx.showToast({ title: '新密码须为 8 至 72 位', icon: 'none' })
       return
     }
-    if (!isSet && pwd.currentPassword === pwd.newPassword) {
+    if (pwd.currentPassword === pwd.newPassword) {
       wx.showToast({ title: '新密码不能与当前密码相同', icon: 'none' })
       return
     }
@@ -368,39 +262,23 @@ Page({
       wx.showToast({ title: '两次输入不一致', icon: 'none' })
       return
     }
-
     this.setData({ busy: true })
-    const request = isSet
-      ? api.setPassword({ code: this.data.smsCode, newPassword: pwd.newPassword })
-      : api.changePassword({ currentPassword: pwd.currentPassword, newPassword: pwd.newPassword })
-
-    request
+    api.changePassword({ currentPassword: pwd.currentPassword, newPassword: pwd.newPassword })
       .then(() => {
-        this.clearSmsTimer()
+        if (this.unloaded) return
         this.setData({
-          busy: false, showPassword: false, pwdMode: 'change',
+          busy: false,
           pwd: { currentPassword: '', newPassword: '', confirmPassword: '' }
         })
-        this.setTabBarHidden(false)
-        /*
-         * 改密/设密都会推进 sessionVersion，旧令牌立即失效。
-         * 与其等下一次请求 401 再被静默踢走，不如在这里明确告诉用户用新密码重新登录。
-         */
         wx.showModal({
-          title: isSet ? '密码已设置' : '密码已修改',
-          content: isSet
-            ? '现在可用「手机号 + 新密码」登录，也可以继续用手机号验证码登录。为安全起见需要重新登录。'
-            : '为安全起见，需要重新登录。',
+          title: '密码已修改',
+          content: '为安全起见，需要重新登录。',
           showCancel: false,
           confirmText: '去登录',
           complete: () => app.logout()
         })
       })
       .catch(() => this.setData({ busy: false }))
-  },
-
-  goRealName() {
-    wx.navigateTo({ url: '/pages/real-name/real-name' })
   },
 
   manageWechat() {
@@ -675,17 +553,5 @@ Page({
       this.unbindPending = false
       if (!this.unloaded) this.setData({ unbindBusy: false })
     }
-  },
-
-  logout() {
-    wx.showModal({
-      title: '退出登录',
-      content: '退出后将清除本机的登录状态与缓存，需要重新登录才能继续使用。',
-      success: (res) => {
-        if (!res.confirm) return
-        // md 要求的做法：clearStorageSync 清空本地缓存，再 reLaunch 回登录页
-        app.logout()
-      }
-    })
   }
 })

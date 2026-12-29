@@ -106,20 +106,20 @@ public class StatisticsService {
     @Transactional(readOnly = true)
     public ReminderDtos.StatisticsResponse statistics(User user, String profileId, String from, String to,
                                                       Integer missedMinutes) {
-        String target = resolve(user, profileId);
-        if (target == null) {
-            return new ReminderDtos.StatisticsResponse(null, "", from, to,
-                new ReminderDtos.StatisticsSummary(0, 0, 0, 0, 0, 0, null), List.of(), DISCLAIMER);
-        }
-        profiles.requirePermission(user, target, "VIEW_REMINDERS");
-
         LocalDate end = parseDate(to, LocalDate.now());
-        LocalDate start = parseDate(from, end.minusDays(29));
+        LocalDate start = parseDate(from, end.withDayOfMonth(1));
         if (start.isAfter(end)) {
             LocalDate swap = start;
             start = end;
             end = swap;
         }
+        String target = resolve(user, profileId);
+        if (target == null) {
+            return new ReminderDtos.StatisticsResponse(null, "", start.toString(), end.toString(),
+                new ReminderDtos.StatisticsSummary(0, 0, 0, 0, 0, 0, null), List.of(), DISCLAIMER);
+        }
+        profiles.requirePermission(user, target, "VIEW_REMINDERS");
+
         String profileName = profiles.list(user).stream()
             .filter(p -> p.id().equals(target)).map(p -> p.displayName()).findFirst().orElse("");
         // 以任务实际状态为准。扫描延迟时，预警后的 30 分钟内仍属待确认。

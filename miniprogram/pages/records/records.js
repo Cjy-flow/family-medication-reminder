@@ -1,7 +1,7 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     list: [],

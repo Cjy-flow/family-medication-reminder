@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const { createReplySpeech } = require('../../utils/reply-speech')
+const tabBar = require('../../utils/tab-bar')
 const media = require('../../utils/ai-media')
 const floating = require('../../utils/ai-float')
 const { getBaseUrl } = require('../../utils/config')
@@ -48,7 +49,10 @@ function chatProfiles(me, profiles) {
 
 /** 把 AI 回复按空行/换行拆成可长按的段落 */
 function splitParagraphs(content) {
-  return String(content || '')
+  let display = String(content || '')
+  // 仅在完整中文句末增加段落，不改模型原文、剂量、引用或朗读内容。
+  if (require('../../utils/care-mode').current().enabled) display = display.replace(/([。！？])(?=[^\n])/g, '$1\n')
+  return display
     .split(/\r?\n+/)
     .map((s) => s.trim())
     .filter(Boolean)
@@ -122,7 +126,7 @@ function buildGroups(items) {
     .map((key) => ({ name: key, items: map[key] }))
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     // 'chat'：智能问答；'assistant'：计划录入助手（同一个页面内切换，不 push 新页面）
@@ -185,9 +189,7 @@ Page({
     this.replyPageVisible = true
     app.stopAiSpeech = this.stopReplySpeech
     this.setData({ autoSpeak: floating.autoSpeak() })
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) {
-      this.getTabBar().setData({ selected: 2, hidden: false })
-    }
+    tabBar.sync(this, 2, false)
     if (media.returning(this)) return
     this.loadAccount()
 
@@ -195,6 +197,17 @@ Page({
      * 从「档案详情 → 录入用药计划」进来：tabBar 页不能带 query 参数，
      * 用一次性标记交接。读完立刻清掉，避免下次切回 AI 页又被拉进助手模式。
      */
+    if (app.globalData.aiEntryMode === 'chat') {
+      app.globalData.aiEntryMode = ''
+      this.switchToChat()
+    }
+    const pendingQuestion = app.globalData.aiPendingQuestion || ''
+    if (pendingQuestion) {
+      app.globalData.aiPendingQuestion = ''
+      this.switchToChat()
+      this.setData({ question: pendingQuestion, voiceMode: false })
+      wx.showToast({ title: '已转成文字，请核对后发送', icon: 'none' })
+    }
     if (app.globalData.aiEntryMode === 'assistant') {
       app.globalData.aiEntryMode = ''
       const careTarget = app.globalData.carePlanTarget || ''
@@ -376,6 +389,8 @@ Page({
 
     const requestId = ++this.requestSeq
 
+    const focus = require('../../utils/speech-focus')
+    const speakAt = this.data.autoSpeak ? focus.version() : -1
     api.askAi({
       question: text,
       profileId: this.chatProfileId || undefined,
@@ -396,7 +411,7 @@ Page({
         })
         // 自动朗读开启时，AI 刚一生成完回复就开始朗读整段内容
         if (res && res.answer && this.replyPageVisible && this.data.mode === 'chat'
-          && this.data.autoSpeak) {
+          && this.data.autoSpeak && speakAt === focus.version()) {
           this.replySpeech.play(loadingMsg.id, res.answer)
         }
         if (res && res.refusalReason === 'NOT_AUTHORIZED') this.loadAccount()
@@ -609,8 +624,7 @@ Page({
   onFloatLayout: require('../../utils/ai-float').onFloatLayout,
 
   setTabHidden(hidden) {
-    const bar = typeof this.getTabBar === 'function' ? this.getTabBar() : null
-    if (bar) bar.setData({ hidden })
+    tabBar.sync(this, undefined, hidden)
   },
 
   loadConversations(silent) {
@@ -659,6 +673,7 @@ Page({
 
   openConversation(id) {
     if (!this.profilesReady()) return
+    require('../../utils/speech-focus').stop()
     const requestId = ++this.requestSeq
     wx.showLoading({ title: '加载对话…', mask: true })
     api.getAiConversation(id)
@@ -705,6 +720,7 @@ Page({
   },
 
   newChat() {
+    require('../../utils/speech-focus').stop()
     if (this.replySpeech) this.replySpeech.stop()
     // 清空的同时让仍在路上的回答失效，避免它回填到新对话里
     this.requestSeq += 1
@@ -764,7 +780,7 @@ Page({
 
   switchToChat() {
     if (this.data.mode === 'chat') return
-    this.setData({ mode: 'chat' })
+    this.setData({ mode: 'chat', keepAssistant: this.data.care.enabled })
     wx.setNavigationBarTitle({ title: '智能问答' })
     this.setTabHidden(false)
   },

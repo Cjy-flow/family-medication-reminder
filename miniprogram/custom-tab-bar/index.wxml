@@ -1,4 +1,4 @@
-<view class="tabbar" wx:if="{{!hidden}}">
+<view class="tabbar {{selected === 2 ? 'tabbar--plain' : ''}}" wx:if="{{!hidden && !careHidden}}">
   <view
     wx:for="{{list}}"
     wx:key="pagePath"
@@ -7,7 +7,10 @@
     data-path="{{item.pagePath}}"
     bindtap="onTap"
   >
-    <image class="tabbar-icon" src="{{selected === index ? item.activeIcon : item.icon}}" mode="aspectFit" />
+    <view class="tabbar-icon-wrap">
+      <image class="tabbar-icon tabbar-icon--idle" src="{{item.icon}}" mode="aspectFit" />
+      <image class="tabbar-icon tabbar-icon--active" src="{{item.activeIcon}}" mode="aspectFit" />
+    </view>
     <text class="tabbar-text">{{item.text}}</text>
   </view>
 </view>

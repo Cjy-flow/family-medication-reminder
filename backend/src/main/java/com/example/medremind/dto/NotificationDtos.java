@@ -31,5 +31,8 @@ public final class NotificationDtos {
     /** 列表与未读数一次返回：角标和列表必须来自同一份快照，否则会出现"点进去还有未读" */
     public record Page(List<Item> items, int unreadCount) { }
 
+    /** 批量已读/未读：只认 id 列表，归属关系由服务端按当前账号校验 */
+    public record IdsRequest(List<String> ids) { }
+
     public record ReadResult(int unreadCount) { }
 }

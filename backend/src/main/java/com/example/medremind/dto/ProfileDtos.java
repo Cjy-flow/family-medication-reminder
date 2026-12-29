@@ -69,7 +69,13 @@ public final class ProfileDtos {
          * 下发它是为了让「为家人代录」能列出"我有代建计划权限的家人"，
          * 而不是让前端去猜——权限判定只有服务端一处。
          */
-        List<String> authorizations) { }
+        List<String> authorizations,
+        /** 是否处于有效照护关系中：前端据此展示「该档案处于照护管理中」与联系照护人入口 */
+        boolean careManaged,
+        /** 当前账号在 structurally 修改上是否受限（即使部分开放也提示照护管理状态） */
+        boolean careRestricted,
+        String careNotice,
+        List<String> caregiverNames) { }
 
     public record CreateProfileRequest(
         // 姓名必填：档案要能对应到一个具体的人，而不是只有一个档案标题
@@ -175,7 +181,11 @@ public final class ProfileDtos {
         List<String> editableFields,
         List<String> authorizations,
         boolean changed,
-        List<String> changes) { }
+        List<String> changes,
+        boolean careManaged,
+        boolean careRestricted,
+        String careNotice,
+        List<String> caregiverNames) { }
 
     /**
      * 切换当前用药档案（POST /me/current-profile）。

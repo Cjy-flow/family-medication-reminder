@@ -1,3 +1,6 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view class="page" wx:if="{{item}}">
   <view class="detail-head">
     <view class="between">
@@ -94,5 +97,6 @@
   </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="REMINDER_DETAIL" profile-id="{{item.profileId}}"
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" bind:floatlayout="onFloatLayout" scene="REMINDER_DETAIL" profile-id="{{item.profileId || ''}}"
   profile-name="{{item.profileName}}" />
+</view>

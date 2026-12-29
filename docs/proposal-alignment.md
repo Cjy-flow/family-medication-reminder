@@ -4,8 +4,8 @@
 
 ## 客户端与角色
 
-- **毕设客户端为微信小程序**：小程序（`miniprogram/`，原生 WXML / WXSS / JS，共 24 个页面）是普通用户与家属的唯一客户端，注册、建档、提醒、服药记录、家庭照护、智能问答、家庭照护授权与改密均在此完成。
-- **Web 端仅保留管理员后台**：`/admin/**`（概览、安全告警、用户管理、审计日志，以及药品资料、分类版本、相互作用、公告管理、问答审核）只对 `ADMIN` 开放；后端 `/api/v1/admin/**` 校验 `ROLE_ADMIN`。`frontend/` 只含管理后台，原用户业务页面已全部删除。管理员四项职责（药品资料维护、知识条目维护、问答内容审核、公告发布）已与开题要求对齐。
+- **毕设客户端为微信小程序**：小程序（`miniprogram/`，原生 WXML / WXSS / JS，共 25 个页面）是普通用户与家属的唯一客户端，注册、建档、提醒、服药记录、家庭照护、智能问答、家庭照护授权与改密均在此完成。
+- **Web 端仅保留管理员后台**：`/admin/**`（概览、安全告警、用户管理、审计日志，以及药品资料、说明书管理、分类版本、相互作用、公告管理、问答审核）只对 `ADMIN` 开放；后端 `/api/v1/admin/**` 校验 `ROLE_ADMIN`。`frontend/` 只含管理后台，原用户业务页面已全部删除。管理员四项职责（药品资料维护、知识条目维护、问答内容审核、公告发布）已与开题要求对齐。
 - 角色仅有**普通用户**、**家属（照护授权）**和**管理员**。家属不是独立账号类型，而是普通账号通过邀请码取得照护授权后的身份；授权可细化到查看档案、查看提醒、确认服药等，并可随时撤销。
 - 系统**不设医生、审核医生账号**，也不存在医生工作台或医嘱审核入口；`DOCTOR` / `REVIEW_DOCTOR` 角色由 `V27__retire_doctor_role.sql` 撤销，相关接口、代码与数据表由 `V31__drop_legacy_doctor_tables.sql`、`V32__remove_doctor_schema_and_add_plan_invitations.sql` 彻底删除。
 
@@ -55,7 +55,7 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 
 **Quartz 调度**使用 `RAMJobStore`，共六个任务。到点投递与漏服扫描各每 30 秒执行一次，有效期、余量和草稿清理各每 6 小时执行一次，长期计划每日滚动补生成。预警按接收账号、事件类型和业务标识去重。
 
-短信配置：`SMS_GATEWAY_URL`、可选 `SMS_GATEWAY_TOKEN`、`REMINDER_DELIVERY_ENABLED`、`REMINDER_MISSED_WINDOW_MINUTES`、`REMINDER_EXPIRY_ALERT_DAYS`、`REMINDER_LOW_STOCK_DAYS`、`QUARTZ_ENABLED`。网关须支持 HTTPS（本机测试允许 localhost HTTP），以 POST 接收 JSON，并按请求号去重。未配置网关时禁止验证码发送和短信启用。漏服处理分两阶段（默认原定时间 + 30 分钟预警、+ 60 分钟自动标记 `MISSED`，含今天、标记后可补记），两个阈值可在小程序「我的→漏服提醒设置」按用户级自定义（5~1440，自动标记 > 预警）；`REMINDER_MISSED_WINDOW_MINUTES` 继续作为自动标记阈值的兜底键。
+短信配置见[验收清单](答辩前配置与验收清单.md)。本地模拟验证码不发送真实短信。漏服预警默认 90 分钟，自动标记固定晚 30 分钟。
 
 ## 溯源与隔离
 
@@ -72,7 +72,8 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 | 要求 | 落地位置 | 状态 |
 | --- | --- | --- |
 | 家庭成员档案 | `medication_profiles`、`MedicationProfileService`；小程序建档与切换 | 已落地 |
-| 药品资料 | `medicines` + 说明书条目；`MedicineService.list()` 加 `@Cacheable("medicineCatalog")` | 已落地 |
+| 药品资料 | `/admin/leaflets` 维护 `medicine_leaflets` 来源标题、版本与正文。草稿、发布、下架与编辑均有审计。目录清缓存，药品详情和 AI 每药限最新已发布版本 | 已落地 |
+| 公告 | 管理员发布或下架，登录用户从小程序消息中心调用 `GET /api/v1/announcements`，点击卡片按公告 ID 进入详情页 | 已落地 |
 | **病史、过敏史** | `V28` 增 `medical_history` / `allergy_history`；`ProfileDtos`、`MedicationProfileRepository`、小程序档案详情编辑与展示 | 已落地 |
 | **手动 / 扫码录入** | 表单录入一直可用；`V28` 增 `medicines.barcode` 唯一键，`GET /medicines/barcode/{code}`，小程序 `wx.scanCode` → 自动匹配药品，未收录提示手动选 | 已落地（扫码需真机相机） |
 | **距有效期不足 30 天预警** | `medication_plans.expiry_date`；`ExpiryAlertJob`（6h）+ `ReminderAlertService.scanExpiring()`；`GET /statistics/expiring` 与 小程序「用药统计」页 | 已落地 |
@@ -103,7 +104,7 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 | --- | --- | --- |
 | 按时服药率、漏服次数 | `StatisticsService.statistics()`；口径＝已服 ÷（已服 + 漏服），跳过/待确认不进分母，延后谱系按一个剂次归并 | 已落地 |
 | 药品消耗、剩余数量、耗尽时间 | `V28` 库存字段；确认 TAKEN/PARTIAL 后 `consumePlanDose()`；按「剂量 × 每日次数 ÷ 间隔天数」估算日均消耗与可用天数；**未登记库存不显示为 0** | 已落地 |
-| **报告导出** | `GET /statistics/export`，UTF-8 BOM CSV + `Content-Disposition: filename*=UTF-8''...`，附口径与免责声明；小程序「用药统计」页已接通导出并保留免责声明，默认最近 30 天，新增「本月 / 上月」自然月快捷项 | 已落地（小程序端已接通） |
+| **报告导出** | `GET /statistics/export`，UTF-8 BOM CSV + `Content-Disposition: filename*=UTF-8''...`，附口径与免责声明；小程序「用药统计」页已接通导出并保留免责声明，默认本月 1 日至今天，新增「本月 / 上月」自然月快捷项 | 已落地（小程序端已接通） |
 | 普通用户 / 家属 / 管理员权限 | `SecurityConfig` 路径级 `ROLE_ADMIN` + 服务层 `requirePermission(..., "VIEW_REMINDERS")`、`family_relations` + 细粒度 `care_authorizations`；统计接口按档案重新鉴权 | 已落地 |
 
 ### 5. 安全与测试
@@ -113,8 +114,8 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 | Spring Security | 无状态 JWT、`@EnableMethodSecurity`、统一错误响应与 `accessDeniedHandler` | 已落地 |
 | **敏感字段 AES-256 加密** | `CryptoService`（AES-256-GCM、`v1:` 前缀、随机 IV、历史明文兼容、软失败解密）；覆盖手机号、病史、过敏史、录入原文与剂量文本，写入加密、读取展示前解密；无 `LIKE` 检索依赖 | 已落地（生产须设 `APP_CRYPTO_KEY`） |
 | 操作日志 | `audit_logs` 记录操作人、动作、对象、结果；问答每次请求写审计 | 已落地 |
-| **Redis 缓存** | `spring-boot-starter-data-redis` + `@EnableCaching`；默认 `CACHE_TYPE=simple`，部署设 `CACHE_TYPE=redis` 才切换，避免本机未启动 Redis 导致查询失败 | 已落地（切换需部署验证） |
-| 功能 / 权限 / 提醒 / 问答 / 异常测试 | 后端合计 42 个测试类、304 项测试，0 失败、0 错误、2 项跳过（未设置 `TEST_MP3` 环境变量）。常规 Maven 套件 41 类 303 项，独立照护回放 `CareFlowProbeTests` 另计 1 类 1 项。前端 38 项，6 通过、32 跳过（Web 用户端下线后的过时测试）。小程序静态校验和 19 组 151 项测试通过，Vite 构建通过。 | 真机和外部配置仍需验收 |
+| **Redis 缓存** | 默认 `CACHE_TYPE=simple`。目录缓存对象已验证可序列化，切换配置与外部通道见[验收清单](答辩前配置与验收清单.md) | 代码就绪、需环境配置验收 |
+| 功能 / 权限 / 提醒 / 问答 / 异常测试 | 后端 Maven 套件共 42 个测试类、310 项测试，308 通过、0 失败、0 错误、2 项跳过（未设置 `TEST_MP3` 环境变量）。历史独立回放不计入本次套件。前端 41 项，9 通过、32 跳过（Web 用户端下线后的过时测试）。小程序静态校验和 20 组 154 项测试通过，Vite 构建通过。 | 真机和外部配置仍需验收 |
 
 **草稿生命周期与计划暂停（`V29`）**：针对「录入计划能否暂存不立即应用、草稿能否删除、提醒能否中途开关」，补上完整的草稿闭环——`plan_imports` 增 `status(PENDING/CONFIRMED/DISCARDED)` 与 `discarded_at`，新增草稿列表/详情/丢弃接口与 7 天超时清理 Job；计划增 `paused_at` 与 `pause`/`resume`，暂停作废未来待服剂次、恢复时按 `schedule_rule` 重算并把暂停期间错过的剂次记为「跳过」。录入助手新增「我的草稿」恢复/删除入口，日历与计划列表的动作菜单改为「暂停/恢复/停止」。这使「档案是容器、计划是规则、提醒是实例化、记录是不可变事实」四层关系在交互上闭环，且提醒始终从计划派生、不产生孤儿任务。
 
@@ -124,7 +125,7 @@ AI_VISION_MODEL=填写具有图片理解能力且账号可用的模型名
 
 ## 数据库与验证
 
-当前数据库迁移最新为 `V54__care_reminder_delivery.sql`，增加照护提醒投递与订阅字段。早期迁移沿革如下。
+当前最新迁移为 `V55__admin_leaflet_source.sql`，允许未审核草稿的审核人与发布时间为空，保留 V54 照护投递和订阅字段。早期迁移沿革如下。
 
 Flyway V22 统一账号角色并增加识别、邀请码和来源表；V23 增加提醒渠道与投递记录；V24 增加计划改版关联及机构类型约束；V25 增加问答图片；V26 增加家庭计划码；**V27 撤销 `DOCTOR` / `REVIEW_DOCTOR` 角色并下线医生接口（访问返回 404）**；**V28 增加病史/过敏史、药品条码、计划剂量/库存/有效期、`medicine_interactions`、`medicine_allergens`、`reminder_alerts`，并把手机号列扩宽到 `VARCHAR(255)` 以容纳 AES 密文**；**V29 给 `plan_imports` 增加 `status` / `discarded_at` / `updated_at`，给 `medication_plans` 增加 `paused_at`，支撑草稿闭环与计划暂停恢复**；**V30 给 `medication_plans` 增加 `reminder_enabled`，区分「未启用」与「已暂停」**；**V31 删除 3 张历史审核表；V32 删除剩余 6 张医生语义表、新建中立的 `plan_invitations` 承接家庭计划码，保留 `special_medicine_catalog` 作为药品目录属性（收敛后共 37 张表）**。启动时自动迁移，不要手动重复导入旧结构覆盖当前数据库。
 

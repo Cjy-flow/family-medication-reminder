@@ -85,6 +85,13 @@ public class FamilyController {
         return family.planGrant(user,relationId,code,enabled);
     }
 
+    /** 照护人逐项设置「允许被照护人自行修改」的例外授权 */
+    @PutMapping("/relations/{relationId}/self-edit-permissions/{code}")
+    public FamilyDtos.RelationView selfEditPermission(@AuthenticationPrincipal User user, @PathVariable String relationId,
+                                                      @PathVariable String code, @RequestParam boolean enabled) {
+        return family.selfEditPermission(user, relationId, code, enabled);
+    }
+
     @PutMapping("/relations/{relationId}/authorizations")
     public FamilyDtos.RelationView updateAuthorizations(@AuthenticationPrincipal User user,
                                                        @PathVariable String relationId,

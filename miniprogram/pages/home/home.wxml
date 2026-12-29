@@ -1,4 +1,89 @@
-<view class="home">
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" home="{{true}}" reading-key="{{playingId}}" />
+<view class="{{careClass}}">
+<block wx:if="{{care.enabled}}">
+<view class="care-home">
+  <view id="care-identity" class="care-identity {{playingId==='care-identity'?'care-reading-section':''}}">
+    <view class="care-identity-avatar">{{initial}}</view>
+    <view class="care-identity-info">
+      <view class="care-identity-greet">{{greeting}} · 当前登录账号</view>
+      <view class="care-identity-name">{{user.displayName || '未获取到昵称'}}</view>
+    </view>
+  </view>
+  <view id="care-daily" class="daily {{playingId==='care-daily'?'care-reading-section':''}}" bindtap="openDaily" hover-class="daily--pressed">
+    <view class="daily-name">{{role}} · {{profileName || '读取档案中'}}</view>
+    <button wx:if="{{loadError}}" class="daily-retry" catchtap="load">读取失败，点击重试</button>
+    <block wx:elif="{{hasProfile && !loading}}">
+      <view class="daily-count">今日待服药 {{pendingCount}} 次</view>
+      <view wx:if="{{upcoming}}" class="daily-time">下一次提醒 {{upcoming}}</view>
+      <view wx:if="{{next}}">待确认 {{next.time}} · {{next.medicineName}}　{{next.dosageText}}</view>
+      <view wx:elif="{{!upcoming}}">今天没有待服药提醒</view>
+      <view wx:if="{{viewOnly}}">当前档案仅可查看</view>
+    </block>
+    <button wx:elif="{{!loading && !careEntries.length}}" class="daily-retry" catchtap="goProfiles">去新建用药档案</button>
+    <button wx:for="{{careEntries}}" wx:key="id" class="daily-retry" data-id="{{item.id}}" catchtap="goCareReminders">{{item.name}} · {{item.shortId}}　查看提醒</button>
+  </view>
+  <button wx:if="{{importantCount}}" id="care-urgent" class="urgent {{playingId==='care-urgent'?'care-reading-section':''}}" bindtap="goNotifications">{{importantCount}} 条重要消息未读　查看 ›</button>
+  <view id="care-features" class="module-head {{playingId==='care-features'?'care-reading-heading':''}}">
+    <text>常用功能</text>
+  </view>
+  <view class="care-modules">
+  <block wx:for="{{modules}}" wx:key="id">
+    <button class="module {{playingId===item.id ? 'module-speaking' : ''}}" id="care-{{item.id}}" data-id="{{item.id}}" bindtap="openModule">
+      <image class="module-icon" src="/assets/care/{{item.id}}.svg" mode="aspectFit"/>
+      <view class="module-body">
+        <view class="module-title">{{item.title}}</view>
+        <view class="module-hint">{{item.id==='news' && noticeFailed ? '部分消息读取失败，点此查看' : item.id==='news' && unreadCount ? unreadCount + ' 条未读消息' : item.hint}}</view>
+      </view>
+      <view wx:if="{{item.id==='news' && unreadCount}}" class="module-badge">{{unreadCount > 99 ? '99+' : unreadCount}}</view>
+      <text wx:else class="module-next">{{item.id==='manage' ? (management ? '−' : '＋') : '›'}}</text>
+    </button>
+    <view wx:if="{{item.id==='manage' && management}}" class="care-links">
+      <button bindtap="goProfiles">用药档案</button>
+      <block wx:if="{{profileId}}">
+        <button data-page="plan-list" bindtap="manageRoute">计划与库存</button>
+        <button wx:if="{{canReadRecords}}" data-page="records" bindtap="manageRoute">服药记录</button>
+        <button data-page="calendar" bindtap="manageRoute">服药日历</button>
+      </block>
+    </view>
+  </block>
+  </view>
+  <button id="care-more" class="care-more {{playingId==='care-more'?'care-reading-section':''}}" bindtap="toggleMore">{{more?'收起更多':'更多服务'}}</button>
+  <view wx:if="{{more}}" class="care-links">
+    <button data-page="profile" bindtap="manageRoute">我的与设置</button>
+    <button data-page="statistics" bindtap="manageRoute">用药统计</button>
+  </view>
+  <view id="care-note" class="care-note {{playingId==='care-note'?'care-reading-section':''}}">本系统只传达用药计划与提醒，不提供诊断、处方或剂量建议。</view>
+</view>
+<view class="care-dock">
+  <button class="care-dock-btn care-dock-ai" bindtap="openAiVoice">
+    <view class="dock-ai-badge">AI</view>
+    <text class="care-dock-label">AI助手</text>
+  </button>
+  <view class="care-dock-divider"></view>
+  <button class="care-dock-btn" bindtap="readModules">
+    <view wx:if="{{reading}}" class="dock-pause"><view></view><view></view></view>
+    <image wx:else class="dock-speaker-icon" src="/assets/care/speaker.svg" mode="aspectFit"/>
+    <text class="care-dock-label">{{reading ? '暂停播报' : '语音播报'}}</text>
+  </button>
+</view>
+<view wx:if="{{aiOpen}}" class="ai-voice-mask" bindtap="closeAiVoice" catchtouchmove="noop"></view>
+<view wx:if="{{aiOpen}}" class="ai-voice-sheet">
+  <view class="ai-voice-head">
+    <view class="ai-voice-head-icon">AI</view>
+    <text class="ai-voice-head-title">AI助手</text>
+    <text class="ai-voice-collapse" bindtap="closeAiVoice">收起</text>
+    <text class="ai-voice-close" bindtap="closeAiVoice">×</text>
+  </view>
+  <view class="ai-voice-body">
+    <view class="ai-voice-title">{{aiTranscribing ? '正在识别语音…' : (aiRecording ? (aiCancel ? '松开取消' : '松开转成文字') : '有疑问 长按 对我说')}}</view>
+    <view class="ai-voice-sub">{{aiRecording ? '上滑取消，松开后自动转成文字' : (aiTranscribing ? '请稍候，识别完成后将进入 AI 助手' : '按住下方按钮说话，识别后可继续编辑或直接发送')}}</view>
+    <button class="ai-voice-hold {{aiRecording ? 'is-recording' : ''}}" bindtouchstart="startAiVoice" catchtouchmove="moveAiVoice" bindtouchend="endAiVoice" bindtouchcancel="cancelAiRecord" disabled="{{aiTranscribing}}">
+      {{aiTranscribing ? '正在转文字…' : (aiRecording ? (aiCancel ? '松开取消' : '松开 转文字') : '按住 说话')}}
+    </button>
+  </view>
+</view>
+</block>
+<view wx:else class="home">
   <view class="home-head">
     <view class="head-row">
       <view class="grow">
@@ -109,5 +194,6 @@
   </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="HOME" profile-id="{{profileId}}"
+<ai-float-ball wx:if="{{!care.enabled}}" care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="HOME" profile-id="{{profileId || ''}}"
   profile-name="{{profileName}}" />
+</view>

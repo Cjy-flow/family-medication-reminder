@@ -104,15 +104,15 @@
 
 **计划四态（ACTIVE / DISABLED / PAUSED / STOPPED）**：`reminder_enabled=0` 表示「已保存但未启用提醒」，此时不生成任何 `reminder_tasks`，用 `POST /enable` 开启；`paused_at` 非空且未软删除为 `PAUSED`（可逆，`/resume`）；`deleted_at` 非空为 `STOPPED`（不可逆，只留历史）；其余为 `ACTIVE`。过期计划统一显示为 `ENDED`，即使它从未开启过提醒——过期的计划不能再被开启，留在「未启用」里只会误导。暂停与停止都只作废**未来待服**剂次，区别在于能否恢复、以及暂停期间错过的剂次记为「跳过」而非「漏服」。`POST /pause` 对未启用计划返回 409；未暂停计划 `/resume`、已启用计划 `/enable` 同样返回 409。
 
-日历对**过去日期**上超过 `missedMinutes` 仍未确认的剂次按 `MISSED` 统计：漏服不只在用户点「标记漏服」时才成立。读取接口不写记录，数据库里的任务仍是 `PENDING`。漏服处理分两阶段：默认原定时间 + **30 分钟**只发预警通知，**不改任务状态**（仍 `PENDING`）；原定时间 + **60 分钟**自动标记为 `MISSED` 并追加一条 `SYSTEM` 角色的服药记录，**含今天**超时的剂次；标记后详情页仍可补记（`TAKEN`/`PARTIAL`），补记只追加新记录、原 `MISSED` 记录保留（追加式事实，不 UPDATE/DELETE）。两个阈值可在小程序「我的→漏服提醒设置」按用户级自定义（范围 5~1440 分钟，强制自动标记 > 预警）；自动标记阈值按**档案有效负责人**取值，预警阈值按**各收件人自己的**取值，判定起点统一为**谱系根的原定时间**（延后不重置窗口）。`TAKEN`/`PARTIAL` 的 2 小时确认窗口只约束这两种动作，延后/跳过/标记漏服不受此限制。**延后谱系按一个剂次归并，且终态优先**：一剂「延后后已服用」的药记为 `COMPLETED`，不会被算成延后或漏服。
+漏服预警按执行人的设置计算，默认计划时间后 90 分钟。系统自动标记固定比预警晚 30 分钟，补记保留原记录。延后不重置窗口，按同一剂次归并。单次漏服只通知执行人，同计划连续两次漏服才通知已授权且开启接收的照护人。
 
 ## 提醒渠道与偏好
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/reminder-channels` | 查询当前用户的渠道设置 |
-| GET | `/reminder-channels/preferences` | 查询当前用户的漏服阈值偏好：`{ warningMinutes, autoMissedMinutes, minMinutes, maxMinutes }`（默认 30 / 60，范围 5~1440） |
-| PUT | `/reminder-channels/preferences` | 更新当前用户的漏服阈值偏好，body `{ warningMinutes, autoMissedMinutes }`；超出 5~1440 或 `autoMissedMinutes <= warningMinutes` 返回 400 `INVALID_REMINDER_PREFERENCES`（文案「自动标记漏服时间必须晚于预警时间」） |
+| GET | `/reminder-channels/preferences` | 当前用户设置，含 `warningMinutes`、`autoMissedMinutes`、`minMinutes`、`maxMinutes` 等，默认预警和自动标记为 90 / 120 分钟 |
+| PUT | `/reminder-channels/preferences` | 更新当前用户偏好。`warningMinutes` 范围 5–1410，`autoMissedMinutes` 必须等于 `warningMinutes + 30`，否则返回 400 `INVALID_REMINDER_PREFERENCES` |
 | POST | `/reminder-channels/phone-code` | 申请手机号验证码（需配置短信网关） |
 | POST | `/reminder-channels/verify-phone` | 提交验证码完成手机号验证 |
 | PUT | `/reminder-channels/sms` | 开启 / 关闭短信提醒 |
@@ -174,9 +174,15 @@
 
 相互作用与过敏条目来自 `medicine_interactions` / `medicine_allergens`（教学摘录），每条带 `source_title` + `source_version` 可核对；**未检索到不等于可以同服**，提示语要求用户与医生/药师核对。`/medicines/interactions` 走档案维度权限校验。
 
-## 管理后台维护接口（V34 新增）
+## 登录用户公告
 
-全部位于 `/api/v1/admin/**`，由 `ROLE_ADMIN` 保护，写操作记录审计日志。Web 后台侧边栏与移动端「更多」菜单对应入口：药品资料 `/admin/medicines`、分类版本 `/admin/categories`、相互作用 `/admin/interactions`、公告管理 `/admin/announcements`、问答审核 `/admin/ai-review`。
+`GET /api/v1/announcements` 需要登录，匿名请求返回 401。响应为 `[{id,title,content,publishedAt}]`，仅包含 `PUBLISHED`，按发布时间倒序、同一时间按 ID 倒序。无公告返回空数组，不暴露发布人和内部状态。
+
+## 管理后台维护接口
+
+说明书单条响应为 `{id,medicineId,title,versionLabel,content,status,reviewedBy,reviewerName,publishedAt}`，列表返回数组。标题或来源名最多 200 字符，版本最多 64 字符，正文最多 65535 个 UTF-8 字节，三项均必填。无效输入 400，普通用户 403，药品或记录不存在 404，同药版本冲突 409。写入分别记录 `ADMIN_LEAFLET_CREATE`、`ADMIN_LEAFLET_UPDATE`、`ADMIN_LEAFLET_STATUS`，并清理 `medicineCatalog`。药品详情和 AI 以 `published_at DESC, id DESC` 选取每种药最新已发布说明书。
+
+全部位于 `/api/v1/admin/**`，由 `ROLE_ADMIN` 保护，写操作记录审计日志。Web 后台侧边栏与移动端「更多」菜单对应入口：药品资料 `/admin/medicines`、说明书管理 `/admin/leaflets`、分类版本 `/admin/categories`、相互作用 `/admin/interactions`、公告管理 `/admin/announcements`、问答审核 `/admin/ai-review`。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -190,6 +196,10 @@
 | POST | `/admin/medicine-interactions` | 新增条目（风险等级 + 来源标题/版本） |
 | PUT | `/admin/medicine-interactions/{id}` | 编辑条目 |
 | POST | `/admin/medicine-interactions/{id}/status` | 启用 / 停用条目 |
+| GET | `/admin/medicines/{medicineId}/leaflets` | 指定药品全部状态的说明书 |
+| POST | `/admin/medicines/{medicineId}/leaflets` | `{title,versionLabel,content}`，201 创建草稿 |
+| PUT | `/admin/leaflets/{id}` | 同上三项，更新原记录。已发布内容立即更新审核人与发布时间 |
+| POST | `/admin/leaflets/{id}/status` | `{status}` 仅接受 `DRAFT`、`PUBLISHED`、`RETIRED`。发布由当前管理员审核，转草稿清除审核元数据，下架保留历史审核信息 |
 | GET | `/admin/announcements` | 公告列表 |
 | POST | `/admin/announcements` | 发布公告 |
 | POST | `/admin/announcements/{id}/offline` | 下架公告 |
@@ -208,7 +218,7 @@
 | GET | `/statistics/expiring` | `profileId` / `days`（默认 30）可选；返回距有效期不足 N 天且仍有存量的计划 |
 | GET | `/statistics/export` | 同 `/statistics` 参数，导出 UTF-8 BOM 的 CSV（`Content-Disposition` 用 `filename*=UTF-8''`） |
 
-统计口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后谱系按一个剂次归并；**未登记库存不显示为 0**，也不估算耗尽天数。三个接口都按档案重新调用 `requirePermission(user, target, "VIEW_REMINDERS")`，家属只能看被授权档案。CSV 附「未登记不代表未服药」免责声明。**小程序端已接通 `/statistics/export`**：「用药统计」页保留「导出 CSV 报告」入口，后端返回带 BOM 的二进制，前端写入本地临时文件后转发保存；「本月 / 上月」只是 `from` / `to` 的快捷填充，默认仍为最近 30 天，不新增接口也不改变免责声明。
+统计口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后谱系按一个剂次归并；**未登记库存不显示为 0**，也不估算耗尽天数。三个接口都按档案重新调用 `requirePermission(user, target, "VIEW_REMINDERS")`，家属只能看被授权档案。CSV 附「未登记不代表未服药」免责声明。**小程序端已接通 `/statistics/export`**：「用药统计」页保留「导出 CSV 报告」入口，后端返回带 BOM 的二进制，前端写入本地临时文件后转发保存；默认 `to` 为今天，缺省 `from` 取结束日期所在月的 1 日。「上月」取完整上月，报表和 CSV 使用相同档案和日期。有效期预警的 30 天是独立窗口。
 
 
 

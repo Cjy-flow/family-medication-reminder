@@ -217,7 +217,7 @@
   flex-shrink: 0;
 }
 
-/* 提示文案：内容由AI生成，注意核实 */
+/* 语音输入时的操作提示（文字输入模式不显示提示语，输入条自然贴近底部） */
 .composer-hint {
   display: block;
   margin-top: 14rpx;
@@ -233,7 +233,8 @@
   flex-shrink: 0;
   background: linear-gradient(180deg, #f6f7fb 0%, #f1f2f8 100%);
   border-top: none;
-  padding: 8rpx 26rpx calc(146rpx + env(safe-area-inset-bottom));
+  /* 底部通栏 Tab 高 88rpx，输入条留 8rpx 间隙并跟随 Tab 一起下移 */
+  padding: 8rpx 26rpx calc(96rpx + env(safe-area-inset-bottom));
 }
 
 .bar {
@@ -640,3 +641,18 @@
 .compact .composer-hint, .compact .attach-sub { display: none; }
 .compact .attach-img { width: 26px; height: 26px; }
 .compact { padding: 2px 8px; }
+/* 关怀模式 */
+.standard { --font:17px; }
+.large { --font:20px; }
+.composer.standard,.composer.large { padding:6px 8px calc(8px + env(safe-area-inset-bottom)); }
+.composer.floating.standard,.composer.floating.large { padding:4px 6px 6px; }
+.standard .bar,.large .bar { height:58px; padding:0 4px; border-radius:18px; border:1px solid #9ebbe0; }
+.standard .bar-input,.large .bar-input,.standard .bar-hold,.large .bar-hold {
+  height:52px; padding:0 4px; font-size:var(--font); letter-spacing:0; }
+.standard .bar-input-ph,.large .bar-input-ph { color:#4b617b; }
+.standard .bar-icon,.large .bar-icon { width:44px; height:48px; }
+.standard .mode-toggle,.large .mode-toggle { width:54px; background:#2f7bf6; color:white; font-size:var(--font); border-radius:14px; font-weight:bold; }
+.standard .bar-hold,.large .bar-hold { background:#e0edff; color:#073b84; border-radius:14px; }
+.standard .composer-hint,.large .composer-hint,.standard .tile-label,.large .tile-label { font-size:16px; line-height:1.4; color:#324965; }
+.compact.standard .composer-hint,.compact.large .composer-hint { display:none; }
+.standard .tile,.large .tile { height:auto; min-height:80px; }

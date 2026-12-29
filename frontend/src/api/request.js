@@ -13,7 +13,7 @@ import {
 } from '../mock/runtime'
 
 /** 只有明确的演示令牌及对应演示账号可以读取虚构数据，真实 JWT 不做演示降级。 */
-const isDemoAccountSession = () =>
+export const isDemoAccountSession = () =>
   getToken() === `demo-token-${demoRuntime.session.user?.id}` &&
   demoAccounts.some((account) => account.id === demoRuntime.session.user?.id)
 

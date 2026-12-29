@@ -32,7 +32,7 @@ function decorateDeliveries(rows) {
   }))
 }
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     settings: {

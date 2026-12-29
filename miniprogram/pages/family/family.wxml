@@ -1,3 +1,6 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
 <view class="page">
   <view class="card relation" wx:if="{{receipt}}">
     <text class="name">{{receipt.profileName}} · {{historical ? '已接收' : receipt.startReminder ? '提醒已开启' : receipt.hasPlanBundle ? '已接收，暂未开启提醒' : '已授权'}}</text>
@@ -280,5 +283,6 @@
   </view>
 </view>
 
-<ai-float-ball id="floatingAI" bind:open="onAssistantOpen" scene="FAMILY" profile-id="{{showApply ? (later ? later.source : applyOfferId) : (showApprove && approveProfileIndex >= 0 ? profiles[approveProfileIndex].id : '')}}"
+<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="FAMILY" profile-id="{{showApply ? (later ? later.source : applyOfferId) || '' : (showApprove && approveProfileIndex >= 0 ? profiles[approveProfileIndex].id : '') || ''}}"
   profile-name="{{showApply && !later && applyOfferId ? offerNames[applyOfferIndex] : (showApprove ? approveProfileName : '')}}" />
+</view>

@@ -1,6 +1,7 @@
 package com.example.medremind.repository;
 
 import com.example.medremind.domain.SystemActor;
+import com.example.medremind.dto.AdminDtos;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -746,4 +747,54 @@ public class AdminRepository {
     private static final RowMapper<AiMessageRow> AI_MESSAGE_MAPPER = (rs, i) -> new AiMessageRow(
         rs.getString("id"), rs.getString("role"), rs.getString("content"), rs.getString("refusal_reason"),
         rs.getString("image_id"), iso(rs.getTimestamp("created_at")));
+
+    private static final String LEAFLETS = """
+        SELECT l.*, u.display_name AS reviewer_name FROM medicine_leaflets l
+          LEFT JOIN users u ON u.id=l.reviewed_by
+        """;
+    private static final RowMapper<AdminDtos.LeafletView> LEAFLET_ROW = (rs, i) ->
+        new AdminDtos.LeafletView(rs.getString("id"), rs.getString("medicine_id"),
+            rs.getString("title"), rs.getString("version_label"), rs.getString("content"),
+            rs.getString("status"), rs.getString("reviewed_by"), rs.getString("reviewer_name"),
+            iso(rs.getTimestamp("published_at")));
+
+    public boolean hasMedicine(String id) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM medicines WHERE id=?", Integer.class, id) > 0;
+    }
+
+    public List<AdminDtos.LeafletView> leaflets(String medicineId) {
+        return jdbc.query(LEAFLETS + " WHERE l.medicine_id=? ORDER BY l.published_at DESC,l.id DESC",
+            LEAFLET_ROW, medicineId);
+    }
+
+    public Optional<AdminDtos.LeafletView> leaflet(String id, boolean lock) {
+        return jdbc.query(LEAFLETS + " WHERE l.id=?" + (lock ? " FOR UPDATE" : ""), LEAFLET_ROW, id)
+            .stream().findFirst();
+    }
+
+    public void insertLeaflet(String id, String medicineId, AdminDtos.LeafletRequest data) {
+        jdbc.update("""
+            INSERT INTO medicine_leaflets (id,medicine_id,title,version_label,content,status)
+            VALUES (?,?,?,?,?,'DRAFT')
+            """, id, medicineId, data.title(), data.versionLabel(), data.content());
+    }
+
+    public void updateLeaflet(String id, AdminDtos.LeafletRequest data) {
+        jdbc.update("UPDATE medicine_leaflets SET title=?,version_label=?,content=? WHERE id=?",
+            data.title(), data.versionLabel(), data.content(), id);
+    }
+
+    public void setLeafletStatus(String id, String status, String reviewer) {
+        switch (status) {
+            case "PUBLISHED" -> jdbc.update("""
+                UPDATE medicine_leaflets SET status='PUBLISHED',reviewed_by=?,published_at=CURRENT_TIMESTAMP(6)
+                WHERE id=?
+                """, reviewer, id);
+            case "DRAFT" -> jdbc.update("""
+                UPDATE medicine_leaflets SET status='DRAFT',reviewed_by=NULL,published_at=NULL WHERE id=?
+                """, id);
+            case "RETIRED" -> jdbc.update("UPDATE medicine_leaflets SET status='RETIRED' WHERE id=?", id);
+            default -> throw new IllegalArgumentException("说明书状态无效");
+        }
+    }
 }

@@ -310,4 +310,14 @@ public final class AdminDtos {
         int page,
         int pageSize,
         List<DeliveryItem> items) { }
+
+    public record LeafletRequest(@NotBlank @Size(max = 200) String title,
+                                 @NotBlank @Size(max = 64) String versionLabel,
+                                 @NotBlank @Size(max = 65535) String content) { }
+
+    public record LeafletStatus(@NotBlank @Pattern(regexp = "DRAFT|PUBLISHED|RETIRED") String status) { }
+
+    public record LeafletView(String id, String medicineId, String title, String versionLabel,
+                              String content, String status, String reviewedBy, String reviewerName,
+                              String publishedAt) { }
 }

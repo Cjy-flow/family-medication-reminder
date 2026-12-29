@@ -10,13 +10,16 @@ const MAX_CANDIDATES = 12
 const MAX_TEXT = 12000
 
 const METHODS = [
-  { id: 'VOICE', name: '语音录入', desc: '说出已有用药说明', icon: 'voice' },
-  { id: 'DRUG_PACKAGE', name: '药盒 / 药袋', desc: '拍照或选择图片', icon: 'camera' },
-  { id: 'PAPER', name: '纸质扫描', desc: '用药说明与手写纸条', icon: 'scan' },
-  { id: 'SCREENSHOT', name: '电子截图', desc: '聊天记录与短信', icon: 'image' },
-  { id: 'LONG_TEXT', name: '长文本录入', desc: '粘贴用药资料或聊天原文', icon: 'text' },
-  { id: 'MANUAL', name: '表单填写', desc: '逐项手动录入', icon: 'edit' }
+  { id: 'MANUAL', name: '表单填写', icon: 'edit' },
+  { id: 'VOICE', name: '语音录入', icon: 'voice', hint: '按已有说明，一种药说一段。不确定的内容可以稍后补充。' },
+  { id: 'DRUG_PACKAGE', name: '药盒药袋', icon: 'camera', hint: '拍清药名、规格和用法。个人用量和时间请根据原始资料核对。' },
+  { id: 'PAPER', name: '纸质扫描', icon: 'scan', hint: '将纸张放平，拍清药名和用法。请遮挡姓名、手机号等无关信息。' },
+  { id: 'SCREENSHOT', name: '电子截图', icon: 'image', hint: '选一张用药说明截图，先裁掉无关聊天和个人信息。' },
+  { id: 'LONG_TEXT', name: '粘贴文字', icon: 'text', hint: '粘贴药名、每次用量、服药时间和用药日期。多种药请分行填写。' }
 ]
+const FREQUENCIES = Array.from({ length: 30 }, (_, i) =>
+  i === 0 ? '每天' : i === 1 ? '隔天（每 2 天）' : '每 ' + (i + 1) + ' 天')
+const COUNTS = ['请选择次数', ...Array.from({ length: 8 }, (_, i) => (i + 1) + ' 次')]
 
 const IMAGE_TYPES = ['DRUG_PACKAGE', 'PAPER', 'SCREENSHOT']
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -29,7 +32,7 @@ function methodLabelOf(sourceType) {
 
 /**
  * 用法用量拆成「时机 + 单次剂量」两个可点选的字段：
- * 次数来自服药时间 chips，疗程来自持续天数，避免同一件事三处输入。
+ * 次数来自具体时刻，疗程来自持续天数，避免同一件事三处输入。
  */
 const TIMING_LABELS = {
   BEFORE: '饭前服',
@@ -46,6 +49,7 @@ function parseDosage(text) {
   const timing = /饭前/.test(raw) ? 'BEFORE'
     : /饭后/.test(raw) ? 'AFTER'
       : /睡前/.test(raw) ? 'BEDTIME'
+        : /服药时间不限/.test(raw) ? 'ANY'
         : ''
   const match = raw.match(/(?:一次|每次)\s*([\d.]+)\s*(片|粒|袋|支|毫升|ml|滴|喷)/i)
   let doseUnit = match ? match[2] : ''
@@ -87,14 +91,44 @@ function sortTimes(list) {
   return times.sort()
 }
 
-function withTimes(candidate) {
-  const times = sortTimes(candidate.times)
+// 空位只用于引导逐次选时间，不向后端提交占位值或猜测的时间。
+function withTimes(candidate, slots) {
+  const times = sortTimes(slots || candidate.times)
   return Object.assign({}, candidate, {
     times,
     timesText: times.join('、'),
-    // 用法用量里的「每日 N 次」直接由时刻数量派生，用户不用再数一遍
-    timesPerDay: times.length
+    slots: (slots && slots.includes('') ? slots : times).map((time, id) => ({ id, time })),
+    frequencyIndex: intervalOrOne(candidate.intervalDays) - 1,
+    endDate: endDateOf(candidate.startDate, candidate.durationDays)
   })
+}
+
+function endDateOf(start, duration) {
+  const days = Number(duration)
+  if (!/^\d{4}-\d\d-\d\d$/.test(start) || !Number.isInteger(days) || days < 1 || days > 365) return ''
+  const date = new Date(start + 'T00:00:00Z')
+  if (isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== start) return ''
+  date.setUTCDate(date.getUTCDate() + days - 1)
+  return date.toISOString().slice(0, 10)
+}
+
+// 同名档案仍按 ID 选择，只在确有重名时显示能区分它们的档案号尾码。
+function profileOptions(rows) {
+  return rows.map(profile => {
+    const same = rows.filter(p => p.displayName === profile.displayName && p.id !== profile.id)
+    let width = 6
+    const id = String(profile.id)
+    while (width < id.length && same.some(p => String(p.id).slice(-width) === id.slice(-width))) width++
+    const label = profile.displayName + (same.length ? ' · 档案号 ' + id.slice(-width) : '')
+    return { ...profile, label }
+  })
+}
+
+function hasInput(data) {
+  return !!(data.text || data.filePath || data.draftId || data.candidates.length > 1 ||
+    data.candidates.some(p => p.medicineName || p.dosageText || p.doseAmount || p.doseUnit || p.timing ||
+      (p.slots || p.times || []).length || p.startDate || p.packageSize || p.packageCount ||
+      p.quantityUnit || p.expiryDate || p.durationDays || p.intervalDays))
 }
 
 function blankCandidate() {
@@ -120,7 +154,7 @@ function blankCandidate() {
     totalQuantity: '',
     // 展示用：合计 48 片；未填齐时为空，由界面给提示
     stockTotalText: '',
-    // 数量单位与剂量单位共用同一套可选值；留空时展示剂量单位（后端也按此回退）
+    // 库存单位需单独确认，不推断换算关系。
     quantityUnit: '',
     quantityUnitIndex: 0,
     expiryDate: '',
@@ -184,6 +218,11 @@ function amountText(value) {
   return Number.isInteger(value) ? String(value) : String(value).replace(/0+$/, '').replace(/\.$/, '')
 }
 
+function lastStart(today) {
+  const future = String(Number(today.slice(0, 4)) + 2) + today.slice(4)
+  return endDateOf(future, 1) || future.slice(0, 8) + '28'
+}
+
 function todayText() {
   const d = new Date()
   const pad = (n) => (n < 10 ? '0' + n : String(n))
@@ -192,6 +231,7 @@ function todayText() {
 
 Component({
   properties: {
+    careFont: String, suspended: Boolean,
     standalone: Boolean,
     careTarget: {
       type: String,
@@ -207,8 +247,21 @@ Component({
 
   data: {
     purpose: 'own',
-    sourceType: 'LONG_TEXT',
-    currentMethod: METHODS[4],
+    sourceType: 'MANUAL',
+    currentMethod: METHODS[0],
+    timings: Object.keys(TIMING_LABELS).map(id => ({ id, label: id === 'ANY' ? '不限' : TIMING_LABELS[id] })),
+    frequencies: FREQUENCIES,
+    counts: COUNTS,
+    ownIndex: 0,
+    ownLabel: '',
+    familyLabel: '',
+    familyIndex: 0,
+    profilesLoading: true,
+    profilesError: false,
+    familyError: false,
+    showOriginal: false,
+    formError: '',
+    errorId: '',
     imageMode: false,
     sourceHint: '',
     text: '',
@@ -241,7 +294,7 @@ Component({
     stage: 1,
     busy: false,
     methods: METHODS,
-    doseUnits: DOSE_UNITS,
+    doseUnits: STOCK_UNITS,
     stockUnits: STOCK_UNITS,
     inventoryErrorIndex: -1,
     inventoryError: '',
@@ -263,7 +316,7 @@ Component({
     draftsOpen: false,
     draftsLoading: false,
     drafts: [],
-    // 保存时是否立即开启提醒：默认开启；不勾选则只保存计划，可稍后在计划列表开启
+    // 按计划提醒默认开启，发送给家人时仍需对方确认。
     startReminder: true,
     // 保存结果：核对区会被清空，结果卡负责说明"刚保存了什么、现在是什么状态"
     savedOpen: false,
@@ -279,9 +332,10 @@ Component({
       this.recordBusy = false
       this.pendingStop = false
       this.recordArmed = false
-      this.setData({ today: todayText() })
+      const today = todayText()
+      this.setData({ today, latestStart: lastStart(today) })
       this.setupRecorder()
-      this.applyMethod('LONG_TEXT')
+      this.applyMethod('MANUAL')
       this.loadProfiles()
       this.loadDrafts()
     },
@@ -297,9 +351,12 @@ Component({
 
   pageLifetimes: {
     show() {
+      if (this.data.suspended) return
       const media = require('../../utils/ai-media')
       if (media.returning(media.current())) return
-      this.setData({ busy: false })
+      const today = todayText()
+      this.setData({ today, latestStart: lastStart(today) })
+      if (this.data.busy) return
       // 从「家庭与照护」授权回来时刷新一次可代建的家人，避免拿到授权后仍看不到
       if (this.data.purpose === 'family' || !this.data.profileId) this.loadProfiles()
     },
@@ -317,6 +374,7 @@ Component({
 
   loadProfiles() {
     const seq = this.profileLoadSeq = (this.profileLoadSeq || 0) + 1
+    this.setData({ profilesLoading: true })
     this.profileLoadFailed = false
     this.relationsFailed = false
     // 家人目标从「照护关系」取，而不是从档案列表取：
@@ -331,9 +389,7 @@ Component({
       })
     ]).then(([list, me, relations]) => {
       if (seq !== this.profileLoadSeq) return
-      const own = (list || []).filter(
-        (p) => p.isOwner
-      )
+      const own = profileOptions((list || []).filter(p => p.isOwner))
       /*
        * 可以代建计划的家人：我是照护人，且授权里有 ADD_OTC_REMINDER。
        * 权限码由服务端下发（RelationView.authorizations），前端只做筛选、不做判定——
@@ -351,7 +407,9 @@ Component({
       const targetsFor = code => managed.concat(authorized
         .filter(r => (r.authorizations || []).includes(code))
         .map(r => ({ id: r.profileId, displayName: r.profilePersonName || r.profileName || '被照护人' })))
-      const care = targetsFor('ADD_OTC_REMINDER')
+      const care = profileOptions(targetsFor('ADD_OTC_REMINDER')).map(p => ({
+        ...p, option: p.label + (p.managed ? ' · 由我管理' : ' · 发给本人确认')
+      }))
       const wanted = this.data.profileId || (me && me.currentProfileId)
       const current = own.some((p) => p.id === wanted) ? wanted : own[0] && own[0].id
       // 重新拉取时保留已选中的家人，别让"切回来一趟"就把选择清掉
@@ -359,10 +417,14 @@ Component({
       const picked = care.find((p) => p.id === selectedId) || (!selectedId && care.length === 1 ? care[0] : null)
       this.setData({
         profiles: own,
+        ownLabel: (own.find(p => p.id === current) || {}).label || '',
+        familyLabel: picked ? picked.label : '',
+        ownIndex: Math.max(0, own.findIndex(p => p.id === current)),
+        familyIndex: Math.max(0, care.indexOf(picked)),
         profileId: current || '',
         ownProfileName: (own.find(p => p.id === current) || {}).displayName || '',
         careProfiles: care,
-        familyPlanProfiles: targetsFor('VIEW_REMINDERS'),
+        familyPlanProfiles: profileOptions(targetsFor('VIEW_REMINDERS')),
         // 只有一位可代建的家人时直接选中：这是最常见的场景，不该再让用户点一次
         targetProfileId: picked ? picked.id : selectedId,
         targetProfileName: picked ? picked.displayName : '',
@@ -371,15 +433,25 @@ Component({
     }).catch(() => {
       if (seq === this.profileLoadSeq) this.profileLoadFailed = true
     }).finally(() => {
-      if (seq === this.profileLoadSeq) this.profileRequest = null
+      if (seq === this.profileLoadSeq) {
+        this.profileRequest = null
+        this.setData({ profilesLoading: false, profilesError: this.profileLoadFailed, familyError: this.relationsFailed })
+      }
     })
     return this.profileRequest
   },
 
-  chooseProfile(e) {
-    if (this.data.draftReady || this.data.busy) return
-    const profile = this.data.profiles.find(p => p.id === e.currentTarget.dataset.id)
-    if (profile) this.setData({ profileId: profile.id, ownProfileName: profile.displayName })
+  selectRecipient(e) {
+    this.clearFeedback()
+    if (this.data.busy) return
+    const index = Number(e.detail.value)
+    if (this.data.purpose === 'family') {
+      const target = this.data.careProfiles[index]
+      if (target) this.setRecipient(target)
+    } else {
+      const own = this.data.profiles[index]
+      if (own && !this.data.draftId) this.setData({ profileId: own.id, ownProfileName: own.displayName, ownLabel: own.label, ownIndex: index })
+    }
   },
 
   beginPublication({ profileId, replace }) {
@@ -391,19 +463,22 @@ Component({
       this.loadProfiles()
       this.scrollToId('pa-top')
     }
-    const dirty = this.data.text || this.data.filePath || this.data.draftId ||
-      this.data.candidates.some(p => p.medicineName || p.dosageText || p.doseAmount || p.times.length || p.startDate || p.packageSize || p.durationDays)
+    const dirty = hasInput(this.data)
     if (!dirty || this.data.sent || this.data.savedOpen) return start()
     wx.showModal({ title: '开始录入新计划？', content: '继续会清空当前未保存的输入。取消可先保存草稿。',
       confirmText: '继续录入', success: r => { if (r.confirm) start() } })
   },
 
   chooseCareProfile(e) {
-    if (this.data.busy || this.data.boundTargetId) return
-    const profile = this.data.careProfiles.find((p) => p.id === e.currentTarget.dataset.id)
-    if (!profile) return
+    this.setRecipient(this.data.careProfiles.find(p => p.id === e.currentTarget.dataset.id))
+  },
+
+  setRecipient(profile) {
+    if (!profile || this.data.busy || this.data.boundTargetId) return
     this.setData({
       choosingPlanProfile: false,
+      familyIndex: this.data.careProfiles.indexOf(profile),
+      familyLabel: profile.label,
       targetProfileId: profile.id,
       targetProfileName: profile.displayName,
       targetManaged: !!profile.managed
@@ -421,30 +496,27 @@ Component({
   /* ---------- 用途与录入方式 ---------- */
 
   setPurpose(e) {
-    if (this.data.busy) return
-    if (this.data.draftId) {
-      wx.showToast({ title: '已生成草稿，请先提交或换一种录入方式', icon: 'none' })
+    if (this.data.busy || e.currentTarget.dataset.mode === this.data.purpose) return
+    if (this.data.boundTargetId || this.data.draftId) {
+      wx.showToast({ title: '当前计划已关联档案，请先完成或重新录入', icon: 'none' })
       return
     }
     const purpose = e.currentTarget.dataset.mode
-    if (purpose === this.data.purpose) return
+    this.clearFeedback()
     this.setData({ purpose, choosingPlanProfile: false, replacement: null, boundTargetId: '' })
     // 切到「为家人代录」时刷新一次：期间可能刚在「家庭与照护」里拿到了新授权
     if (purpose === 'family') this.loadProfiles()
   },
 
   applyMethod(id) {
-    const method = METHODS.find((m) => m.id === id) || METHODS[4]
-    const imageMode = IMAGE_TYPES.indexOf(id) >= 0
-    let hint = ''
-    if (id === 'VOICE') hint = '按已有用药说明，一种药说一段。不确定的先跳过，核对后再补。'
-    else if (imageMode) hint = '提交已有用药资料、药盒说明或聊天原文的图片。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
-    else hint = '提交已有用药资料、药盒说明或聊天原文。识别结果只作为草稿，模糊或缺失内容需要人工补齐。'
+    const method = METHODS.find(m => m.id === id) || METHODS[0]
     this.setData({
-      sourceType: id,
+      sourceType: method.id,
       currentMethod: method,
-      imageMode,
-      sourceHint: hint,
+      imageMode: IMAGE_TYPES.includes(method.id),
+      sourceHint: method.hint || '',
+      text: '', textCount: 0, filePath: '', showOriginal: false,
+      formError: '', errorId: '', inventoryError: '', inventoryErrorIndex: -1,
       consent: false,
       draftId: '',
       draftFeedback: '',
@@ -458,21 +530,41 @@ Component({
   },
 
   chooseMethod(e) {
-    if (this.data.busy) return
     const id = e.currentTarget.dataset.id
-    if (id === this.data.sourceType) return
-    if (this.data.draftId) {
-      wx.showModal({
-        title: '切换录入方式',
-        content: '切换后当前草稿会被清空，需要重新提取。已生成的草稿会保留在「我的草稿」里 7 天。',
-        confirmText: '切换',
-        success: (res) => {
-          if (res.confirm) this.applyMethod(id)
-        }
-      })
-      return
+    if (this.data.busy || this.data.scanBusy || this.data.transcribing || this.data.recording || id === this.data.sourceType) return
+    const switchTo = () => {
+      if (this.data.draftId && !this.data.replacement) this.setData({ boundTargetId: '' })
+      this.applyMethod(id)
     }
-    this.applyMethod(id)
+    if (!hasInput(this.data)) return switchTo()
+    wx.showModal({
+      title: '切换录入方式？',
+      content: '切换会清空本次未保存的内容。已保存的草稿仍可在「我的草稿」中查看。',
+      confirmText: '切换',
+      success: res => { if (res.confirm) switchTo() }
+    })
+  },
+
+  locateMedicine(e) {
+    this.scrollToId('name-' + e.currentTarget.dataset.index)
+  },
+
+  reviseSource() {
+    if (this.data.busy) return
+    wx.showModal({
+      title: '重新提取？', content: '未保存的修改会丢失，已提取的草稿仍可在「我的草稿」中查看。',
+      confirmText: '继续', success: res => {
+        if (!res.confirm) return
+        this.setData({ draftReady: false, draftId: '', consent: false, stage: 1,
+          candidates: [blankCandidate()], originalText: '', showOriginal: false, draftFeedback: '' })
+        this.loadDrafts()
+        this.scrollToId('source-entry')
+      }
+    })
+  },
+
+  toggleOriginal() {
+    this.setData({ showOriginal: !this.data.showOriginal })
   },
 
   /* ---------- 我的草稿：暂存 / 恢复 / 删除 ---------- */
@@ -507,7 +599,7 @@ Component({
       wx.showToast({ title: '请先处理当前草稿', icon: 'none' })
       return
     }
-    this.restoreDraft(draft.id)
+    this.resumeDraftById(draft.id)
   },
 
   /**
@@ -527,7 +619,11 @@ Component({
       wx.showToast({ title: '请先处理当前草稿', icon: 'none' })
       return
     }
-    this.restoreDraft(id)
+    if (!hasInput(this.data) && !this.data.replacement) return this.restoreDraft(id)
+    wx.showModal({
+      title: '打开另一份草稿？', content: '当前未保存的内容会丢失。', confirmText: '打开',
+      success: res => { if (res.confirm) this.restoreDraft(id) }
+    })
   },
 
   /** 按草稿 id 拉取详情并回填成可编辑状态；家人代录要先确保授权档案已加载 */
@@ -541,6 +637,7 @@ Component({
         this.applyMethod(
           METHODS.some((m) => m.id === detail.sourceType) ? detail.sourceType : 'LONG_TEXT'
         )
+        this.setData({ replacement: null })
         this.applyDraft(detail)
         this.loadDrafts()
       })
@@ -624,6 +721,7 @@ Component({
       },
       onStop: (res) => this.afterRecord(res),
       onError: (err) => {
+        require('../../utils/speech-focus').microphone(false)
         this.clearRecordTimer()
         this.recordBusy = false
         this.recordArmed = false
@@ -648,6 +746,7 @@ Component({
     this.setData({ recording: true, recordCancel: false, recordSeconds: 0 })
     this.startRecordTimer()
 
+    require('../../utils/speech-focus').stop()
     audio.ensureRecordReady()
       .then(() => this.beginRecording(0))
       .catch(() => {
@@ -676,10 +775,12 @@ Component({
     }
     this.recordBusy = true
     // 只认领本视图发起的录音，切回问答时不会误吞上一段 onStop
+    require('../../utils/speech-focus').microphone(true)
     this.recordArmed = true
     try {
       this.recorder.start(audio.recordOptions(RECORD_SECONDS * 1000))
     } catch (err) {
+      require('../../utils/speech-focus').microphone(false)
       this.recordArmed = false
       this.recordBusy = false
       this.clearRecordTimer()
@@ -715,6 +816,7 @@ Component({
   },
 
   abortRecording() {
+    if (this.recordArmed) require('../../utils/speech-focus').microphone(false)
     this.clearRecordTimer()
     if (!this.data.recording) return
     this.recordCancelled = true
@@ -739,6 +841,7 @@ Component({
 
   afterRecord(res) {
     if (!this.recordArmed) return
+    require('../../utils/speech-focus').microphone(false)
     this.recordArmed = false
     this.clearRecordTimer()
     this.recordBusy = false
@@ -802,6 +905,11 @@ Component({
       wx.showToast({ title: '请先选择本人用药档案', icon: 'none' })
       return
     }
+    if (this.data.purpose === 'family' && !this.data.careProfiles.some(p => p.id === this.data.targetProfileId)) {
+      this.scrollToId('family-profile')
+      wx.showToast({ title: '请先选择有代录权限的家人档案', icon: 'none' })
+      return
+    }
     if (!this.data.consent) {
       wx.showToast({ title: '请先勾选允许发送到外部模型', icon: 'none' })
       return
@@ -847,14 +955,13 @@ Component({
       base.medicineId = p.medicineId || ''
       base.medicineName = p.medicineName || ''
       base.dosageText = p.dosageText || ''
-      // 模型给的是自由文本，能解析出「饭前/饭后」和「一次 N 片」就回填成 chips，
+      // 模型给的是自由文本，能解析出的时机和用量才回填。
       // 解析不到就保持结构化字段为空，原文仍显示在卡片里，不替用户改写
       const parsedDose = parseDosage(base.dosageText)
       base.timing = parsedDose.timing
       base.doseAmount = p.doseAmount == null ? parsedDose.doseAmount : String(p.doseAmount)
       base.doseUnit = p.doseUnit || parsedDose.doseUnit
-      base.doseUnitIndex = Math.max(0, DOSE_UNITS.indexOf(base.doseUnit))
-      // 起草时还没有单独的数量单位，先把高亮对齐到剂量单位
+      base.doseUnitIndex = Math.max(0, STOCK_UNITS.indexOf(base.doseUnit))
       base.quantityUnit = p.quantityUnit || ''
       base.quantityUnitIndex = Math.max(0, STOCK_UNITS.indexOf(base.quantityUnit))
       base.packageSize = p.packageSize == null ? '' : String(p.packageSize)
@@ -862,7 +969,9 @@ Component({
       base.expiryDate = p.expiryDate || ''
       const total = stockTotalOf(base)
       base.stockTotalText = total != null && base.quantityUnit ? amountText(total) + ' ' + base.quantityUnit : ''
-      base.structured = false
+      // 本表单生成的用法摘要随日期、次数更新。识别的自由文本保留原文。
+      base.structured = this.data.sourceType === 'MANUAL' && !!base.doseAmount &&
+        /^(?:(?:饭前服|饭后服|睡前服|服药时间不限)，)?一次 [0-9.]+ [^，]+，(?:每日 |每 \d+ 天，服药日 )\d+ 次，共 \d+ 天$/.test(base.dosageText)
       base.times = Array.from(new Set(
         (p.times || []).map((t) => String(t).trim()).filter(Boolean)
       ))
@@ -884,6 +993,7 @@ Component({
       : (draft.purpose === 'USER' ? 'own' : this.data.purpose)
     const patch = {
       draftId: draft.id,
+      errorId: '', formError: '', inventoryError: '', inventoryErrorIndex: -1,
       draftFeedback: '',
       draftFailed: false,
       draftReady: true,
@@ -894,15 +1004,20 @@ Component({
       purpose
     }
     if (draft.profileId && purpose === 'own') {
+      patch.ownIndex = Math.max(0, this.data.profiles.findIndex(p => p.id === draft.profileId))
       patch.profileId = draft.profileId
+      patch.ownLabel = (this.data.profiles.find(p => p.id === draft.profileId) || {}).label || ''
       patch.ownProfileName = (this.data.profiles.find(p => p.id === draft.profileId) || {}).displayName || ''
     }
-    patch.replacement = null
-    patch.boundTargetId = purpose === 'family' ? (draft.profileId || '') : ''
+    if (draft.startReminder != null) patch.startReminder = !!draft.startReminder
+    // 从草稿列表恢复时清除先前的替换对象，当前提取流程保留原计划。
+    patch.boundTargetId = purpose === 'family' ? (draft.profileId || (this.data.replacement && this.data.boundTargetId) || '') : ''
     if (purpose === 'family') {
-      patch.targetProfileId = draft.profileId || draft.targetProfileId || ''
-      patch.targetProfileName = (this.data.careProfiles.find(p => p.id === patch.targetProfileId) || {}).displayName || ''
-      if (draft.startReminder != null) patch.startReminder = !!draft.startReminder
+      patch.targetProfileId = patch.boundTargetId || draft.targetProfileId || ''
+      const recipient = this.data.careProfiles.find(p => p.id === patch.targetProfileId)
+      patch.targetProfileName = recipient ? recipient.displayName : ''
+      patch.familyLabel = recipient ? recipient.label : ''
+      patch.targetManaged = !!(recipient && recipient.managed)
     }
     this.setData(patch)
     if (purpose === 'family') this.loadProfiles()
@@ -912,10 +1027,18 @@ Component({
   /* ---------- 草稿编辑 ---------- */
 
   onField(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const field = e.currentTarget.dataset.field
     const patch = {}
     patch['candidates[' + index + '].' + field] = e.detail.value
+    if (field === 'medicineName') {
+      patch['candidates[' + index + '].medicineId'] = ''
+      patch['candidates[' + index + '].customOtcConfirmed'] = false
+    }
+    if (field === 'durationDays') {
+      patch['candidates[' + index + '].endDate'] = endDateOf(this.data.candidates[index].startDate, e.detail.value)
+    }
     this.setData(patch)
     // 持续天数也是用法用量的一部分（共 N 天），改了要同步拼好的文案
     if (field === 'durationDays') this.syncDosage(index)
@@ -925,6 +1048,7 @@ Component({
 
   /** 饭前 / 饭后 / 睡前 / 不限，再点一次取消 */
   pickTiming(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const timing = e.currentTarget.dataset.timing
     const current = this.data.candidates[index].timing
@@ -933,15 +1057,17 @@ Component({
   },
 
   onDoseInput(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     this.setData({ ['candidates[' + index + '].doseAmount']: e.detail.value })
     this.syncDosage(index, true)
   },
 
   onDoseUnitChange(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const unitIndex = Number(e.detail.value) || 0
-    const unit = this.data.doseUnits[unitIndex] || '片'
+    const unit = unitIndex > 0 ? this.data.doseUnits[unitIndex] || '' : ''
     const patch = {
       ['candidates[' + index + '].doseUnit']: unit,
       ['candidates[' + index + '].doseUnitIndex']: unitIndex
@@ -956,6 +1082,7 @@ Component({
    * 库存单位由用户单独选择。
    */
   onQuantityUnitChange(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const unitIndex = Number(e.detail.value) || 0
     const unit = unitIndex > 0 ? this.data.stockUnits[unitIndex] || '' : ''
@@ -970,6 +1097,7 @@ Component({
 
   /** 规格与盒数任一项变化都要重算合计，避免用户自己乘错或漏乘 */
   onStockInput(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const field = e.currentTarget.dataset.field
     this.setData({ ['candidates[' + index + '].' + field]: e.detail.value })
@@ -996,8 +1124,8 @@ Component({
     if (!candidate || (!candidate.structured && !force)) return
     const parts = []
     if (candidate.timing) parts.push(TIMING_LABELS[candidate.timing])
-    if (candidate.doseAmount) parts.push('一次 ' + candidate.doseAmount + ' ' + (candidate.doseUnit || '片'))
-    if ((candidate.times || []).length) parts.push('每日 ' + candidate.times.length + ' 次')
+    if (candidate.doseAmount) parts.push('一次 ' + candidate.doseAmount + (candidate.doseUnit ? ' ' + candidate.doseUnit : ''))
+    if ((candidate.times || []).length) parts.push((intervalOrOne(candidate.intervalDays) === 1 ? '每日 ' : '每 ' + candidate.intervalDays + ' 天，服药日 ') + candidate.times.length + ' 次')
     if (candidate.durationDays) parts.push('共 ' + candidate.durationDays + ' 天')
     this.setData({
       ['candidates[' + index + '].dosageText']: parts.join('，'),
@@ -1007,36 +1135,63 @@ Component({
 
   /* ---------- 草稿：时间 / 疗程 ---------- */
 
-  /** 点已添加的时间即删除；顺序由 withTimes 统一维持，删完自动重排 */
-  removeTime(e) {
+  onFrequency(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
-    const time = e.currentTarget.dataset.time
-    const candidate = this.data.candidates[index]
-    if (!candidate) return
-    const times = (candidate.times || []).filter((t) => t !== time)
-    this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
+    const frequencyIndex = Number(e.detail.value)
+    if (!FREQUENCIES[frequencyIndex]) return
+    this.setData({
+      ['candidates[' + index + '].intervalDays']: String(frequencyIndex + 1),
+      ['candidates[' + index + '].frequencyIndex']: frequencyIndex
+    })
     this.syncDosage(index)
   },
 
-  /** 选择器只负责追加，排序与去重交给 withTimes，避免各入口排序规则不一致 */
-  addTime(e) {
-    const index = Number(e.currentTarget.dataset.index)
-    const time = normalizeTime(e.detail.value)
-    if (!TIME_PATTERN.test(time)) return
-    const candidate = this.data.candidates[index]
-    if (!candidate) return
-    const times = (candidate.times || []).slice()
-    if (times.indexOf(time) >= 0) {
-      wx.showToast({ title: time + ' 已在列表里', icon: 'none' })
-      return
-    }
-    if (times.length >= 8) {
-      wx.showToast({ title: '每位药品最多 8 个服药时间', icon: 'none' })
-      return
-    }
-    times.push(time)
-    this.replaceCandidate(index, withTimes(Object.assign({}, candidate, { times })))
+  changeSlots(index, slots) {
+    this.clearFeedback()
+    const item = this.data.candidates[index]
+    this.replaceCandidate(index, withTimes(item, slots))
     this.syncDosage(index)
+  },
+
+  onCount(e) {
+    const index = Number(e.currentTarget.dataset.index)
+    const item = this.data.candidates[index]
+    const count = Number(e.detail.value)
+    if (!count || !COUNTS[count] || count === item.slots.length) return
+    const next = item.times.slice(0, count)
+    while (next.length < count) next.push('')
+    if (count >= item.times.length) return this.changeSlots(index, next)
+    wx.showModal({
+      title: '减少服用次数？',
+      content: '将移除 ' + item.times.slice(count).join('、') + '。也可取消后单独删除指定时间。',
+      confirmText: '移除',
+      success: res => {
+        if (res.confirm) this.changeSlots(index, next)
+        else this.setData({ ['candidates[' + index + '].slots']: item.slots.slice() })
+      }
+    })
+  },
+
+  onTime(e) {
+    const { index, slot } = e.currentTarget.dataset
+    const item = this.data.candidates[index]
+    const time = normalizeTime(e.detail.value)
+    if (!TIME_PATTERN.test(time) || !item || !item.slots[slot] || item.slots[slot].time === time) return
+    if (item.times.includes(time)) {
+      wx.showToast({ title: time + ' 已添加，请选其他时间', icon: 'none' })
+      return
+    }
+    const next = item.slots.map(s => s.time)
+    next[slot] = time
+    this.changeSlots(index, next)
+  },
+
+  removeTime(e) {
+    const { index, slot } = e.currentTarget.dataset
+    const next = this.data.candidates[index].slots.map(s => s.time)
+    next.splice(Number(slot), 1)
+    this.changeSlots(index, next)
   },
 
   replaceCandidate(index, next) {
@@ -1070,6 +1225,7 @@ Component({
   },
 
   pickMedicine(e) {
+    this.clearFeedback()
     const item = e.currentTarget.dataset.item
     if (!item) return
     const index = this.data.pickerIndex
@@ -1118,24 +1274,29 @@ Component({
   },
 
   onDate(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const patch = {}
     patch['candidates[' + index + '].startDate'] = e.detail.value
+    patch['candidates[' + index + '].endDate'] = endDateOf(e.detail.value, this.data.candidates[index].durationDays)
     this.setData(patch)
   },
 
   onExpiry(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     this.setData({ ['candidates[' + index + '].expiryDate']: e.detail.value })
   },
 
   /** 允许在草稿中清空有效期。 */
   clearExpiry(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     this.setData({ ['candidates[' + index + '].expiryDate']: '' })
   },
 
   toggleOtc(e) {
+    this.clearFeedback()
     const index = Number(e.currentTarget.dataset.index)
     const patch = {}
     patch['candidates[' + index + '].customOtcConfirmed'] = !this.data.candidates[index].customOtcConfirmed
@@ -1143,39 +1304,50 @@ Component({
   },
 
   addCandidate() {
+    if (this.data.busy || this.data.scanBusy || this.data.replacement) return
     if (this.data.candidates.length >= MAX_CANDIDATES) {
       wx.showToast({ title: '最多 12 种药品，请分批提交', icon: 'none' })
       return
     }
-    this.setData({ candidates: this.data.candidates.concat([blankCandidate()]) })
+    const candidates = this.data.candidates.concat([blankCandidate()])
+    this.clearFeedback()
+    this.setData({ candidates }, () => this.scrollToId('name-' + (candidates.length - 1)))
   },
 
   removeCandidate(e) {
+    if (this.data.busy || this.data.scanBusy || this.data.candidates.length < 2) return
     const index = Number(e.currentTarget.dataset.index)
-    const next = this.data.candidates.slice()
-    next.splice(index, 1)
-    this.setData({ candidates: next })
+    const name = this.data.candidates[index].medicineName || '第 ' + (index + 1) + ' 种药品'
+    wx.showModal({
+      title: '移除药品？', content: '从本次录入中移除「' + name + '」。', confirmText: '移除',
+      success: res => {
+        if (!res.confirm) return
+        this.setData({ candidates: this.data.candidates.filter((_, i) => i !== index),
+          errorId: '', formError: '', inventoryError: '', inventoryErrorIndex: -1 })
+      }
+    })
   },
 
   /* ---------- 保存 ---------- */
 
   /** 保存计划与开启提醒是两件事：允许先存下来，稍后在计划列表里开启 */
-  toggleStartReminder() {
+  toggleStartReminder(e) {
+    this.clearFeedback()
     if (this.data.busy) return
-    this.setData({ startReminder: !this.data.startReminder })
+    this.setData({ startReminder: e.detail.value })
   },
 
-  /** 家属代录时在两种提醒方式之间切换：仅计划 / 计划并按期提醒 */
-  chooseReminder(e) {
-    if (this.data.busy) return
-    this.setData({ startReminder: e.currentTarget.dataset.value === 'on' })
+  clearFeedback() {
+    if (this.data.errorId || this.data.inventoryError || this.data.draftFeedback) {
+      this.setData({ errorId: '', formError: '', inventoryError: '', inventoryErrorIndex: -1, draftFeedback: '' })
+    }
   },
 
   /**
    * 收集并校验核对区，返回后端需要的候选结构。
    * 校验失败时已经 toast 提示，返回 null；确认发送与保存草稿共用这一份规则。
    */
-  collectPlans(onInvalid = (title, duration) => wx.showToast({ title, icon: 'none', duration })) {
+  collectPlans(onInvalid = (title, duration) => wx.showToast({ title, icon: 'none', duration }), final = false) {
     const plans = this.data.candidates.map((p) => {
       const stockTotal = stockTotalOf(p)
       return {
@@ -1193,7 +1365,7 @@ Component({
         totalQuantity: stockTotal,
         packageSize: numberOrNull(p.packageSize),
         packageCount: numberOrNull(p.packageCount),
-        // 单位与界面展示保持一致：没单独选过就沿用剂量单位，最后兜底「片」
+        // 不替用户填写库存单位。
         quantityUnit: textOrNull(p.quantityUnit),
         expiryDate: p.expiryDate || null
       }
@@ -1203,46 +1375,38 @@ Component({
       onInvalid('请至少填写一种药品')
       return null
     }
-    if (plans.some((p) => !p.medicineName || !p.dosageText || !p.startDate || !p.times.length)) {
-      onInvalid('请补齐药名、用量、开始日期和具体时刻', 2600)
-      return null
-    }
-    if (plans.some((p) => p.times.some((t) => !TIME_PATTERN.test(t)))) {
-      onInvalid('时刻写成 08:00 这种格式，多个用顿号分隔', 2600)
-      return null
-    }
-    if (plans.some((p) => !Number.isInteger(p.durationDays) || p.durationDays < 1 || p.durationDays > 365)) {
-      onInvalid('持续天数请填 1 至 365 的整数')
-      return null
-    }
-    if (plans.some((p) => !Number.isInteger(p.intervalDays) || p.intervalDays < 1 || p.intervalDays > 30)) {
-      onInvalid('间隔请填 1 至 30 的整数，不填按每天', 2400)
-      return null
-    }
-    if (plans.some((p) => !p.medicineId && !p.customOtcConfirmed)) {
-      onInvalid('目录外药品需先核对药名与原始资料', 2600)
-      return null
-    }
-    // 草稿允许库存字段不完整，保留已填写的值供下次核对。
+    this.clearFeedback()
     for (let i = 0; i < plans.length; i++) {
       const p = plans[i]
-      const label = '第 ' + (i + 1) + ' 种药品'
-      const size = String(this.data.candidates[i].packageSize || '').trim()
-      if (size && (!/^[0-9]+(?:\\.[0-9]{1,2})?$/.test(size) || !(p.packageSize > 0))) {
-        this.scrollToId('stock-' + i)
-        onInvalid(label + '每盒／袋规格须为正数，最多两位小数')
+      const item = this.data.candidates[i]
+      const fail = (section, reason) => {
+        const id = section + '-' + i
+        const message = '第 ' + (i + 1) + ' 种药品：' + reason
+        this.setData({ errorId: id, formError: message })
+        this.scrollToId(id)
+        onInvalid(message, 2800)
         return null
       }
-      if (p.packageCount != null && (!Number.isInteger(p.packageCount) || p.packageCount < 1 || p.packageCount > 1000)) {
-        this.scrollToId('stock-' + i)
-        onInvalid(label + '盒／袋数须为 1 至 1000 的整数')
-        return null
+      if (!p.medicineName) return fail('name', '请输入药品名称')
+      if (!p.medicineId && !p.customOtcConfirmed) return fail('name', '请核对药名并勾选确认')
+      if (!p.dosageText || (p.doseAmount == null && item.structured)) return fail('dose', '请填写每次用量和单位')
+      if (p.doseAmount != null && (!Number.isFinite(p.doseAmount) || p.doseAmount <= 0 || p.doseAmount > 100000)) {
+        return fail('dose', '每次用量须大于 0，最多两位小数，不超过 100000')
       }
-      if (p.totalQuantity > 100000 || (p.doseAmount != null && (!Number.isFinite(p.doseAmount) || p.doseAmount <= 0 || p.doseAmount > 100000))) {
-        this.scrollToId('stock-' + i)
-        onInvalid(label + '剂量或库存合计超出范围')
-        return null
+      if (p.doseAmount != null && !p.doseUnit) return fail('dose', '请选择每次用量的单位')
+      if (!endDateOf(p.startDate, 1) || (this.data.today && p.startDate < this.data.today)) {
+        return fail('period', '请从今天起选择开始日期')
       }
+      if (this.data.latestStart && p.startDate > this.data.latestStart) return fail('period', '开始日期请选在两年内')
+      if (!Number.isInteger(p.durationDays) || p.durationDays < 1 || p.durationDays > 365) return fail('period', '持续天数请填 1 至 365 的整数')
+      if (!Number.isInteger(p.intervalDays) || p.intervalDays < 1 || p.intervalDays > 30) return fail('schedule', '请选择服用频率')
+      if (!p.times.length || (item.slots && item.slots.length !== p.times.length) || p.times.length > 8 ||
+        p.times.some(t => !TIME_PATTERN.test(t))) return fail('schedule', '请选择服用次数，并填齐每次的具体时刻')
+      if (p.packageSize != null && positiveNumber(item.packageSize) == null) return fail('stock', '每盒／袋数量须为正数，最多两位小数，不超过 100000')
+      if (p.packageCount != null && positiveInteger(item.packageCount) == null) return fail('stock', '盒／袋数须为 1 至 1000 的整数')
+      if (p.packageSize != null && p.packageCount != null && p.totalQuantity == null) return fail('stock', '库存合计不能超过 100000')
+      if (p.expiryDate && !endDateOf(p.expiryDate, 1)) return fail('stock', '请核对有效期')
+      if (final && !this.requireInventory([p], i)) return null
     }
     return plans
   },
@@ -1261,17 +1425,19 @@ Component({
    * 这样家属可以先核对一部分，稍后从「待核对草稿」继续，不会丢掉刚改过的药名与时间。
    */
   async saveDraft() {
-    if (this.data.busy || this.draftSavePending) return
+    if (this.data.busy || this.data.scanBusy || this.draftSavePending) return
     this.setData({ draftFeedback: '', draftFailed: false })
     if (this.data.sourceType !== 'MANUAL' && !this.data.draftId) {
       this.setData({ draftFeedback: '请先提取当前资料并核对草稿', draftFailed: true })
       return
     }
     if (this.data.purpose === 'own' && !this.data.profileId) {
+      this.scrollToId('own-profile')
+      wx.showToast({ title: '请选择档案', icon: 'none' })
       this.setData({ draftFeedback: '请选择档案', draftFailed: true })
       return
     }
-    const plans = this.collectPlans((message) => this.setData({ draftFeedback: message, draftFailed: true }))
+    const plans = this.collectPlans(message => this.setData({ draftFeedback: message, draftFailed: true }))
     if (!plans) return
 
     this.draftSavePending = true
@@ -1304,6 +1470,7 @@ Component({
     } catch (error) {
       const message = error && (error.status || error instanceof Error) ? error.message : ''
       this.setData({ draftFeedback: message || '草稿未能保存，请检查网络后重试。', draftFailed: true })
+      this.scrollToId('draft-result')
     } finally {
       this.draftSavePending = false
       this.setData({ busy: false, draftSaving: false })
@@ -1328,7 +1495,7 @@ Component({
     }
   },
 
-  requireInventory(plans) {
+  requireInventory(plans, offset = 0) {
     for (let i = 0; i < plans.length; i++) {
       const p = plans[i]
       const missing = []
@@ -1337,54 +1504,63 @@ Component({
       if (p.packageCount == null) missing.push('盒／袋数')
       if (!p.expiryDate) missing.push('有效期')
       if (!missing.length) continue
-      const message = '第 ' + (i + 1) + ' 种药品「' + p.medicineName + '」请补录' + missing.join('、')
-      this.setData({ inventoryErrorIndex: i, inventoryError: message })
-      this.scrollToId('stock-' + i)
+      const message = '第 ' + (offset + i + 1) + ' 种药品「' + p.medicineName + '」请补录' + missing.join('、')
+      this.setData({ inventoryErrorIndex: offset + i, inventoryError: message })
+      this.scrollToId('stock-' + (offset + i))
       wx.showToast({ title: message, icon: 'none', duration: 3000 })
       return false
     }
-    this.setData({ inventoryError: '', inventoryErrorIndex: -1 })
+    if (this.data.inventoryError) this.setData({ inventoryError: '', inventoryErrorIndex: -1 })
     return true
   },
 
   save() {
-    if (this.data.busy) return
+    if (this.data.busy || this.data.scanBusy || this.profileRequest) return
+    if (this.data.profilesError) {
+      this.scrollToId(this.data.purpose === 'own' ? 'own-profile' : 'family-profile')
+      wx.showToast({ title: '档案加载失败，请先重试', icon: 'none' })
+      return
+    }
     if (this.data.sourceType !== 'MANUAL' && !this.data.draftId) {
       wx.showToast({ title: '请先提取当前资料并核对草稿', icon: 'none' })
       return
     }
     if (this.data.purpose === 'own' && !this.data.profileId) {
+      this.scrollToId('own-profile')
       wx.showToast({ title: '请选择档案', icon: 'none' })
       return
     }
 
-    const plans = this.collectPlans()
-    if (!plans || !this.requireInventory(plans)) return
-
     if (this.data.purpose === 'family') {
       if (!this.data.careProfiles.length) {
+        this.scrollToId('family-profile')
         wx.showToast({ title: '请先在「家庭与照护」里取得代录授权', icon: 'none', duration: 2600 })
         return
       }
       if (!this.data.careProfiles.some((p) => p.id === this.data.targetProfileId)) {
+        this.scrollToId('family-profile')
         wx.showToast({ title: '请选择有权限的被照护档案', icon: 'none' })
         return
       }
     }
 
+    const plans = this.collectPlans(undefined, true)
+    if (!plans) return
     const family = this.data.purpose === 'family'
     const sendToFamily = family && !this.data.targetManaged
     const startReminder = this.data.startReminder
-    const who = this.data.targetProfileName || '被照护人'
+    const who = this.data.familyLabel || this.data.targetProfileName || '被照护人'
     const old = this.data.replacement
     if (old && (!sendToFamily || plans.length !== 1)) return wx.showToast({ title: '替换时请只录入一种药品', icon: 'none' })
+    const selfLabel = this.data.ownLabel || '本人档案'
+    const destination = family ? who + '的档案' : selfLabel
     const content = sendToFamily
       ? '将向 ' + who + ' 发送 ' + plans.map(p => p.medicineName).join('、') + ' 的用药计划。' + (startReminder
         ? '对方核对并确认接收后，按计划开启提醒。'
         : '对方核对并确认接收后，只保存计划，暂不开启提醒。')
       : startReminder
-        ? '将为' + (family ? who : '本人') + '的档案创建 ' + plans.length + ' 个用药计划，并开启该档案的提醒。请核对药名、用量、疗程和时间。'
-        : '将为' + (family ? who : '本人') + '的档案保存 ' + plans.length + ' 个用药计划，暂不开启提醒。'
+        ? '将在「' + destination + '」创建 ' + plans.length + ' 个用药计划，并开启该档案的提醒。请核对药名、用量、疗程和时间。'
+        : '将在「' + destination + '」保存 ' + plans.length + ' 个用药计划，暂不开启提醒。'
 
     wx.showModal({
       title: '核对并确认',
@@ -1440,6 +1616,7 @@ Component({
             sent: true,
             sentToName: (result && result.recipientName) || this.data.targetProfileName,
             targetProfileId: '',
+            familyLabel: '', familyIndex: 0,
             targetProfileName: ''
           })
           this.scrollToId('pa-top')
@@ -1453,7 +1630,7 @@ Component({
         this.setData({
           savedOpen: true,
           savedTargetId: targetProfileId || '',
-          savedTargetName: this.data.targetProfileName,
+          savedTargetName: targetProfileId ? this.data.targetProfileName : '',
           savedEnabled: startReminder,
           savedPlans: plans.map((p, index) => ({
             key: p.medicineName + '|' + p.startDate + '|' + index,
@@ -1500,6 +1677,7 @@ Component({
   resetAll() {
     this.setData({
       replacement: null,
+      errorId: '', formError: '', inventoryError: '', inventoryErrorIndex: -1, showOriginal: false,
       draftId: '',
       draftFeedback: '',
       draftFailed: false,
@@ -1526,7 +1704,18 @@ Component({
 
   /** 顶部的「智能问答」是 AI 页内的模式切换，不跳页面 */
   goChat() {
-    this.triggerEvent('gochat')
+    if (this.data.busy || this.data.transcribing || this.data.scanBusy) {
+      wx.showToast({ title: '正在处理，请稍候', icon: 'none' })
+      return
+    }
+    this.abortRecording()
+    const leave = () => this.triggerEvent('gochat')
+    if (this.data.careFont || this.data.sent || this.data.savedOpen || !hasInput(this.data)) return leave()
+    wx.showModal({
+      title: '返回智能问答？', content: '离开后未保存的内容会丢失。可以先留在这里保存草稿。',
+      confirmText: '离开', cancelText: '继续录入',
+      success: res => { if (res.confirm) leave() }
+    })
   },
 
   async openPlanList() {

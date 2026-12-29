@@ -17,7 +17,7 @@ const MEDICAL_OPTIONS = ['高血压', '高血糖', '高血脂', '糖尿病', '�
 const ALLERGY_OPTIONS = ['青霉素', '头孢类', '花生', '海鲜', '其他']
 const options = (items, selected) => items.map(label => ({ label, selected: selected.includes(label) }))
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     draftId: '',

@@ -1,6 +1,6 @@
 const api = require('../../utils/api')
 
-Page({
+require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
     code: '',
@@ -129,6 +129,7 @@ Page({
         api.acceptPlanCode(code, { profileId: profile.id, confirmed: true })
           .then(result => {
             if (!result || !result.planIds || !result.planIds.length) throw new Error('未收到已保存的计划')
+            require('../../utils/care-speech').feedback(this, 'accepted')
             this.setData({ busy: false, receipt: { profileId: profile.id,
               startReminder: preview.before && preview.changeKind !== 'REPLACE' ? false : willRemind, hasPlanBundle: true } })
           })

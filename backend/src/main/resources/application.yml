@@ -96,6 +96,7 @@ app:
     # 敏感字段 AES-256-GCM 密钥：32 字节以上随机串，或 32 字节的 Base64。
     # 未配置时使用开发默认密钥并在启动日志告警；生产部署必须覆盖。
     key: ${APP_CRYPTO_KEY:}
+    legacy-dev-read: ${APP_CRYPTO_LEGACY_DEV_READ:false}
   jwt:
     # 开发环境仅作占位；部署前必须通过 JWT_SECRET 环境变量覆盖。
     secret: ${JWT_SECRET:change-this-development-secret-at-least-32-chars}

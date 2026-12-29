@@ -10,7 +10,7 @@
   </movable-area>
 
   <view wx:if="{{mounted}}" class="window" style="width:{{winW}}px;transform:translate3d({{winX}}px,{{winY}}px,0)">
-    <view class="window-card {{visible ? 'visible' : ''}} {{compact ? 'compact' : ''}}" style="height:{{winH}}px">
+    <view class="window-card {{careFont}} {{careFont && winH < 220 ? 'low-space' : ''}} {{visible ? 'visible' : ''}} {{compact ? 'compact' : ''}}" style="height:{{winH}}px">
       <!-- 两条边和四个角各占独立热区，标题中部保留整窗移动。 -->
       <view wx:for="{{edges}}" wx:key="*this" data-edge="{{item}}" class="grip grip-{{item}}"
         catchtouchstart="handleStart" catchtouchmove="handleMove" catchtouchend="handleEnd" catchtouchcancel="handleEnd" />
@@ -67,14 +67,14 @@
           <view id="end-a" class="anchor"></view><view id="end-b" class="anchor"></view>
         </scroll-view>
         <view wx:if="{{notice || retryable}}" class="notice"><text>{{notice}}</text><text wx:if="{{retryable}}" class="retry" bindtap="retry">重试</text></view>
-        <ai-composer class="dock" id="composer" question="{{question}}" attachment="{{attachment}}" voice-mode="{{voiceMode}}"
+        <ai-composer care-font="{{careFont}}" class="dock" id="composer" question="{{question}}" attachment="{{attachment}}" voice-mode="{{voiceMode}}"
           uploading="{{uploading}}" sending="{{sending}}" bind:draft="onDraft" bind:submit="onComposerSubmit"
           bind:action="onComposerAction" floating="{{true}}" compact="{{compact}}" bind:keyboardchange="keyboardChange" />
 
         <view class="history-drawer {{historyOpen ? 'shown' : ''}}" aria-hidden="{{!historyOpen}}">
           <view class="history-title">
-            <view>历史对话{{profileId ? ' · ' + (profileName || suffix) : ''}}</view>
-            <text catchtap="closeHistory">返回</text>
+            <view class="history-title-label">历史对话{{profileId ? ' · ' + (profileName || suffix) : ''}}</view>
+            <text class="history-back" catchtap="closeHistory">返回</text>
           </view>
           <scroll-view class="history-feed" scroll-y="{{true}}">
             <view wx:if="{{historyLoading}}" class="guide">正在加载历史对话…</view>

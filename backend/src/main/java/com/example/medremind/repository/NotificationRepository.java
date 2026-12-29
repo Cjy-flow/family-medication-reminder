@@ -6,13 +6,15 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
 /**
  * 站内消息的数据访问层。
  *
- * 只有服务端写入（notify），用户侧能做的只有读和把 read_at 从空改成时间。
+ * 只有服务端写入（notify），用户侧只能切换已读/未读状态（read_at 为空或时间）。
  * 不提供"删除单条"：消息是业务结果的通知，删掉后用户再也查不到"当初为什么被驳回"，
  * 真要清理时随账号一起物理删除（见 AccountDeletionService）。
  */
@@ -79,6 +81,34 @@ public class NotificationRepository {
         return jdbc.update(
             "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND read_at IS NULL",
             userId);
+    }
+
+    /** 批量标为已读：空集合直接跳过，避免拼出非法 IN () SQL */
+    public int markReadBatch(String userId, List<String> ids) {
+        if (ids == null || ids.isEmpty()) return 0;
+        List<Object> args = new ArrayList<>();
+        args.add(userId);
+        args.addAll(ids);
+        return jdbc.update(
+            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND read_at IS NULL AND id IN ("
+                + placeholders(ids.size()) + ")",
+            args.toArray());
+    }
+
+    /** 批量标为未读：同样带 user_id，不能动别人的消息 */
+    public int markUnreadBatch(String userId, List<String> ids) {
+        if (ids == null || ids.isEmpty()) return 0;
+        List<Object> args = new ArrayList<>();
+        args.add(userId);
+        args.addAll(ids);
+        return jdbc.update(
+            "UPDATE user_notifications SET read_at = NULL WHERE user_id = ? AND read_at IS NOT NULL AND id IN ("
+                + placeholders(ids.size()) + ")",
+            args.toArray());
+    }
+
+    private static String placeholders(int count) {
+        return String.join(",", Collections.nCopies(count, "?"));
     }
 
     private static String iso(Timestamp value) {

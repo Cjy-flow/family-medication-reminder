@@ -92,6 +92,7 @@ const lookupBarcode = (code) =>
 const checkInteractions = () => request({ url: '/medicines/interactions' })
 
 /* ---------- 统计与预警 ---------- */
+const getAnnouncements = () => request({ url: '/announcements', silent: true })
 const getStatistics = (params) => request({ url: '/statistics', data: params || {} })
 /** 有效期预警：不传 profileId 时后端按当前档案解析；统计页沿用旧的 30 天调用 */
 const getExpiring = (profileId, days) =>
@@ -104,6 +105,10 @@ const exportStatistics = (params) => download({ url: '/statistics/export', data:
 const getNotifications = () => request({ url: '/notifications' })
 const markNotificationRead = (id) =>
   request({ url: '/notifications/' + encodeURIComponent(id) + '/read', method: 'POST' })
+const markNotificationsRead = (ids) =>
+  request({ url: '/notifications/read', method: 'POST', data: { ids: ids || [] } })
+const markNotificationsUnread = (ids) =>
+  request({ url: '/notifications/unread', method: 'POST', data: { ids: ids || [] } })
 const markAllNotificationsRead = () => request({ url: '/notifications/read-all', method: 'POST' })
 
 /* ---------- 提醒 ---------- */
@@ -331,11 +336,14 @@ module.exports = {
   listMedicines,
   lookupBarcode,
   checkInteractions,
+  getAnnouncements,
   getStatistics,
   getExpiring,
   exportStatistics,
   getNotifications,
   markNotificationRead,
+  markNotificationsRead,
+  markNotificationsUnread,
   markAllNotificationsRead,
   listReminders,
   getReminder,

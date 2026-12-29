@@ -166,7 +166,7 @@ public class PlanImportService {
             for(Candidate p:req.plans()) findAllowedPublishedMedicine(p);
             Publication base = null;
             if (replace != null) {
-                base = requireBase(user.getId(),targetProfileId,replace,req.replacesRevision(),"EDIT_OWN_REMINDER");
+                base = requireBase(user.getId(),targetProfileId,replace,req.replacesRevision());
                 if (!targetId.equals(base.recipient()) || !user.getId().equals(base.sender())) throw missing();
             }
             result = send(user,id,targetProfileId,targetId,targetUsername,recipientName,req.plans(),startReminder,
@@ -342,29 +342,78 @@ public class PlanImportService {
         return new ConfirmResult(List.of(),token,until.toString(),username,"FAMILY_OTC","AUTHORIZATION",name);
     }
 
-    private Publication requireBase(String actor,String profile,String id,int revision,String permission) {
+    private Publication requireBase(String actorId,String profile,String id,int revision) {
         var base=reminders.lockPublication(id);
         if (base==null || !profile.equals(base.profile())) throw missing();
         var plan=reminders.findPlan(id);
         if (plan==null || !("SELF_OTC".equals(plan.sourceType()) || "GUARDIAN_OTC".equals(plan.sourceType()))) throw missing();
-        if (!actor.equals(base.recipient())) {
-            if (base.recipient()==null) {
-                if (jdbc.queryForList("SELECT id FROM medication_profiles WHERE id=? AND primary_contact_user_id=? AND owner_user_id IS NULL",
-                    profile,actor).isEmpty()) throw missing();
-            } else {
-                if (!actor.equals(base.sender())) throw missing();
-                for (String grant:List.of("VIEW_REMINDERS",permission)) {
-                    if (jdbc.queryForList("""
-                        SELECT a.id FROM care_authorizations a JOIN family_relations r ON r.id=a.family_relation_id
-                         WHERE r.profile_id=? AND r.related_user_id=? AND r.status='ACTIVE' AND a.permission_code=?
-                           AND a.revoked_at IS NULL AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP) FOR UPDATE
-                        """,profile,actor,grant).isEmpty()) throw missing();
-                }
-            }
-        }
+        if (!actorId.equals(base.recipient())
+            && !actorId.equals(base.sender())
+            && !jdbc.queryForList("SELECT id FROM medication_profiles WHERE id=? AND primary_contact_user_id=? AND owner_user_id IS NULL",
+                profile,actorId).isEmpty()) throw missing();
         if (!base.active() || base.revision()!=revision) throw invalid("原计划已变更或停止，请刷新后核对");
         if (base.recipient()!=null && base.username()==null) throw missing();
         return base;
+    }
+
+    /** 计划改版按实际发生变化的字段逐项校验授权：换药/剂量 vs 服药时间/周期，互不代替 */
+    private record RevisionNeeds(boolean medicine, boolean schedule) { }
+
+    private RevisionNeeds revisionNeeds(String profile, Publication base, Candidate next, boolean medicineChange) {
+        Map<String,Object> current = history.plan(profile, base.id());
+        if (current == null) throw missing();
+        boolean medicineChanged = medicineChange
+            || !Objects.equals(next.medicineName(), current.get("medicineName"))
+            || !Objects.equals(blank(next.dosageText()), current.get("dosageText"))
+            || !Objects.equals(blank(next.doseUnit()), current.get("doseUnit"))
+            || !numericEquals(next.doseAmount(), current.get("doseAmount"));
+        boolean scheduleChanged = false;
+        List<String> nextTimes = next.times() == null ? List.of() : new ArrayList<>(next.times());
+        nextTimes.removeIf(Objects::isNull);
+        Collections.sort(nextTimes);
+        List<?> currentTimes = current.get("times") instanceof List<?> list ? list : List.of();
+        List<String> oldTimes = new ArrayList<>(currentTimes.stream().map(String::valueOf).toList());
+        Collections.sort(oldTimes);
+        if (!nextTimes.equals(oldTimes)
+            || !Objects.equals(next.intervalDays(), intOf(current.get("intervalDays")))
+            || !Objects.equals(next.durationDays(), intOf(current.get("durationDays")))
+            || !Objects.equals(next.startDate(), str(current.get("startDate")))) {
+            scheduleChanged = true;
+        }
+        return new RevisionNeeds(medicineChanged, scheduleChanged);
+    }
+
+    private void requireRevisionPermissions(User actor, String profile, Publication base,
+                                            Candidate next, boolean medicineChange) {
+        RevisionNeeds needs = revisionNeeds(profile, base, next, medicineChange);
+        if (needs.medicine()) profiles.requirePermission(actor, profile, "EDIT_PLAN_MEDICINE");
+        if (needs.schedule()) profiles.requirePermission(actor, profile, "EDIT_PLAN_SCHEDULE");
+    }
+
+    /** 照护人发起/发送的变更在被接收前再次核验其授权仍然有效（撤权后旧邀请不能继续生效） */
+    private void requireSenderPermissions(String senderId, String profile, Publication base,
+                                          Candidate next, boolean medicineChange) {
+        RevisionNeeds needs = revisionNeeds(profile, base, next, medicineChange);
+        if (needs.medicine() && !profiles.hasPermissionForUser(senderId, profile, "EDIT_PLAN_MEDICINE"))
+            throw invalid("代录授权已失效，请重新核对授权");
+        if (needs.schedule() && !profiles.hasPermissionForUser(senderId, profile, "EDIT_PLAN_SCHEDULE"))
+            throw invalid("代录授权已失效，请重新核对授权");
+    }
+
+    private static String str(Object value) { return value == null ? null : String.valueOf(value); }
+    private static boolean numericEquals(Object a, Object b) {
+        if (a == null && b == null) return true;
+        if (a == null || b == null) return false;
+        try {
+            return new java.math.BigDecimal(String.valueOf(a)).compareTo(new java.math.BigDecimal(String.valueOf(b))) == 0;
+        } catch (Exception e) {
+            return String.valueOf(a).equals(String.valueOf(b));
+        }
+    }
+    private static Integer intOf(Object value) {
+        if (value instanceof Number n) return n.intValue();
+        try { return value == null ? null : Integer.valueOf(String.valueOf(value)); }
+        catch (Exception e) { return null; }
     }
 
     private void terminate(User actor,Publication base,String reason) {
@@ -381,9 +430,10 @@ public class PlanImportService {
 
     @Transactional
     public Map<String,Object> end(User actor,String id,EndRequest req,boolean withdraw) {
-        var base=requireBase(actor.getId(),req.profileId(),id,req.revision(),"DELETE_OWN_REMINDER");
+        var base=requireBase(actor.getId(),req.profileId(),id,req.revision());
         if (withdraw && (!actor.getId().equals(base.sender()) || base.recipient()==null
             || !base.recipient().equals(req.recipientId()) || actor.getId().equals(base.recipient()))) throw missing();
+        profiles.requirePermission(actor, req.profileId(), "DELETE_OWN_REMINDER");
         terminate(actor,base,withdraw?"WITHDRAW":"STOP");
         jdbc.update("""
             UPDATE plan_invitations SET closed_status='REVOKED' WHERE base_plan_id=?
@@ -415,10 +465,11 @@ public class PlanImportService {
 
     @Transactional
     public Map<String,Object> revise(User actor,String id,ChangeRequest req) {
-        var base=requireBase(actor.getId(),req.profileId(),id,req.revision(),"EDIT_OWN_REMINDER");
+        var base=requireBase(actor.getId(),req.profileId(),id,req.revision());
         var next=req.plan();
         var plan=reminders.findPlan(id);
         boolean medicineChange=!plan.medicineName().equals(next.medicineName()) || !plan.medicineId().equals(next.medicineId());
+        requireRevisionPermissions(actor, req.profileId(), base, next, medicineChange);
         validateChange(base,next,medicineChange);
         if (!medicineChange && base.sender()==null) {
             schedule.applyRevision(actor,plan,next);
@@ -558,26 +609,34 @@ public class PlanImportService {
         Object boundProfile=invite.get("target_profile_id");
         if(boundProfile!=null && !boundProfile.toString().equals(request.profileId()))
             throw invalid("该计划已指定接收档案，请从消息通知进入核对");
-        profiles.requirePermission(user,request.profileId(),"ADD_OTC_REMINDER");
         if(invite.get("accepted_result")!=null) {
             if(!request.profileId().equals(invite.get("accepted_profile_id"))) throw invalid("用药计划码已用于另一个档案");
             return decode(invite.get("accepted_result").toString(),ConfirmResult.class);
         }
         validateProvider(invite);
         String kind=(String)invite.get("change_kind");
+        String providerId=invite.get("provider_user_id").toString();
+        if (kind==null || "REPLACE".equals(kind)) {
+            /*
+             * 照护人按照获授的 ADD_OTC_REMINDER 权限代录/直发计划时，接收人确认的是
+             * 照护人已获授权的动作，不再要求被照护人另行取得「自行修改」例外授权；
+             * 若计划是本人给自己建的（providerId == 自己），仍需本人具备创建权限。
+             */
+            boolean ownAdd = profiles.hasPermission(user, request.profileId(), "ADD_OTC_REMINDER");
+            boolean providerAdd = !providerId.equals(user.getId())
+                && profiles.hasPermissionForUser(providerId, request.profileId(), "ADD_OTC_REMINDER");
+            if (!ownAdd && !providerAdd) {
+                if ("AUTHORIZATION".equals(invite.get("delivery")))
+                    throw invalid("代录授权已失效，请重新核对授权");
+                profiles.requirePermission(user, request.profileId(), "ADD_OTC_REMINDER");
+            }
+        }
         Publication base=null;
         if (kind!=null) {
-            base=requireBase(invite.get("provider_user_id").toString(),request.profileId(),
-                invite.get("base_plan_id").toString(),((Number)invite.get("base_revision")).intValue(),"EDIT_OWN_REMINDER");
+            base=requireBase(providerId,request.profileId(),
+                invite.get("base_plan_id").toString(),((Number)invite.get("base_revision")).intValue());
             if (!user.getId().equals(base.recipient())) throw missing();
         }
-        if ((kind==null || "REPLACE".equals(kind)) && "AUTHORIZATION".equals(invite.get("delivery")) && jdbc.queryForList("""
-            SELECT a.id FROM family_relations r JOIN care_authorizations a ON a.family_relation_id=r.id
-             WHERE r.profile_id=? AND r.related_user_id=? AND r.status='ACTIVE'
-               AND a.permission_code='ADD_OTC_REMINDER' AND a.revoked_at IS NULL
-               AND (a.expires_at IS NULL OR a.expires_at>CURRENT_TIMESTAMP) FOR UPDATE
-            """, request.profileId(), invite.get("provider_user_id")).isEmpty())
-            throw invalid("代录授权已失效，请重新核对授权");
         List<Candidate> plans;
         try { plans=json.readValue(invite.get("plans_json").toString(),new TypeReference<List<Candidate>>(){}); }
         catch(Exception e) { throw new IllegalStateException(e); }
@@ -585,11 +644,14 @@ public class PlanImportService {
         ConfirmResult result;
         if ("EDIT".equals(kind)) {
             var next=plans.get(0);
+            // 校验这条邀请的实际发起人（可能是照护人，也可能是档案本人）当前仍有对应权限
+            requireSenderPermissions(providerId, request.profileId(), base, next, false);
             validateChange(base,next,false);
             schedule.applyRevision(user,reminders.findPlan(base.id()),next);
             result=new ConfirmResult(List.of(base.id()),null,null);
         } else {
             if ("MEDICINE".equals(kind)) {
+                requireSenderPermissions(providerId, request.profileId(), base, plans.get(0), true);
                 validateChange(base,plans.get(0),true);
                 startReminder=base.enabled() && !base.paused();
             } else {

@@ -175,3 +175,101 @@ page {
   margin-right: auto;
   box-sizing: border-box;
 }
+
+/* 关怀模式仅作用于页面内容，悬浮球、输入栏及计划助手分别在隔离样式中适配。 */
+.care-ui { --care-text:17px; --care-small:16px; --care-title:24px; font-size:var(--care-text);
+  color:#102640; line-height:1.55; overflow-wrap:anywhere; word-break:break-all; }
+.care-ui.care-large { --care-text:20px; --care-small:18px; --care-title:26px; }
+.care-ui .page { min-height:calc(100vh - 63px); padding-left:12px; padding-right:12px; padding-bottom:calc(96px + env(safe-area-inset-bottom)); }
+.care-ui .page.page--footer { padding-bottom:calc(168px + env(safe-area-inset-bottom)); }
+.care-ui .card { padding:16px; border-radius:16px; }
+.care-ui .page text,.care-ui .page view { font-size:var(--care-text); line-height:1.5; white-space:normal; text-overflow:clip; min-width:0; }
+.care-ui .page .section-title,.care-ui .page .h2,.care-ui .page .h1 { font-size:var(--care-title); color:#132c50; font-weight:700; }
+.care-ui .between,.care-ui .row { flex-wrap:wrap; gap:8px; }
+.care-ui .page .muted,.care-ui .page .small,.care-ui .page .empty,.care-ui .page .field-desc,
+.care-ui .page .hint,.care-ui .page .notice,.care-ui .page .group-tip { color:#425976; font-size:var(--care-small); }
+.care-ui .page .tag { font-size:var(--care-small); flex-shrink:0; }
+.care-ui .page button,.care-ui .page .btn,.care-ui .page input,.care-ui .page textarea {
+  box-sizing:border-box; min-height:52px; height:auto; padding:10px 8px; font-size:var(--care-text);
+  line-height:1.45; white-space:normal; overflow-wrap:anywhere; }
+.care-ui .page textarea { min-height:120px; }
+.care-ui .page .btn--primary[disabled] { opacity:.62; }
+.care-ui .page .field,.care-ui .page .item { min-height:56px; height:auto; flex-wrap:wrap; }
+.care-ui .page .footer,.care-ui .page .action-bar { flex-wrap:wrap; gap:8px; }
+.care-ui .page .footer button { min-width:110px; flex:1; }
+.care-ui .page .field-label { width:auto; min-width:100px; }
+.care-ui .page .field-input-wrap { flex:1; min-width:126px; }
+
+/* 关怀模式 */
+.care-ui .page .kv,.care-ui .page .action-row,.care-ui .page .stock-row,.care-ui .page .pl-actions,
+.care-ui .page .profile-name-row,.care-ui .page .section-actions,.care-ui .page .health-row,
+.care-ui .page .profile-bar,.care-ui .page .msg-foot-right { flex-wrap:wrap; height:auto; gap:10px; }
+.care-ui .page .kv-label,.care-ui .page .kv-value,.care-ui .page .health-label,.care-ui .page .health-value,
+.care-ui .page .stock-row input { flex:1 1 145px; width:auto; text-align:left; }
+.care-ui .page .stock-row input { width:100%; min-width:120px; background:#eef4fa; }
+.care-ui .page .link,.care-ui .page .msg-mark,.care-ui .page .read-all,.care-ui .page .switch-btn {
+  display:inline-flex; align-items:center; min-height:48px; color:#2f7bf6; }
+.care-ui .page .profile-name,.care-ui .page .pl-name,.care-ui .page .detail-name,.care-ui .page .detail-time,
+.care-ui .page .reminder-time,.care-ui .page .reminder-name,.care-ui .page .board-name,
+.care-ui .page .record-name,.care-ui .page .article-title,.care-ui .page .med-name {
+  font-size:var(--care-title); font-weight:700; overflow:visible; max-height:none; height:auto; }
+.care-ui .page .action-half,.care-ui .page .pl-actions button,.care-ui .page .stock-row button {
+  flex:1 1 145px; min-width:120px; padding:9px; font-size:var(--care-text); line-height:1.45; }
+.care-ui .page .footer-bar button,.care-ui .page .footer-btn { height:auto; min-height:54px; line-height:1.45; padding:8px; }
+.care-ui .page .member-name,.care-ui .page .dose-name,.care-ui .page .detail-dosage,
+.care-ui .page .msg-body,.care-ui .page .notice-title,.care-ui .page .record-name,
+.care-ui .page .plan-name,.care-ui .page .draft-name,.care-ui .page .profile-bar-name {
+  display:block; height:auto; max-height:none; overflow:visible; white-space:normal; -webkit-line-clamp:unset; }
+.care-ui .page .member { width:130px; height:auto; }
+.care-ui .page .member-name { width:100%; }
+.care-ui .page .summary-item { flex:1 1 70px; }
+.care-ui .page .summary,.care-ui .page .filter-row { flex-wrap:wrap; }
+.care-ui .page .urgent-label { color:#933700; font-weight:700; }
+.care-ui .page .msg-body,.care-ui .page .field-unit,.care-ui .page .msg-time,.care-ui .page .notice-time,
+.care-ui .page .reminder-meta,.care-ui .page .kv-label,.care-ui .page .field-label { color:#334d6c; }
+.care-ui .page .msg-title-wrap,.care-ui .page .notice-title-wrap,.care-ui .page .pl-name { flex-basis:100%; }
+.care-ui .page .msg-foot,.care-ui .page .msg-top,.care-ui .page .notice-top { height:auto; }
+.care-ui .page .sheet,.care-ui .page .popup { max-height:84vh; overflow-y:auto; }
+.care-ui .page .tab,.care-ui .page .pl-tab,.care-ui .page .recipient-tab { min-height:48px; height:auto; padding:9px 4px; box-sizing:border-box; }
+.care-ui .page .tabs { height:auto; min-height:52px; flex-wrap:wrap; }
+.care-ui .page .pl-tabs { height:auto; min-height:58px; white-space:nowrap; }
+.care-ui .page .pl-tab { padding:10px 16px; }
+.care-ui .page .btn--primary { background:#2f7bf6; }
+
+
+.care-ui .page .detail-head { background:linear-gradient(155deg,#3d8dff 0%,#2f7bf6 46%,#1f61d5 100%); }
+.care-ui .page .detail-head .detail-dosage,.care-ui .page .detail-head .detail-date { color:#fff; }
+.care-ui .page .group { margin:0; }
+.care-ui .frow { flex-wrap:wrap; padding:12px; gap:6px; min-height:60px; height:auto; }
+.care-ui .frow .flabel,.care-ui .frow .fvalue,.care-ui .frow .finput,.care-ui .frow .farea,
+.care-ui .frow .unit,.care-ui .relation-tag,.care-ui .gender-tag,.care-ui .group-title {
+  font-size:var(--care-text); line-height:1.5; height:auto; white-space:normal; }
+.care-ui .frow .flabel { width:100%; font-weight:600; }
+.care-ui .frow .finput,.care-ui .frow .farea { min-height:52px; }
+.care-ui .frow .farea { min-height:110px; }
+.care-ui .frow .date-parts { flex:1 1 100%; justify-content:space-between; gap:2px; }
+.care-ui .frow .date-parts .date-part { height:52px; width:18%; font-size:var(--care-text); padding:0 3px; }
+.care-ui .frow .date-parts .date-year { width:29%; }
+.care-ui .frow .fph,.care-ui .frow .fvalue--empty,.care-ui .group-title { color:#465976; }
+.care-ui .gender-tag,.care-ui .relation-tag { display:flex; align-items:center; justify-content:center; min-height:48px; }
+.care-ui .page .act-row,.care-ui .page .name-row,.care-ui .page .role-line,.care-ui .page .bundle-actions,
+.care-ui .page .switch-row,.care-ui .page .sheet-head { flex-wrap:wrap; gap:8px; height:auto; }
+.care-ui .page .act-row .act,.care-ui .page .sheet-btn,.care-ui .page .invite-btn {
+  font-size:var(--care-text); flex:1 1 120px; min-height:52px; height:auto; line-height:1.5; padding:10px 6px; }
+.care-ui .page .sheet-tip,.care-ui .page .plan-link,.care-ui .page .pl-line,
+.care-ui .page .record-meta,.care-ui .page .field-hint,.care-ui .page .msg-state { color:#435975; }
+.care-ui .page .name,.care-ui .page .sent-name,.care-ui .page .offer-name,.care-ui .page .profile-name,
+.care-ui .page .msg-title { height:auto; overflow:visible; white-space:normal; }
+@media(max-width:360px) {
+  .care-ui .page .card { padding:12px; }
+  .care-ui .page .action-row .action-half { flex:1 1 100%; }
+  .care-ui .page .filter-row picker { width:100%; }
+}
+
+.care-ui .page .filter-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.care-ui .page .ghost-btn,.care-ui .page .pl-primary,.care-ui .page .act,.care-ui .page .sheet-cancel {
+  height:auto; min-height:52px; display:flex; align-items:center; justify-content:center;
+  padding:10px 6px; box-sizing:border-box; line-height:1.4; }
+.care-ui .page .switch-row .switch-title,.care-ui .page .switch-row .grow { flex:1 1 160px; }
+.care-ui .page .role-line,.care-ui .page .profile,.care-ui .page .field-desc,.care-ui .page .notice-time {
+  white-space:normal; height:auto; max-height:none; overflow-wrap:anywhere; color:#3b526f; }

@@ -8,6 +8,7 @@ const tip = title => wx.showToast({ title, icon: 'none' })
 
 Component({
   properties: {
+    careFont: String,
     question: String, uploading: Boolean, attachment: Object, voiceMode: Boolean, sending: Boolean,
     floating: Boolean, compact: Boolean, reserveOrb: Boolean
   },

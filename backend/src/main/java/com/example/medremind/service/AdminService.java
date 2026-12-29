@@ -7,6 +7,8 @@ import com.example.medremind.repository.AdminRepository;
 import com.example.medremind.repository.UserRepository;
 import com.example.medremind.repository.RoleRepository;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.cache.annotation.CacheEvict;
 import java.nio.charset.StandardCharsets;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1009,5 +1011,82 @@ public class AdminService {
                 fieldLabel + "不能超过 " + maxLength + " 个字符", HttpStatus.BAD_REQUEST);
         }
         return trimmed;
+    }
+
+    private void requireLeafletMedicine(String id) {
+        if (!repository.hasMedicine(id)) {
+            throw new BusinessException("MEDICINE_NOT_FOUND", "药品不存在", HttpStatus.NOT_FOUND);
+        }
+    }
+
+    private AdminDtos.LeafletView leaflet(String id, boolean lock) {
+        return repository.leaflet(id, lock).orElseThrow(() ->
+            new BusinessException("LEAFLET_NOT_FOUND", "说明书不存在", HttpStatus.NOT_FOUND));
+    }
+
+    public List<AdminDtos.LeafletView> leaflets(String medicineId) {
+        requireLeafletMedicine(medicineId);
+        return repository.leaflets(medicineId);
+    }
+
+    private AdminDtos.LeafletRequest checkedLeaflet(AdminDtos.LeafletRequest request) {
+        String content = requireText(request.content(), "说明书正文", 65535);
+        if (content.getBytes(StandardCharsets.UTF_8).length > 65535) {
+            throw new BusinessException("LEAFLET_TOO_LONG", "说明书正文超过 65535 字节", HttpStatus.BAD_REQUEST);
+        }
+        return new AdminDtos.LeafletRequest(requireText(request.title(), "标题或来源", 200),
+            requireText(request.versionLabel(), "版本号", 64), content);
+    }
+
+    private BusinessException duplicateVersion() {
+        return new BusinessException("LEAFLET_VERSION_CONFLICT", "该药品已有相同版本号的说明书", HttpStatus.CONFLICT);
+    }
+
+    private AdminDtos.LeafletView logLeaflet(User operator, String id, String action) {
+        var row = leaflet(id, false);
+        audit.record(operator, action, "药品说明书", id, "SUCCESS",
+            Map.of("targetName", row.title(), "medicineId", row.medicineId(),
+                "detail", row.versionLabel() + " · " + row.status()));
+        return row;
+    }
+
+    @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
+    public AdminDtos.LeafletView createLeaflet(User operator, String medicineId, AdminDtos.LeafletRequest request) {
+        requireLeafletMedicine(medicineId);
+        String id = UUID.randomUUID().toString();
+        try {
+            repository.insertLeaflet(id, medicineId, checkedLeaflet(request));
+        } catch (DuplicateKeyException ex) {
+            throw duplicateVersion();
+        }
+        return logLeaflet(operator, id, "ADMIN_LEAFLET_CREATE");
+    }
+
+    @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
+    public AdminDtos.LeafletView updateLeaflet(User operator, String id, AdminDtos.LeafletRequest request) {
+        var current = leaflet(id, true);
+        try {
+            repository.updateLeaflet(id, checkedLeaflet(request));
+        } catch (DuplicateKeyException ex) {
+            throw duplicateVersion();
+        }
+        if ("PUBLISHED".equals(current.status())) {
+            repository.setLeafletStatus(id, current.status(), operator.getId());
+        }
+        return logLeaflet(operator, id, "ADMIN_LEAFLET_UPDATE");
+    }
+
+    @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
+    public AdminDtos.LeafletView setLeafletStatus(User operator, String id, String status) {
+        var current = leaflet(id, true);
+        if (status.equals(current.status())) return current;
+        if ("PUBLISHED".equals(status)) {
+            checkedLeaflet(new AdminDtos.LeafletRequest(current.title(), current.versionLabel(), current.content()));
+        }
+        repository.setLeafletStatus(id, status, operator.getId());
+        return logLeaflet(operator, id, "ADMIN_LEAFLET_STATUS");
     }
 }
