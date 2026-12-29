@@ -93,11 +93,11 @@ function page(entries, change) {
     if (change) change('', true)
 
     if (item.asset) {
-      const bundled = '/assets/care/' + item.asset + '.wav'
+      const bundled = '/assets/care/' + item.asset + '.mp3'
       let src = bundled
       try {
         const fs = wx.getFileSystemManager()
-        const path = wx.env.USER_DATA_PATH + '/care-page-' + item.asset + '-' + Date.now() + '.wav'
+        const path = wx.env.USER_DATA_PATH + '/care-page-' + item.asset + '-' + Date.now() + '.mp3'
         fs.writeFileSync(path, fs.readFileSync(bundled))
         localFile = path
         src = path

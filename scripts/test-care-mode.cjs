@@ -231,7 +231,7 @@ test('整页从设置开始按页面顺序朗读，动态内容即时合成，�
     const a = players.at(-1)
     assert.equal(home.data.playingId, '')
     if (step.text) assert.match(a.src, /care-page-.*\.wav$/)
-    else assert.equal(a.src, '/assets/care/' + step.asset + '.wav')
+    else assert.equal(a.src, '/assets/care/' + step.asset + '.mp3')
     a.Play()
     assert.equal(home.data.playingId, step.id)
     a.Ended()
@@ -244,10 +244,10 @@ test('整页从设置开始按页面顺序朗读，动态内容即时合成，�
     'page-settings', 'page-exit', 'page-features', 'page-today', 'page-manage',
     'page-ask', 'page-family', 'page-news', 'page-more', 'page-note']
   for (const id of assets) {
-    const buf = fs.readFileSync(require.resolve(root + 'assets/care/' + id + '.wav'))
-    assert.equal(buf.toString('ascii', 0, 4), 'RIFF')
-    assert.equal(buf.toString('ascii', 8, 12), 'WAVE')
-    assert.ok(buf.length > 16000)
+    const buf = fs.readFileSync(require.resolve(root + 'assets/care/' + id + '.mp3'))
+    assert.equal(buf[0], 0xFF)
+    assert.equal(buf[1] & 0xE0, 0xE0)
+    assert.ok(buf.length > 2000)
   }
 })
 test('暂停、失败、切页、停读、关闭模式清空高亮并忽略迟到回调', () => {
@@ -361,7 +361,7 @@ test('计划接收失败、无结果不朗读，后端确认后才读一次且�
     assert.equal(players.length, i===2 ? 1 : 0)
   }
   assert.equal(page.data.receipt.profileId,'t1')
-  assert.equal(players[0].src,'/assets/care/accepted.wav')
+  assert.equal(players[0].src,'/assets/care/accepted.mp3')
   players[0].Ended()
 })
 
@@ -392,7 +392,7 @@ test('关怀确认服药复用真实页面权限和提交锁，失败无语音�
     assert.equal(players.length,i)
   }
   assert.deepEqual(submit[1], ['one','TAKEN'])
-  assert.equal(players[0].src,'/assets/care/saved.wav')
+  assert.equal(players[0].src,'/assets/care/saved.mp3')
   players[0].Ended()
 })
 

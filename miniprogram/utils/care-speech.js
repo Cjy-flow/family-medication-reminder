@@ -40,10 +40,10 @@ function sequence(ids, change) {
       audio.onPause(() => { if (active()) stop() })
       audio.onStop(() => { if (active()) stop() })
       timer = setTimeout(() => { if (active()) stop('error') }, 10000)
-      const bundled = '/assets/care/' + ids[i] + '.wav'
+      const bundled = '/assets/care/' + ids[i] + '.mp3'
       try {
         const fs = wx.getFileSystemManager()
-        const path = wx.env.USER_DATA_PATH + '/care-' + ids[i] + '.wav'
+        const path = wx.env.USER_DATA_PATH + '/care-' + ids[i] + '.mp3'
         fs.writeFileSync(path, fs.readFileSync(bundled))
         localFile = path
       } catch (_) { /* 兼容可直接播放包内资源的客户端 */ }
