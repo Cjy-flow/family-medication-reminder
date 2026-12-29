@@ -1,5 +1,8 @@
 <view class="pa {{careFont}} {{standalone ? 'standalone' : 'tab-host'}}">
   <view wx:if="{{!standalone}}" class="pa-head">
+    <view class="pa-back" bindtap="goBack" hover-class="pa-back--hover" aria-label="返回">
+      <view class="pa-back-icon"></view>
+    </view>
     <view class="pa-tabs">
       <view class="pa-tab" bindtap="goChat" hover-class="pa-tab--hover">智能问答</view>
       <view class="pa-tab pa-tab--on">计划录入助手</view>

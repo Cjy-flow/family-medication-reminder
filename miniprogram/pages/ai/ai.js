@@ -778,6 +778,12 @@ require('../../utils/care-mode').register({
     }
   },
 
+  leaveAssistant() {
+    const target = app.globalData.aiBackTo || '/pages/reminders/reminders'
+    app.globalData.aiBackTo = ''
+    wx.switchTab({ url: target })
+  },
+
   switchToChat() {
     if (this.data.mode === 'chat') return
     this.setData({ mode: 'chat', keepAssistant: this.data.care.enabled })

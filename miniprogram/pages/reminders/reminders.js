@@ -82,6 +82,7 @@ require('../../utils/care-mode').register({
      * 两个入口各维护一套字段迟早会漂移。tabBar 页不能带参数，用一次性标记切换模式。
      */
     if (key === 'create') {
+      app.globalData.aiBackTo = '/pages/reminders/reminders'
       app.globalData.aiEntryMode = 'assistant'
       wx.switchTab({ url: '/pages/ai/ai' })
       return

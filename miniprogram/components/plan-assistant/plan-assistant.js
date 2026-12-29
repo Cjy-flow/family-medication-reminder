@@ -1702,6 +1702,22 @@ Component({
 
   /* ---------- 导航 ---------- */
 
+  /** 左上角返回：退出计划录入助手，回到进入前的页面（默认用药提醒） */
+  goBack() {
+    if (this.data.busy || this.data.transcribing || this.data.scanBusy) {
+      wx.showToast({ title: '正在处理，请稍候', icon: 'none' })
+      return
+    }
+    this.abortRecording()
+    const leave = () => this.triggerEvent('goback')
+    if (this.data.careFont || this.data.sent || this.data.savedOpen || !hasInput(this.data)) return leave()
+    wx.showModal({
+      title: '返回上一页？', content: '离开后未保存的内容会丢失。可以先留在这里保存草稿。',
+      confirmText: '离开', cancelText: '继续录入',
+      success: res => { if (res.confirm) leave() }
+    })
+  },
+
   /** 顶部的「智能问答」是 AI 页内的模式切换，不跳页面 */
   goChat() {
     if (this.data.busy || this.data.transcribing || this.data.scanBusy) {

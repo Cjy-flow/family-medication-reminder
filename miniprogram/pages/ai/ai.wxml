@@ -272,6 +272,7 @@
     id="assistant"
     care-target="{{careTarget}}"
     bind:gochat="switchToChat"
+    bind:goback="leaveAssistant"
     bind:openplans="openPlanList"
   />
   </view>
