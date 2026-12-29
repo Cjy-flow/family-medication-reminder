@@ -11,6 +11,7 @@
         <picker wx:if="{{options.length}}" range="{{options}}" range-key="label" value="{{index}}" bindchange="chooseProfile"><view class="board-profile-btn">切换 ›</view></picker>
         <view wx:else class="board-profile-btn" data-key="profiles" bindtap="onShortcut">档案管理 ›</view>
       </view>
+      <text wx:if="{{profileBadge}}" class="board-role">{{profileBadge}}</text>
       <text wx:if="{{firstAt}}">计划已启用，首次提醒：{{firstAt}}</text>
       <text wx:if="{{error}}">{{error}}</text>
       <view class="board-stats">

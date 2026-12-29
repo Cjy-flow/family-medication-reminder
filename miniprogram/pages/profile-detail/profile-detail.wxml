@@ -7,7 +7,7 @@
 
 <block wx:else>
   <view class="hero">
-    <text class="hero-type">{{profile.typeText}}</text>
+    <text class="hero-type">{{profile.roleBadge}}</text>
     <text class="hero-name">{{profile.displayName}}</text>
     <text class="hero-sub">档案号 · {{profile.shortId}}<text wx:if="{{ageText}}"> · {{ageText}}</text></text>
   </view>
@@ -21,6 +21,10 @@
       <view class="kv">
         <text class="kv-label">档案类型</text>
         <text class="kv-value">{{profile.typeText}}</text>
+      </view>
+      <view class="kv">
+        <text class="kv-label">照护身份</text>
+        <text class="kv-value kv-value--wrap">{{profile.roleDetail}}</text>
       </view>
       <view class="kv">
         <text class="kv-label">{{!profile.isOwner && profile.profileType === 'DEPENDENT' ? '被照护家属姓名' : '姓名'}}</text>
@@ -77,7 +81,6 @@
       <text wx:if="{{editHint}}" class="hint">{{editHint}}</text>
     </view>
 
-    <button wx:if="{{!profile.isOwner && !profile.ownerUserId && profile.primaryContactUserId && profile.editableFields.length}}" class="btn btn--primary" bindtap="sendProfile">发送档案</button>
     <view class="section-title">该档案的用药入口</view>
     <view class="card entry-card">
       <view class="entry entry--first" bindtap="goReminders" hover-class="entry--hover">

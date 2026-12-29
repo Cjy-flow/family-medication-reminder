@@ -48,6 +48,13 @@
   border-radius: 999rpx;
 }
 
+.board-role {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.9);
+}
+
 .board-stats {
   display: flex;
   align-items: center;

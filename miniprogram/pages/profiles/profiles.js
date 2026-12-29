@@ -1,8 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
-
-// 档案类型与人口学字段标签统一来自 utils/format，与后端 V39 一致
-const PROFILE_TYPE_LABELS = fmt.PROFILE_TYPE_LABELS
+const profileRole = require('../../utils/profile-role')
 
 /** 年龄只用于详情页的副标题，与服务端无关；日期非法或越界时宁可不显示 */
 const ageOf = (birthDate) => {
@@ -69,23 +67,29 @@ require('../../utils/care-mode').register({
           || items.find((item) => me && item.id === me.currentProfileId)
           || items[0]
         const currentId = selected ? selected.id : ''
-        const list = items.map((p) => Object.assign({}, p, {
-          typeText: p.relationLabel || PROFILE_TYPE_LABELS[p.profileType] || p.profileType || '未知类型',
-          // relationLabel 由服务端计算（本人档案 / 我照护的档案 / 被授权档案），前端不自行推断归属
-          relationText: p.relationLabel || (p.isOwner ? '本人档案' : '被授权档案'),
-          statusText: p.status === 'ACTIVE' ? '可用' : '已归档',
-          birthText: p.birthDate || '未填写',
-          genderText: fmt.GENDER_LABELS[p.gender] || '未填写',
-          heightText: p.heightCm == null ? '未填写' : Number(p.heightCm).toFixed(2) + ' cm',
-          weightText: p.weightKg == null ? '未填写' : Number(p.weightKg).toFixed(2) + ' kg',
-          dependentRelationText: fmt.DEPENDENT_RELATION_LABELS[p.dependentRelation] || '未填写',
-          contactText: p.emergencyContactName || '未填写',
-          reasonText: p.creationReason || '未填写',
-          ageText: ageOf(p.birthDate),
-          // WXML 不支持 displayName[0] 这种字符串下标，头像首字在 JS 里算好
-          avatarText: String(p.displayName || '档').slice(0, 1),
-          isCurrent: p.id === currentId
-        }))
+        const list = items.map((p) => {
+          const role = profileRole.describe(p, me)
+          return Object.assign({}, p, {
+            typeText: role.typeLabel,
+            roleKey: role.key,
+            roleBadge: role.badge,
+            roleDetail: role.detail,
+            // relationLabel 由服务端计算，前端不自行推断归属
+            relationText: p.relationLabel || role.badge,
+            statusText: p.status === 'ACTIVE' ? '可用' : '已归档',
+            birthText: p.birthDate || '未填写',
+            genderText: fmt.GENDER_LABELS[p.gender] || '未填写',
+            heightText: p.heightCm == null ? '未填写' : Number(p.heightCm).toFixed(2) + ' cm',
+            weightText: p.weightKg == null ? '未填写' : Number(p.weightKg).toFixed(2) + ' kg',
+            dependentRelationText: fmt.DEPENDENT_RELATION_LABELS[p.dependentRelation] || '未填写',
+            contactText: p.emergencyContactName || '未填写',
+            reasonText: p.creationReason || '未填写',
+            ageText: ageOf(p.birthDate),
+            // WXML 不支持 displayName[0] 这种字符串下标，头像首字在 JS 里算好
+            avatarText: String(p.displayName || '档').slice(0, 1),
+            isCurrent: p.id === currentId
+          })
+        })
         const current = list.find((p) => p.id === currentId) || null
         this.setData({ list, currentId, current, loading: false })
         if (!currentId) {
@@ -98,11 +102,6 @@ require('../../utils/care-mode').register({
   },
 
   /** 当前档案的药品资料 + 30 天预警，四区共用同一份数据 */
-  sendProfile() {
-    const id = this.data.currentId || this.profileId
-    wx.navigateTo({ url: '/pages/family/family?offerId=' + encodeURIComponent(id) })
-  },
-
   loadProfileData(profileId) {
     this.setData({ medLoading: true, medicines: [], expiring: [] })
     return Promise.all([

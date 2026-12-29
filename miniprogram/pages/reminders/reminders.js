@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const profileRole = require('../../utils/profile-role')
 const tabBar = require('../../utils/tab-bar')
 const subscribe = require('../../utils/subscribe')
 
@@ -41,6 +42,7 @@ require('../../utils/care-mode').register({
     list: [],
     loading: true,
     profileName: '未选择档案',
+    profileBadge: '',
     pendingToday: 0,
     totalToday: 0,
     // 微信订阅额度：wechatLow 为 true 时在列表上方提示并给出续订入口
@@ -111,7 +113,7 @@ require('../../utils/care-mode').register({
     const id = requested || this.data.profileId
     this.rawRows = []
     this.setData({ loading: true, list: [], profileId: id || '', calendarProfileId: '', profileName: '读取中',
-      pendingToday: 0, totalToday: 0, firstAt: '', error: '' })
+      profileBadge: '', pendingToday: 0, totalToday: 0, firstAt: '', error: '' })
     try {
       // 订阅状态只是提示条的增强信息：接口缺失（旧后端/测试桩）或失败都不能影响提醒列表加载
       const channels = typeof api.getChannels === 'function'
@@ -123,7 +125,7 @@ require('../../utils/care-mode').register({
       const options = (list || []).filter(p => p.isOwner ||
         (p.profileType === 'DEPENDENT' && !p.ownerUserId && me.id && p.primaryContactUserId === me.id) ||
         (p.authorizations || []).includes('VIEW_REMINDERS')).map(p => Object.assign({}, p, {
-          label: p.displayName + ' · ' + p.relationLabel + ' · ' + p.id.slice(-6)
+          label: p.displayName + ' · ' + profileRole.describe(p, me).badge + ' · ' + p.id.slice(-6)
         }))
       const target = id || me.currentProfileId
       const managed = options.filter(p => p.profileType === 'DEPENDENT' && !p.ownerUserId && me.id && p.primaryContactUserId === me.id)
@@ -135,7 +137,8 @@ require('../../utils/care-mode').register({
         return
       }
       this.setData({
-        profileName: profile.displayName, profileId: profile.id,
+        profileName: profile.displayName, profileBadge: profileRole.describe(profile, me).badge,
+        profileId: profile.id,
         calendarProfileId: profile.isOwner || managed.includes(profile) ? profile.id : ''
       })
       const rows = await api.listReminders('', profile.id)

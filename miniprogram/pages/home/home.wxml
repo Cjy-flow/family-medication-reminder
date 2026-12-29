@@ -20,7 +20,7 @@
       <view wx:if="{{viewOnly}}">当前档案仅可查看</view>
     </block>
     <button wx:elif="{{!loading && !careEntries.length}}" class="daily-retry" catchtap="goProfiles">去新建用药档案</button>
-    <button wx:for="{{careEntries}}" wx:key="id" class="daily-retry" data-id="{{item.id}}" catchtap="goCareReminders">{{item.name}} · {{item.shortId}}　查看提醒</button>
+    <button wx:for="{{careEntries}}" wx:key="id" class="daily-retry" data-id="{{item.id}}" catchtap="goCareReminders">{{item.name}} · {{item.label}} · {{item.shortId}}　查看提醒</button>
   </view>
   <button wx:if="{{importantCount}}" id="care-urgent" class="urgent {{playingId==='care-urgent'?'care-reading-section':''}}" bindtap="goNotifications">{{importantCount}} 条重要消息未读　查看 ›</button>
   <view id="care-features" class="module-head {{playingId==='care-features'?'care-reading-heading':''}}">

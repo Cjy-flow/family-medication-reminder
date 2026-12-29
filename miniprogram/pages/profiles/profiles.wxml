@@ -4,7 +4,7 @@
 <view class="page page--footer">
   <view class="notice">
     <text class="notice-icon">ⓘ</text>
-    <text class="notice-text">这里可查看本人和照护档案。切换查看不会改变首页、本人计划或本人提醒。</text>
+    <text class="notice-text">不同家人的档案、计划和提醒按档案分别保存，不会合并。无账号家人的提醒由本账号执行；有账号家人仍由对方账号接收提醒，本账号只按授权协助管理。</text>
   </view>
 
   <view wx:if="{{drafts.length}}" class="draft-list">
@@ -44,7 +44,6 @@
       <text class="section-name">家庭成员档案</text>
       <text class="section-action" bindtap="editProfile">编辑资料 ›</text>
     </view>
-    <button wx:if="{{!current.isOwner && !current.ownerUserId && current.primaryContactUserId && current.editableFields.length}}" class="btn btn--primary" bindtap="sendProfile">发送档案</button>
     <view class="card profile-card">
       <view class="profile-head">
         <view class="profile-avatar">{{current.avatarText}}</view>
@@ -53,7 +52,8 @@
             <text class="profile-name">{{current.displayName}}</text>
             <text wx:if="{{current.isCurrent}}" class="chip chip--current">正在查看</text>
           </view>
-          <text class="profile-sub">{{current.typeText}}{{current.ageText ? ' · ' + current.ageText : ''}}</text>
+          <text class="profile-sub">{{current.roleBadge}} · {{current.typeText}}{{current.ageText ? ' · ' + current.ageText : ''}}</text>
+          <text class="profile-sub profile-sub--role">{{current.roleDetail}}</text>
         </view>
       </view>
       <view class="kv">

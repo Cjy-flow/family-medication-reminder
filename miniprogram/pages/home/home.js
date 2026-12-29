@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
+const profileRole = require('../../utils/profile-role')
 const tabBar = require('../../utils/tab-bar')
 const { collapseDoses } = require('../../utils/reminder-doses')
 const app = getApp()
@@ -98,7 +99,7 @@ require('../../utils/care-mode').register({
         // 首页代管待办不改变本人档案，进入提醒页始终传实际档案 ID。
         const entries = care.filter(p => p !== profile)
         this.setData({ careEntries: entries.map(p => ({ id: p.id, name: p.displayName,
-          label: managed.includes(p) ? '我负责提醒' : '家人授权', shortId: p.id.slice(-6) })) })
+          label: profileRole.describe(p, me).badge, shortId: p.id.slice(-6) })) })
         app.globalData.user = me
         app.globalData.profileId = (own && own.id) || ''
 
@@ -108,7 +109,7 @@ require('../../utils/care-mode').register({
             user: me,
             initial: String(me.displayName || '我').slice(0, 1),
             profileId: '',
-            role: entries.length ? '照护型' : '本人型',
+            role: entries.length ? '请选择档案' : '本人型',
             profileName: entries.length ? '选择家属查看提醒' : '尚未创建档案',
             firstAt: '', viewOnly: false,
             hasProfile: false,
@@ -143,7 +144,7 @@ require('../../utils/care-mode').register({
               user: me,
               initial: String(me.displayName || '我').slice(0, 1),
               profileId: profile.id,
-              profileName: profile.displayName, role: profile.relationLabel,
+              profileName: profile.displayName, role: profileRole.describe(profile, me).badge,
               hasProfile: true,
               viewOnly: !profile.isOwner && !managed.includes(profile) &&
                 !(profile.authorizations || []).includes('CONFIRM_MEDICATION'),

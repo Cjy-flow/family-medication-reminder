@@ -38,7 +38,7 @@ public class ReminderDeliveryScheduler {
         try {
             boolean realSms = !dispatch.simulatedSms() && sms.configured();
             var rows=jdbc.queryForList("""
-                SELECT DISTINCT t.id AS task_id,u.id AS user_id,t.scheduled_at,p.profile_id,
+                SELECT DISTINCT t.id AS task_id,u.id AS user_id,t.scheduled_at,p.profile_id,pr.display_name AS profile_name,
                     c.phone,c.phone_verified,c.sms_enabled,COALESCE(root.scheduled_at,parent_task.scheduled_at,t.scheduled_at) AS original_at,
                     c.missed_warning_minutes,c.dose_warning_enabled
                 FROM reminder_tasks t JOIN medication_plans p ON p.id=t.plan_id
@@ -73,7 +73,14 @@ public class ReminderDeliveryScheduler {
                            AND pr.status='ACTIVE' AND t.scheduled_at=? AND %s=? FOR UPDATE
                         """.formatted(ReminderPreferenceService.EXECUTOR),String.class,taskId,row.get("scheduled_at"),userId).isEmpty()) return false;
                     int inserted=jdbc.update("INSERT IGNORE INTO reminder_deliveries(id,user_id,task_id,channel,status,attempts,note) VALUES(?,?,?,'IN_APP','CREATED',1,'已写入站内消息')",UUID.randomUUID().toString(),userId,taskId);
-                    if(inserted==1) notifications.notify(userId,"SYSTEM","用药提醒已到时间","你有待处理的用药提醒，请进入系统核对药品、用量和来源。","/reminders/"+taskId);
+                    if(inserted==1) {
+                        String profileName = String.valueOf(row.get("profile_name") == null ? "用药档案" : row.get("profile_name"));
+                        String title = "用药提醒：" + profileName;
+                        if (title.length() > 120) title = title.substring(0, 120);
+                        String body = "「" + profileName + "」有待处理的用药提醒，请核对药品、用量和来源。";
+                        if (body.length() > 400) body = body.substring(0, 400);
+                        notifications.notify(userId,"SYSTEM",title,body,"/reminders/"+taskId);
+                    }
                     if(inserted==1) dispatch.enqueue(userId,row.get("profile_id").toString(),taskId,null,"DUE");
                     return true;
                 }));

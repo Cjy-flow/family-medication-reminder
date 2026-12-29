@@ -197,6 +197,12 @@
   color: #8a919e;
 }
 
+.profile-sub--role {
+  margin-top: 8rpx;
+  line-height: 1.45;
+  color: #5f6b7a;
+}
+
 .kv {
   display: flex;
   align-items: flex-start;

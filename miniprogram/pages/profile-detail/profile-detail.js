@@ -1,10 +1,8 @@
 const api = require('../../utils/api')
 const app = getApp()
 const fmt = require('../../utils/format')
+const profileRole = require('../../utils/profile-role')
 const fields = require('../../utils/profile-fields')
-
-// 档案类型标签统一来自 utils/format，只保留本人型与被照护型
-const PROFILE_TYPE_LABELS = fmt.PROFILE_TYPE_LABELS
 
 const ageOf = (birthDate) => {
   if (!birthDate) return ''
@@ -86,10 +84,14 @@ require('../../utils/care-mode').register({
         const can = {}
         editable.forEach((field) => { can[field] = true })
         const age = ageOf(raw.birthDate)
+        const role = profileRole.describe(raw, me)
         const profile = Object.assign({}, raw, {
           shortId: raw.id.slice(-6),
-          typeText: raw.relationLabel || PROFILE_TYPE_LABELS[raw.profileType] || raw.profileType || '未知类型',
-          relationText: raw.relationLabel || (raw.isOwner ? '本人档案' : '被授权档案'),
+          typeText: role.typeLabel,
+          roleKey: role.key,
+          roleBadge: role.badge,
+          roleDetail: role.detail,
+          relationText: raw.relationLabel || role.badge,
           statusText: raw.status === 'ACTIVE' ? '可用' : '已归档',
           personNameText: raw.personName || '未填写',
           birthText: raw.birthDate || '未填写',
@@ -126,11 +128,6 @@ require('../../utils/care-mode').register({
   },
 
   /* ---------------- 用药入口 ---------------- */
-
-  sendProfile() {
-    const id = this.data.currentId || this.profileId
-    wx.navigateTo({ url: '/pages/family/family?offerId=' + encodeURIComponent(id) })
-  },
 
   goReminders() {
     const profile = this.data.profile
