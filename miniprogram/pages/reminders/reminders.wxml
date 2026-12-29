@@ -22,14 +22,10 @@
 
     <button wx:if="{{care.enabled}}" class="more-tools" bindtap="toggleTools">{{toolsOpen ? '收起更多' : '更多 · 计划和提醒设置'}}</button>
     <view wx:if="{{!care.enabled || toolsOpen}}" class="grid">
-      <picker wx:if="{{options.length}}" class="grid-item" range="{{options}}" range-key="label" value="{{index}}" bindchange="chooseProfile">
-        <view class="grid-title">切换</view><view class="grid-sub">用药档案</view>
-      </picker>
       <view
         wx:for="{{shortcuts}}"
         wx:key="key"
-        class="grid-item {{item.wide ? 'grid-item--wide' : ''}}"
-        wx:if="{{item.key !== 'profiles' || !options.length}}"
+        class="grid-item"
         data-key="{{item.key}}"
         bindtap="onShortcut"
       >

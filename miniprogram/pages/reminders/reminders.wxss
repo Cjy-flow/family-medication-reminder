@@ -74,7 +74,7 @@
   margin: 0 4rpx;
 }
 
-/* space-between + 固定宽度：前两行 3 列、末行 2 列都能得到等宽 18rpx 间距 */
+/* 六个功能入口按 3 列 × 2 行等宽排列，铺满两行不留空格 */
 .grid {
   display: flex;
   flex-wrap: wrap;
@@ -94,10 +94,6 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-}
-
-.grid-item--wide {
-  width: calc((100% - 18rpx) / 2);
 }
 
 .grid-title {

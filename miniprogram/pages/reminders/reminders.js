@@ -9,17 +9,15 @@ const app = getApp()
 const { collapseDoses } = require('../../utils/reminder-doses')
 
 const SHORTCUTS = [
-  { key: 'profiles', title: '切换', sub: '用药档案' },
   { key: 'create', title: '添加', sub: '录入用药计划' },
   { key: 'records', title: '查看', sub: '服药记录' },
   { key: 'calendar', title: '日历', sub: '服药周期' },
   { key: 'channels', title: '提醒方式', sub: '微信、日历与短信' },
-  { key: 'plans', title: '调整计划', sub: '按计划管理', wide: true },
-  { key: 'history', title: '过往计划', sub: '历史记录与溯源', wide: true }
+  { key: 'plans', title: '调整计划', sub: '按计划管理' },
+  { key: 'history', title: '过往计划', sub: '历史记录与溯源' }
 ]
 
 const ROUTES = {
-  profiles: '/pages/profiles/profiles',
   records: '/pages/records/records',
   calendar: '/pages/calendar/calendar',
   channels: '/pages/channels/channels',
