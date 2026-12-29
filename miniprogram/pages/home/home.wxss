@@ -217,6 +217,8 @@
 }
 
 .list-card {
+  /* 与「今日待服药」或上方服务卡保持间距，避免圆角卡片贴在一起像重叠 */
+  margin-top: 28rpx;
   padding: 6rpx 28rpx;
 }
 
