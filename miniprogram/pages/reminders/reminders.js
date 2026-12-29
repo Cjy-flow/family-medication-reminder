@@ -83,6 +83,7 @@ require('../../utils/care-mode').register({
      */
     if (key === 'create') {
       app.globalData.aiBackTo = '/pages/reminders/reminders'
+      app.globalData.aiEntryFromReminder = true
       app.globalData.aiEntryMode = 'assistant'
       wx.switchTab({ url: '/pages/ai/ai' })
       return

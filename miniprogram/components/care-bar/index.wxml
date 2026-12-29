@@ -1,4 +1,4 @@
-<view class="bar {{prefs.font}} {{home ? 'bar--home' : 'bar--back'}}" style="padding-top:{{inset}}px">
+<view class="bar {{prefs.font}} {{home ? 'bar--home' : 'bar--back'}}" style="padding-top:{{inset}}px; top:{{offsetTop}}px">
   <button wx:if="{{!home}}" class="btn bar-btn back" bindtap="goBack" style="margin-left:0; margin-right:auto;">{{back ? '‹ 返回' : '返回首页'}}</button>
   <button wx:if="{{home}}" class="btn bar-btn {{readingKey==='bar-settings'?'reading':''}}" bindtap="settings">设置</button>
   <button wx:if="{{home}}" class="btn bar-btn {{readingKey==='bar-exit'?'reading':''}}" bindtap="exit">退出关怀模式</button>

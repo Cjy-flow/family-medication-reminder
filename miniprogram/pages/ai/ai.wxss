@@ -1,5 +1,58 @@
-.ai {
+.ai-page {
   height: 100vh;
+  overflow: hidden;
+  background: #f4f5f8;
+}
+
+/* 与原生导航栏一致的蓝色标题栏：仅从用药提醒进入计划录入助手时显示左上返回键 */
+.ai-nav {
+  flex: none;
+  background: #2f7bf6;
+}
+
+.ai-nav-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ai-nav-title {
+  color: #ffffff;
+  font-size: 34rpx;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.ai-nav-back {
+  position: absolute;
+  left: 8rpx;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 88rpx;
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.ai-nav-back-icon {
+  width: 18rpx;
+  height: 18rpx;
+  margin-left: 6rpx;
+  box-sizing: border-box;
+  border-left: 4rpx solid #ffffff;
+  border-bottom: 4rpx solid #ffffff;
+  transform: rotate(45deg);
+}
+
+.ai-nav-back--hover {
+  opacity: 0.7;
+}
+
+.ai {
+  height: calc(100vh - var(--ai-nav-h, 0px));
   display: flex;
   flex-direction: column;
   background: #f4f5f8;
@@ -1070,7 +1123,7 @@
 }
 
 /* 关怀模式 */
-.care-ui .ai { height:calc(100vh - 63px); }
+.care-ui .ai { height:calc(100vh - 63px - var(--ai-nav-h, 0px)); }
 .care-ui .ai-head { padding:4px 10px; max-height:38%; overflow-y:auto; }
 .care-ui .head-center { position:static; transform:none; max-width:none; flex:1; text-align:center; }
 .care-ui .ai-title,.care-ui .hero-title { font-size:var(--care-title); }

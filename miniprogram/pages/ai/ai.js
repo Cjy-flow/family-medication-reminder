@@ -131,6 +131,9 @@ require('../../utils/care-mode').register({
   data: {
     // 'chat'：智能问答；'assistant'：计划录入助手（同一个页面内切换，不 push 新页面）
     mode: 'chat',
+    navStatusHeight: 0,
+    navRowHeight: 44,
+    showBack: false,
     profileName: '',
     profileRole: '',
     profileOptions: [],
@@ -169,6 +172,7 @@ require('../../utils/care-mode').register({
   },
 
   onLoad() {
+    this.setupNavBar()
     this.chatProfileId = null
     this.profileSeq = 0
     this.flatConversations = []
@@ -184,6 +188,19 @@ require('../../utils/care-mode').register({
     this.unsubscribeSpeech = floating.subscribeSpeech((value) => this.setData({ autoSpeak: !!value }))
   },
 
+  /** 自定义蓝色导航栏尺寸：状态栏 + 与胶囊等高的标题行 */
+  setupNavBar() {
+    let info = {}
+    let capsule = null
+    try { info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync() } catch (_) { info = {} }
+    try { capsule = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null } catch (_) { capsule = null }
+    const statusBarHeight = info.statusBarHeight || 0
+    const rowHeight = capsule && capsule.height
+      ? Math.max(44, (capsule.top - statusBarHeight) * 2 + capsule.height)
+      : 44
+    this.setData({ navStatusHeight: statusBarHeight, navRowHeight: rowHeight })
+  },
+
   onShow() {
     if (!app.requireSession()) return
     this.replyPageVisible = true
@@ -197,7 +214,10 @@ require('../../utils/care-mode').register({
      * 从「档案详情 → 录入用药计划」进来：tabBar 页不能带 query 参数，
      * 用一次性标记交接。读完立刻清掉，避免下次切回 AI 页又被拉进助手模式。
      */
-    if (app.globalData.aiEntryMode === 'chat') {
+    const aiEntryMode = app.globalData.aiEntryMode || ''
+    const fromReminder = aiEntryMode === 'assistant' && !!app.globalData.aiEntryFromReminder
+    app.globalData.aiEntryFromReminder = false
+    if (aiEntryMode === 'chat') {
       app.globalData.aiEntryMode = ''
       this.switchToChat()
     }
@@ -208,15 +228,19 @@ require('../../utils/care-mode').register({
       this.setData({ question: pendingQuestion, voiceMode: false })
       wx.showToast({ title: '已转成文字，请核对后发送', icon: 'none' })
     }
-    if (app.globalData.aiEntryMode === 'assistant') {
+    if (aiEntryMode === 'assistant') {
       app.globalData.aiEntryMode = ''
       const careTarget = app.globalData.carePlanTarget || ''
       app.globalData.carePlanTarget = ''
       const publication = app.globalData.planPublication
       app.globalData.planPublication = null
+      this.setData({ showBack: fromReminder })
       this.openAssistant(publication ? '' : careTarget)
       if (publication) this.beginPublication(publication, 0)
+    } else if (this.data.showBack) {
+      this.setData({ showBack: false })
     }
+    if (aiEntryMode !== 'assistant' || !fromReminder) app.globalData.aiBackTo = ''
     /*
      * 从「我的用药计划 → 待核对草稿」进来：切到助手后把草稿恢复成可编辑状态。
      * 组件可能这次才首次渲染，所以要等它挂载后再交棒（见 resumeDraftInAssistant）。
@@ -778,15 +802,29 @@ require('../../utils/care-mode').register({
     }
   },
 
+  onNavBack() {
+    if (!this.data.showBack || this.data.mode !== 'assistant') return
+    const assistant = this.selectComponent('#assistant')
+    if (assistant && typeof assistant.goBack === 'function') assistant.goBack()
+    else this.leaveAssistant()
+  },
+
   leaveAssistant() {
     const target = app.globalData.aiBackTo || '/pages/reminders/reminders'
     app.globalData.aiBackTo = ''
+    app.globalData.aiEntryFromReminder = false
+    this.setData({ showBack: false })
     wx.switchTab({ url: target })
   },
 
   switchToChat() {
-    if (this.data.mode === 'chat') return
-    this.setData({ mode: 'chat', keepAssistant: this.data.care.enabled })
+    app.globalData.aiBackTo = ''
+    app.globalData.aiEntryFromReminder = false
+    if (this.data.mode === 'chat') {
+      if (this.data.showBack) this.setData({ showBack: false })
+      return
+    }
+    this.setData({ mode: 'chat', keepAssistant: this.data.care.enabled, showBack: false })
     wx.setNavigationBarTitle({ title: '智能问答' })
     this.setTabHidden(false)
   },

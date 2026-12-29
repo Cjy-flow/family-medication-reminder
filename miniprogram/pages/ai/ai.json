@@ -1,4 +1,5 @@
 {
+  "navigationStyle": "custom",
   "navigationBarTitleText": "智能问答",
   "usingComponents": {
     "ai-composer": "/components/ai-composer/index",

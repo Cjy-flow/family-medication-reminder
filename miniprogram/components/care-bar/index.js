@@ -3,7 +3,7 @@ const floating = require('../../utils/ai-float')
 const focus = require('../../utils/speech-focus')
 
 Component({
-  properties: { prefs: Object, home: Boolean, readingKey: String },
+  properties: { prefs: Object, home: Boolean, readingKey: String, offsetTop: { type: Number, value: 0 } },
   data: { inset: 0, back: false, opened: false, autoSpeak: true },
   lifetimes: {
     attached() {

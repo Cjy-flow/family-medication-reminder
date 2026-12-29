@@ -1,5 +1,14 @@
-<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
-<view class="{{careClass}}">
+<view class="ai-page" style="--ai-nav-h: {{navStatusHeight + navRowHeight}}px;">
+  <view class="ai-nav" style="padding-top: {{navStatusHeight}}px;">
+    <view class="ai-nav-row" style="height: {{navRowHeight}}px;">
+      <view wx:if="{{showBack}}" class="ai-nav-back" bindtap="onNavBack" hover-class="ai-nav-back--hover" aria-label="返回">
+        <view class="ai-nav-back-icon"></view>
+      </view>
+      <text class="ai-nav-title">{{mode === 'assistant' ? '计划录入助手' : '智能问答'}}</text>
+    </view>
+  </view>
+  <care-bar wx:if="{{care.enabled}}" prefs="{{care}}" offset-top="{{navStatusHeight + navRowHeight}}" />
+  <view class="{{careClass}}">
 <view class="ai {{mode === 'assistant' ? 'ai--assistant' : ''}}">
   <block wx:if="{{mode === 'chat'}}">
   <view class="ai-head">
@@ -276,5 +285,6 @@
     bind:openplans="openPlanList"
   />
   </view>
+</view>
 </view>
 </view>
