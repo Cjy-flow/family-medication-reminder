@@ -103,3 +103,20 @@ test('服务端拒绝旧令牌后，本地会话无法被刷新恢复', async ()
   assert.equal(restart().getSession(), null)
   assert.deepEqual(navigation, ['/pages/login/login'])
 })
+
+test('切换账号后旧成功响应、401 和网络失败均不污染当前会话', async () => {
+  const { restart, navigation } = setup()
+  const app = restart()
+  let callback
+  global.wx.request = options => { callback = options }
+  for (const statusCode of [200,401,0]) {
+    app.setSession('before', { id: 'a' }, 600)
+    const old = request({ url: '/medication-profiles', silent: true })
+    app.setSession('after', { id: 'b' }, 600)
+    if (statusCode) callback.success({ statusCode, data: [] })
+    else callback.fail({ errMsg: 'offline' })
+    await assert.rejects(old, { code: 'SESSION_CHANGED' })
+    assert.equal(app.globalData.user.id, 'b')
+    assert.deepEqual(navigation, [])
+  }
+})

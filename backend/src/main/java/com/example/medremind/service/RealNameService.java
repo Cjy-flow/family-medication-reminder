@@ -127,7 +127,7 @@ public class RealNameService {
         }
     }
 
-    private void persistVerified(User user, String realName, IdCardValidator.Result idCard,
+    void persistVerified(User user, String realName, IdCardValidator.Result idCard,
                                  String idCardHash, int attempts, LocalDateTime now) {
         String nameMasked = maskName(realName);
         String cardMasked = maskIdCard(idCard.normalized());

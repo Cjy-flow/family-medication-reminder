@@ -2,13 +2,18 @@
 <care-read-dock wx:if="{{care.enabled}}" />
 <view class="{{careClass}}">
 <view class="page">
-  <view wx:if="{{state === 'ready'}}" class="card article">
-    <text class="h2 title">{{notice.title}}</text>
-    <view class="meta">
-      <text class="badge">系统公告</text>
-      <text wx:if="{{notice.timeText}}">{{notice.timeText}} 发布</text>
+  <view wx:if="{{state === 'ready'}}" class="card article letter">
+    <view class="letter-head">
+      <text class="h2 title">{{notice.title}}</text>
+      <text class="date">{{notice.timeText}} 发布</text>
     </view>
+    <text wx:if="{{notice.salutation}}" class="salutation">{{notice.salutation}}</text>
     <text class="body" user-select="{{true}}">{{notice.content}}</text>
+    <view class="closing">
+      <text wx:if="{{notice.signature}}" class="signature">{{notice.signature}}</text>
+      <text wx:if="{{notice.signDate || notice.timeText}}" class="sign-date">{{notice.signDate || notice.timeText}}</text>
+    </view>
+    <text class="footnote">本公告仅供系统通知与用药资料说明参考，不提供诊断、处方或剂量建议。</text>
   </view>
   <view wx:elif="{{state === 'error'}}" class="card status">
     <text>公告加载失败，请检查网络后重试。</text>

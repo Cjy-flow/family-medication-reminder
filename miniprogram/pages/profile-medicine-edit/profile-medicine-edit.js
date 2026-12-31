@@ -17,7 +17,7 @@ require('../../utils/care-mode').register({
       displayName: '',
       barcode: '',
       spec: '',
-      batchNo: '',
+      batchNo: '', intendedPopulation: '', usageNote: '',
       expiryDate: '',
       medicineId: ''
     },
@@ -58,7 +58,7 @@ require('../../utils/care-mode').register({
             displayName: found.displayName || '',
             barcode: found.barcode || '',
             spec: found.spec || '',
-            batchNo: found.batchNo || '',
+            batchNo: found.batchNo || '', intendedPopulation: found.intendedPopulation || '', usageNote: found.usageNote || '',
             expiryDate: found.expiryDate || '',
             medicineId: found.medicineId || ''
           },
@@ -137,7 +137,7 @@ require('../../utils/care-mode').register({
       displayName,
       barcode: form.barcode || '',
       spec: form.spec || '',
-      batchNo: form.batchNo || '',
+      batchNo: form.batchNo || '', intendedPopulation: form.intendedPopulation || '', usageNote: form.usageNote || '',
       expiryDate: form.expiryDate || ''
     }
     if (this.data.isEdit) {

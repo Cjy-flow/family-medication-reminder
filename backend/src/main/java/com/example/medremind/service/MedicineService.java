@@ -35,7 +35,7 @@ public class MedicineService {
         this.medicines = medicines;
     }
 
-    @Cacheable(cacheNames = "medicineCatalog", key = "(#keyword == null ? '' : #keyword) + '|' + (#categoryType == null ? '' : #categoryType)")
+    @Cacheable(cacheNames = "medicineCatalog", condition = "@catalogCacheConfiguration.available()", key = "(#keyword == null ? '' : #keyword) + '|' + (#categoryType == null ? '' : #categoryType)")
     @Transactional(readOnly = true)
     public List<MedicineDtos.MedicineResponse> list(String keyword, String categoryType) {
         String type = categoryType == null ? null : categoryType.trim();

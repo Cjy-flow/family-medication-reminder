@@ -1,9 +1,7 @@
 -- 家庭用药提醒系统：MySQL 8 初始数据库结构
 -- 仅用于校内教学原型，严禁写入真实患者、病历或证件数据。
 
-CREATE DATABASE IF NOT EXISTS medremind
-  DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-USE medremind;
+-- 由 JDBC 连接指定目标库，禁止切换到其他实例业务库。
 
 -- 账号、角色、机构和医生资质
 CREATE TABLE users (

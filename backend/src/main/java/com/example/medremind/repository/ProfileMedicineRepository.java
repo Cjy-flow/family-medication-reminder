@@ -17,7 +17,7 @@ public class ProfileMedicineRepository {
 
     public record ProfileMedicineRow(String id, String profileId, String medicineId, String displayName,
                                      String barcode, String spec, String batchNo,
-                                     String expiryDate, String status, String createdAt) { }
+                                     String expiryDate, String status, String createdAt, String intendedPopulation, String usageNote) { }
 
     private final JdbcTemplate jdbc;
 
@@ -36,14 +36,14 @@ public class ProfileMedicineRepository {
             rs.getString("batch_no"),
             rs.getString("expiry_date"),
             rs.getString("status"),
-            rs.getString("created_at"));
+            rs.getString("created_at"),rs.getString("intended_population"),rs.getString("usage_note"));
     }
 
     /** 参加与预警的日常读取：只看 ACTIVE，按有效期从近到远 */
     public List<ProfileMedicineRow> findByProfileId(String profileId) {
         return jdbc.query("""
             SELECT id, profile_id, medicine_id, display_name, barcode, spec, batch_no,
-                   expiry_date, status, created_at
+                   expiry_date, status, created_at, intended_population, usage_note
               FROM profile_medicines
              WHERE profile_id = ? AND status = 'ACTIVE'
              ORDER BY (expiry_date IS NULL), expiry_date, display_name
@@ -53,7 +53,7 @@ public class ProfileMedicineRepository {
     public ProfileMedicineRow findById(String id) {
         List<ProfileMedicineRow> rows = jdbc.query("""
             SELECT id, profile_id, medicine_id, display_name, barcode, spec, batch_no,
-                   expiry_date, status, created_at
+                   expiry_date, status, created_at, intended_population, usage_note
               FROM profile_medicines
              WHERE id = ? AND status = 'ACTIVE'
             """, mapper(), id);
@@ -64,7 +64,7 @@ public class ProfileMedicineRepository {
     public List<ProfileMedicineRow> findExpiringByProfile(String profileId, int days) {
         return jdbc.query("""
             SELECT id, profile_id, medicine_id, display_name, barcode, spec, batch_no,
-                   expiry_date, status, created_at
+                   expiry_date, status, created_at, intended_population, usage_note
               FROM profile_medicines
              WHERE profile_id = ? AND status = 'ACTIVE'
                AND expiry_date IS NOT NULL
@@ -74,22 +74,22 @@ public class ProfileMedicineRepository {
     }
 
     public void insert(String id, String profileId, String medicineId, String displayName, String barcode,
-                       String spec, String batchNo, String expiryDate, String createdBy) {
+                       String spec, String batchNo, String expiryDate, String createdBy, String population, String usage) {
         jdbc.update("""
             INSERT INTO profile_medicines
-                (id, profile_id, medicine_id, display_name, barcode, spec, batch_no, expiry_date, status, created_by)
-            VALUES (?,?,?,?,?,?,?,?,'ACTIVE',?)
-            """, id, profileId, medicineId, displayName, barcode, spec, batchNo, expiryDate, createdBy);
+                (id, profile_id, medicine_id, display_name, barcode, spec, batch_no, expiry_date, status, created_by, intended_population, usage_note)
+            VALUES (?,?,?,?,?,?,?,?,'ACTIVE',?,?,?)
+            """, id, profileId, medicineId, displayName, barcode, spec, batchNo, expiryDate, createdBy, population, usage);
     }
 
     /** 由服务层传入最终值（含显式清空后的 null），不做动态 SQL 拼装 */
     public void update(String id, String displayName, String barcode, String spec,
-                       String batchNo, String expiryDate) {
+                       String batchNo, String expiryDate, String population, String usage) {
         jdbc.update("""
             UPDATE profile_medicines
-               SET display_name = ?, barcode = ?, spec = ?, batch_no = ?, expiry_date = ?
+               SET display_name = ?, barcode = ?, spec = ?, batch_no = ?, expiry_date = ?, intended_population = ?, usage_note = ?
              WHERE id = ? AND status = 'ACTIVE'
-            """, displayName, barcode, spec, batchNo, expiryDate, id);
+            """, displayName, barcode, spec, batchNo, expiryDate, population, usage, id);
     }
 
     public void softDelete(String id) {

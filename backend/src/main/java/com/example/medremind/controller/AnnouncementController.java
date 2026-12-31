@@ -15,14 +15,18 @@ public class AnnouncementController {
         this.jdbc = jdbc;
     }
 
-    public record Notice(String id, String title, String content, LocalDateTime publishedAt) { }
+    public record Notice(String id, String title, String content, String salutation, String signature, String signDate,
+                         LocalDateTime publishedAt) { }
 
     @GetMapping("/api/v1/announcements")
     public List<Notice> announcements() {
         return jdbc.query("""
-            SELECT id,title,content,published_at FROM announcements
-            WHERE status='PUBLISHED' ORDER BY published_at DESC,id DESC
+            SELECT id,title,content,salutation,signature,sign_date,published_at FROM announcements
+            WHERE status='PUBLISHED' AND published_at <= CURRENT_TIMESTAMP
+            ORDER BY published_at DESC,id DESC
             """, (rs, i) -> new Notice(rs.getString("id"), rs.getString("title"),
-                rs.getString("content"), rs.getObject("published_at", LocalDateTime.class)));
+                rs.getString("content"), rs.getString("salutation"), rs.getString("signature"),
+                rs.getString("sign_date"),
+                rs.getObject("published_at", LocalDateTime.class)));
     }
 }

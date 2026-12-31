@@ -41,7 +41,7 @@ class ProfileDeleteTests {
 
     @BeforeEach void prepare() {
         Role role = roles.findById("USER").orElseGet(() -> roles.save(new Role("USER", "用户")));
-        owner = new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "本人");
+        owner = MemberFixture.adult(new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "本人"));
         owner.addRole(role);
         users.save(owner);
         profileId = UUID.randomUUID().toString();
@@ -81,7 +81,7 @@ class ProfileDeleteTests {
     }
 
     @Test void unrelatedUserCannotDelete() throws Exception {
-        User other = new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "路人");
+        User other = MemberFixture.adult(new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "路人"));
         other.addRole(roles.findById("USER").orElseThrow());
         users.save(other);
 

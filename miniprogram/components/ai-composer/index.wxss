@@ -302,7 +302,7 @@
 }
 
 .bar-hold--on {
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 /* 输入文字/选好图片后，最右侧加号变为与系统主色一致的蓝色圆形发送箭头 */
@@ -311,7 +311,7 @@
   height: 82rpx;
   margin-left: 4rpx;
   border-radius: 50%;
-  background: #2f7bf6;
+  background: #2B7DE9;
   box-shadow: 0 6rpx 16rpx rgba(47, 123, 246, 0.3);
 }
 
@@ -651,7 +651,7 @@
   height:52px; padding:0 4px; font-size:var(--font); letter-spacing:0; }
 .standard .bar-input-ph,.large .bar-input-ph { color:#4b617b; }
 .standard .bar-icon,.large .bar-icon { width:44px; height:48px; }
-.standard .mode-toggle,.large .mode-toggle { width:54px; background:#2f7bf6; color:white; font-size:var(--font); border-radius:14px; font-weight:bold; }
+.standard .mode-toggle,.large .mode-toggle { width:54px; background:#2B7DE9; color:white; font-size:var(--font); border-radius:14px; font-weight:bold; }
 .standard .bar-hold,.large .bar-hold { background:#e0edff; color:#073b84; border-radius:14px; }
 .standard .composer-hint,.large .composer-hint,.standard .tile-label,.large .tile-label { font-size:16px; line-height:1.4; color:#324965; }
 .compact.standard .composer-hint,.compact.large .composer-hint { display:none; }

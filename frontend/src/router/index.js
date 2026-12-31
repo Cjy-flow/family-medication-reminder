@@ -30,13 +30,15 @@ const routes = [
   { path: '/admin/deliveries', name: 'admin-deliveries', component: () => import('../views/admin/AdminDeliveryListView.vue'), meta: adminMeta('提醒投递台账', '站内消息、模拟短信箱与微信订阅的发送结果与跳过原因（只读）') },
 
   /* 药品资料、知识条目、公告与问答审核：写操作由后端统一写入审计日志 */
-  { path: '/admin/leaflets', name: 'admin-leaflets', component: () => import('../views/admin/AdminLeafletListView.vue'), meta: adminMeta('说明书管理', '按药品维护说明书来源、版本与发布状态') },
-  { path: '/admin/medicines', name: 'admin-medicines', component: () => import('../views/admin/AdminMedicineListView.vue'), meta: adminMeta('药品资料', '维护药品名称、条码、规格、批号与上下架状态') },
-  { path: '/admin/medicines/new', name: 'admin-medicine-new', component: () => import('../views/admin/AdminMedicineFormView.vue'), meta: adminMeta('新增药品资料', '填写药品基础资料，药品名称与条码为必填项') },
-  { path: '/admin/medicines/:id/edit', name: 'admin-medicine-edit', component: () => import('../views/admin/AdminMedicineFormView.vue'), meta: adminMeta('编辑药品资料', '修改已审核的药品基础资料与上架状态') },
+  { path: '/admin/leaflets', name: 'admin-leaflets', component: () => import('../views/admin/AdminLeafletListView.vue'), meta: adminMeta('说明书管理', '按药品维护说明书来源、版本、结构化内容与发布状态') },
+  { path: '/admin/medicines', name: 'admin-medicines', component: () => import('../views/admin/AdminMedicineListView.vue'), meta: adminMeta('药品目录', '维护药品名称、通用名、剂型、厂家、条码、批准文号与上下架状态') },
+  { path: '/admin/medicines/new', name: 'admin-medicine-new', component: () => import('../views/admin/AdminMedicineFormView.vue'), meta: adminMeta('新增药品', '填写药品基础资料，药品通用名、展示名与分类为必填项') },
+  { path: '/admin/medicines/:id/edit', name: 'admin-medicine-edit', component: () => import('../views/admin/AdminMedicineFormView.vue'), meta: adminMeta('编辑药品', '修改药品基础资料与上架状态') },
   { path: '/admin/categories', name: 'admin-categories', component: () => import('../views/admin/AdminCategoryView.vue'), meta: adminMeta('药品分类', '维护分类名称与当前启用的资料版本') },
-  { path: '/admin/interactions', name: 'admin-interactions', component: () => import('../views/admin/AdminInteractionListView.vue'), meta: adminMeta('相互作用条目', '维护药物相互作用风险等级与来源标题、版本') },
+  { path: '/admin/interactions', name: 'admin-interactions', component: () => import('../views/admin/AdminInteractionListView.vue'), meta: adminMeta('药物相互作用', '维护药物相互作用风险等级与来源标题、版本') },
   { path: '/admin/announcements', name: 'admin-announcements', component: () => import('../views/admin/AdminAnnouncementListView.vue'), meta: adminMeta('公告管理', '发布系统公告与下架已发布公告') },
+  { path: '/admin/announcements/new', name: 'admin-announcement-new', component: () => import('../views/admin/AdminAnnouncementDetailView.vue'), meta: adminMeta('发布公告', '以书信格式编写并发布系统公告') },
+  { path: '/admin/announcements/:id', name: 'admin-announcement-detail', component: () => import('../views/admin/AdminAnnouncementDetailView.vue'), meta: adminMeta('公告详情', '查看、编辑并重新发布公告') },
   { path: '/admin/ai-review', name: 'admin-ai-review', component: () => import('../views/admin/AdminAiReviewView.vue'), meta: adminMeta('问答审核', '查看问答会话与消息，提交审核结论或删除会话') },
 
   /* 以下旧地址指向后台登录，避免历史书签直接 404；其余未知路径由 catch-all 接管。 */

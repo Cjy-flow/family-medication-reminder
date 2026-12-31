@@ -11,16 +11,24 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | `/auth/admin/login` | 管理员用户名和密码登录，要求 ADMIN 角色 |
-| POST | `/auth/logout` | 注销当前会话（无状态 JWT，客户端需清本地缓存） |
+| POST | `/auth/logout` | 撤销当前令牌，204 后清理本机缓存，其他会话不受影响 |
+| GET | `/me/account-closure` | 查询注销阻断原因、未解除关系及密码设置状态 |
+| POST | `/me/close-account` | `currentPassword` 二次确认，事务内重新校验阻断条件，成功 204 |
 | GET | `/me` | 获取当前账号、脱敏手机号、实名状态、是否已设密码（`hasPassword`）与可切换档案 |
 | POST | `/me/current-profile` | 切换当前用药档案并重新鉴权 |
 | POST | `/auth/sms/send` | 小程序发送短信验证码 `{phone, scene}`，`scene=LOGIN/REGISTER/BIND/SET_PASSWORD` |
-| POST | `/auth/login/phone` | 手机号 + 验证码登录；未注册自动创建账号 |
+| POST | `/auth/login/phone` | 已注册返回会话。新号码仅返回 `NEED_BIRTH`、`ticket`、`demo`、`verificationReady` 和提示。凭证 10 分钟有效，重新验码时轮换 |
 | POST | `/auth/login/phone/password` | 已绑定手机号与已设置的密码登录，不自动开户 |
 | POST | `/auth/password-reset/code` | 为已有会员的绑定手机号发送专用重设验证码 |
 | POST | `/auth/password-reset/verify` | 验证手机号与短信验证码，返回 5 分钟有效的一次性凭证 |
 | POST | `/auth/password-reset/complete` | 提交凭证及两次新密码，成功返回 204 并撤销旧会话 |
-| POST | `/auth/register/phone` | 手机号 + 验证码 + 称呼注册 |
+| POST | `/auth/register/phone` | 旧注册入口，消费 REGISTER 码后也仅返回短时凭证，已有账号返回 409 |
+| POST | `/auth/registration/complete` | 匿名，提交 `ticket、birthDate`（YYYY-MM-DD）。8–13 岁另填 `guardianPhone`，查询时留空，撤回传 `withdraw=true`。正式核验还需 `realName、idCardNo、identityConsent` 和可信核验适配器。只有正式开户才返回登录会话 |
+| GET | `/me/age` | 本人年龄阶段 kind、申请 state、引导 prompt、高龄阈值 threshold、模拟标志 demo 和核验可用状态 verificationReady |
+| POST | `/me/age` | 登录后补录本人资料或申请、查询及撤回监护申请，字段同上，无需 ticket，已核验生日不可通过个人资料改写 |
+| POST | `/me/age/acknowledge` | 记住当前年龄阶段已看过引导 |
+| GET | `/me/guardian-consents` | 已核验成年会员查看本人的监护申请，返回脱敏号码、年龄、范围、期限和状态 |
+| POST | `/me/guardian-consents/{id}` | action 为 APPROVE、REFUSE 或 WITHDRAW。同意须同时提交 relationshipConfirmed 和 noticeAccepted 为 true，服务端另行检查资格。申请 48 小时有效，APPROVED 后申请人再次校验完成开户才转为 ACTIVE，不授予档案权限 |
 | POST | `/auth/wechat/login` | 微信 `code` 换 openid；未绑定返回 `bindTicket` |
 | POST | `/auth/wechat/bind-phone` | 微信登录后绑定手机号并登录 |
 | POST | `/me/wechat/bind/code` | 给绑定手机号发「绑定微信」验证码（`scene=WECHAT_ACCOUNT_LINK`），未绑定手机号时拒绝 |
@@ -41,7 +49,10 @@
 |---|---|---|
 | GET | `/notifications` | 本人消息列表与未读数 |
 | POST | `/notifications/{id}/read` | 标记单条已读（幂等） |
-| POST | `/notifications/read-all` | 全部标记已读 |
+| POST | `/notifications/read-all` | 标记本人全部可见个人消息已读，包括最近 200 条之外的消息 |
+| POST | `/notifications/read`、`/notifications/unread` | 批量标记已读或未读，请求体 `{"ids":["消息ID"]}` |
+| POST | `/notifications/delete` | 批量隐藏本人的个人消息，使用相同请求体。仅更新 `user_notifications.deleted_at`，不处理业务待办或公告 |
+| GET | `/plan-invitations/pending` | 当前接收账号未过期、未接收且未关闭的授权直发计划及变更。按 `code` 进入原核对流程 |
 
 消息只由服务端在业务动作发生时写入（家庭邀请的接受/拒绝、安全告警、连续两次漏服家属预警等），没有对客户端开放的发消息接口。**小程序「消息中心」已接通上述三个接口**：进入页面拉取列表与未读数，支持单条已读与全部已读；连续两次漏服的家属预警、安全告警也在这里呈现，不再只在 Web 后台可见。
 
@@ -54,15 +65,17 @@
 | POST | `/family/invitations/{id}/accept` | **已停用**：历史邀请的确认入口（`decision='REJECTED'` 为拒绝） |
 | DELETE | `/family/invitations/{id}` | **已停用**：历史邀请的撤销入口（仅 PENDING 可撤销） |
 | GET | `/family/care-requests` | 照护申请列表：发给我的（`myRole=TARGET`）与我发起的（`myRole=REQUESTER`） |
-| GET | `/family/care-requests/eligibility` | 当前账号能否发起新的照护申请：`{ allowed, code, reason }`。正在被家人照护（存在生效中的照护关系）且名下档案有正在执行的用药计划（ACTIVE、未暂停/撤回/删除、今天在起止日期内）时返回 `allowed=false, code=CARED_IN_EXECUTION, reason=...`；计划结束/暂停/撤回/删除或照护关系解除后自动恢复 `allowed=true` |
-| POST | `/family/care-requests` | **家属**发起照护申请：`targetPhone` 或 `targetUsername` 二选一 + `relationType`；可选 `offeredProfileId` 附上自己代写的被照护型档案。服务端生成内部处置标识并直接把申请投递到对方消息中心（对方点消息即可审批，无需输入任何码）。**被照护人处于用药计划执行阶段时创建申请返回 409 `CARED_IN_EXECUTION`**（与 eligibility 同一规则） |
+| GET | `/family/care-requests/eligibility` | 返回 allowed、code、reason。成年人可按档案分别担任不同角色，年龄未知或未成年不能发起照护他人的申请 |
+| POST | `/family/care-requests` | **家属**发起照护申请：`targetPhone` 或 `targetUsername` 二选一 + `relationType`；可选 `offeredProfileId` 附上自己代写的被照护型档案。服务端生成内部处置标识并直接把申请投递到对方消息中心（对方点消息即可审批，无需输入任何码）。未满 14 岁的接收方只能确认已取得监护同意的监护人发起的申请。 |
 | GET | `/family/care-requests/by-code/{code}` | **被申请人**按内部标识查看申请（消息链接用）；其他人一律 403 |
 | POST | `/family/care-requests/{id}/approve` | **被申请人**审批：无附件时用 `profileId` 选共享档案；有附件时无需传 `profileId`，服务端把附件复制一份到本人账号（本人型，家属关系为空；账号已有本人型档案则 409）。`allowPlanCreation=true` 才授予 `ADD_OTC_REMINDER`（显示为「代录用药计划」，处方药与非处方药均可） |
 | POST | `/family/care-requests/{id}/reject` | **被申请人**拒绝，不产生任何关系与授权 |
 | DELETE | `/family/care-requests/{id}` | **申请人**撤回尚未处理的申请 |
 | GET | `/family/relations` | 照护关系列表。`myRole` 由服务端判定：`CAREGIVER`（我是照护人）展示被照护人的档案（`profilePersonName` / `profileName`），`CARED`（我是被照护人）展示照护人的 `relatedUserName` / `relationType` / `relatedUserPhoneMasked`（掩码手机号，未绑定手机号的账号为空）。照护人视角额外返回 `sentPlans`（最近 5 份授权直发的计划：`medicineNames` / `planCount` / `createdAt` / `status=PENDING｜ACCEPTED｜EXPIRED` / `startReminder`），用于在档案下方回看发送记录；被照护人恒为空数组 |
 | PUT | `/family/relations/{id}/authorizations` | 设置细粒度照护权限 |
-| PUT | `/family/relations/{id}/plan-permissions/{code}?enabled=` | 切换三项执行期授权（`CONFIRM_MEDICATION` 代记补记服药 / `EDIT_OWN_REMINDER` 编辑暂停恢复其发送的计划 / `DELETE_OWN_REMINDER` 停止提醒撤回计划）。**照护人本人或档案管理者**可调用；这三个开关只在照护人账号上展示，被照护人账号不渲染，避免误关 |
+| PUT | `/family/relations/{id}/plan-permissions/{code}?enabled=` | 被照护人逐项授予或收回照护权限。照护人不能扩大自身权限 |
+| PUT | `/family/relations/{id}/self-edit-permissions/{code}?enabled=` | 照护人对档案本人开放逐项自行修改例外，多人时须全体有效关系同意 |
+| POST / PUT | `/medication-profiles/{profileId}/medicines`，编辑追加 `/{id}` | 可选 `intendedPopulation` 和 `usageNote`，上限分别为 160 和 240 字符 |
 | POST | `/medication-profiles` | 创建用药档案：账号已有启用中的本人型档案时，再建 `SELF` 返回 409 `SELF_PROFILE_EXISTS`（为家人建档应选 `DEPENDENT`） |
 | GET | `/medication-profiles` | 查询当前账号可访问档案。照护人把代写的被照护型档案随照护申请交给本人后，本人账号里会生成一份本人型副本（`source_profile_id` 指向原件）；原件仍由照护人维护时，该副本**不在照护人的列表与切换器中重复出现**，但授权访问、代录计划与关系卡仍照常使用它 |
 | PUT | `/medication-profiles/{id}` | 修改档案：字段**缺省或 `null` 表示本次不改**，**空串表示清空**（清空病史/过敏史必须传 `""`，传 `null` 会被当成“没提交”）。`profileType` 可传 `SELF` / `DEPENDENT`：改 `DEPENDENT` 必须同时有 `dependentRelation`（否则 400），改 `SELF` 要求账号没有其他启用中的本人型档案且该档案无生效家属关系（否则 409），服务端同步迁移 `owner_user_id` / `primary_contact_user_id` 并把本人型的家属关系置空 |
@@ -176,7 +189,7 @@
 
 ## 登录用户公告
 
-`GET /api/v1/announcements` 需要登录，匿名请求返回 401。响应为 `[{id,title,content,publishedAt}]`，仅包含 `PUBLISHED`，按发布时间倒序、同一时间按 ID 倒序。无公告返回空数组，不暴露发布人和内部状态。
+`GET /api/v1/announcements` 需要登录，匿名请求返回 401。响应为 `[{id,title,content,publishedAt}]`，仅包含已到发布时间的 `PUBLISHED` 公告，按发布时间倒序、同一时间按 ID 倒序。无公告返回空数组，不暴露发布人和内部状态。
 
 ## 管理后台维护接口
 
@@ -201,7 +214,9 @@
 | PUT | `/admin/leaflets/{id}` | 同上三项，更新原记录。已发布内容立即更新审核人与发布时间 |
 | POST | `/admin/leaflets/{id}/status` | `{status}` 仅接受 `DRAFT`、`PUBLISHED`、`RETIRED`。发布由当前管理员审核，转草稿清除审核元数据，下架保留历史审核信息 |
 | GET | `/admin/announcements` | 公告列表 |
-| POST | `/admin/announcements` | 发布公告 |
+| POST | `/admin/announcements` | 管理员发布公告，`publishedAt` 可选，填未来本地日期时间（如 `2030-01-10T09:00`），到时才可查询，下架立即不可见 |
+| GET | `/admin/announcements/{id}` | 查询管理员可见的公告详情 |
+| PUT | `/admin/announcements/{id}` | 修改原公告并重新发布，标题和正文必填，称呼 salutation、署名 signature 与生效时间可选 |
 | POST | `/admin/announcements/{id}/offline` | 下架公告 |
 | GET | `/admin/ai-conversations` | 问答会话列表，支持 `status` / `userId` 过滤 |
 | GET | `/admin/ai-conversations/{id}/messages` | 会话消息明细 |
@@ -218,7 +233,9 @@
 | GET | `/statistics/expiring` | `profileId` / `days`（默认 30）可选；返回距有效期不足 N 天且仍有存量的计划 |
 | GET | `/statistics/export` | 同 `/statistics` 参数，导出 UTF-8 BOM 的 CSV（`Content-Disposition` 用 `filename*=UTF-8''`） |
 
-统计口径：按时服药率 = 已服 ÷（已服 + 漏服），跳过与待确认不进分母；延后谱系按一个剂次归并；**未登记库存不显示为 0**，也不估算耗尽天数。三个接口都按档案重新调用 `requirePermission(user, target, "VIEW_REMINDERS")`，家属只能看被授权档案。CSV 附「未登记不代表未服药」免责声明。**小程序端已接通 `/statistics/export`**：「用药统计」页保留「导出 CSV 报告」入口，后端返回带 BOM 的二进制，前端写入本地临时文件后转发保存；默认 `to` 为今天，缺省 `from` 取结束日期所在月的 1 日。「上月」取完整上月，报表和 CSV 使用相同档案和日期。有效期预警的 30 天是独立窗口。
+完成率 `adherenceRate` 的分子为已完成（含部分），按时率 `onTimeRate` 仅计有效完整服药且实际时间落在原定时间前后 30 分钟内的记录，漏服率 `missedRate` 计已标漏服。三者分母均为已完成加漏服，跳过与待确认不入分母。延后按原始任务去重和归档。缺时间不计按时。`missedMinutes` 为兼容参数，不能把未决任务推算为漏服。
+
+统计与 CSV 均要求 `VIEW_REMINDERS` 及 `VIEW_MEDICATION_RECORDS`，按同一档案、自然月或自选起止日汇总。消耗取有效服药量或可核对的实际分配，缺量或单位不可合计时 `consumptionIncomplete=true`。`firstShortDate` 和 `exhaustedOn` 是按现有未来任务计算的预测。临期接口要求提醒权限，档案药品还要求查看档案或管理档案药品的权限。
 
 
 

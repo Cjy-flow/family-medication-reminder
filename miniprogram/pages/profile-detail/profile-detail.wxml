@@ -83,11 +83,19 @@
 
     <view class="section-title">该档案的用药入口</view>
     <view class="card entry-card">
-      <view class="entry entry--first" bindtap="goReminders" hover-class="entry--hover">
+      <view wx:if="{{profile.canViewReminders}}" class="entry entry--first" bindtap="goReminders" hover-class="entry--hover">
         <view class="entry-icon entry-icon--clock"></view>
         <view class="entry-body">
-          <text class="entry-title">用药计划与提醒</text>
+          <text class="entry-title">用药计划</text>
           <text class="entry-sub">查看这份档案的计划，按授权管理提醒</text>
+        </view>
+        <view class="chev"></view>
+      </view>
+      <view wx:if="{{profile.canViewReminders}}" class="entry" bindtap="openSingleReminders" hover-class="entry--hover">
+        <view class="entry-icon entry-icon--clock"></view>
+        <view class="entry-body">
+          <text class="entry-title">用药提醒</text>
+          <text class="entry-sub">查看{{profile.personName || profile.displayName}}的提醒清单</text>
         </view>
         <view class="chev"></view>
       </view>
@@ -99,7 +107,7 @@
         </view>
         <view class="chev"></view>
       </view>
-      <view class="entry" bindtap="goPlanAssistant" hover-class="entry--hover">
+      <view wx:if="{{profile.canAddPlan}}" class="entry" bindtap="goPlanAssistant" hover-class="entry--hover">
         <view class="entry-icon entry-icon--plan"></view>
         <view class="entry-body">
           <text class="entry-title">录入用药计划</text>

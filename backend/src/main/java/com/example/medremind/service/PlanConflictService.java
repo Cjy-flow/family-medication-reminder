@@ -76,13 +76,12 @@ public class PlanConflictService {
     public PlanConflictDtos.CheckResponse check(User user, PlanConflictDtos.CheckRequest req) {
         // 补充新计划的照护人可能只有 ADD_OTC_REMINDER（能向该档案发送计划），不强制要求额外查看权限；
         // 查看已有计划做冲突比对属于发送前的必要校验。
-        boolean canView = profiles.hasPermissionForUser(user.getId(), req.profileId(), "VIEW_REMINDERS")
-            || profiles.hasPermissionForUser(user.getId(), req.profileId(), "ADD_OTC_REMINDER");
-        if (!canView) {
+        boolean canView = profiles.hasPermissionForUser(user.getId(), req.profileId(), "VIEW_REMINDERS");
+        if (!canView && !profiles.hasPermissionForUser(user.getId(), req.profileId(), "ADD_OTC_REMINDER")) {
             throw new BusinessException("PROFILE_NOT_FOUND", "档案不存在或无权访问", HttpStatus.NOT_FOUND);
         }
         String exclude = blank(req.excludePlanId());
-        List<Slot> existing = existingSlots(req.profileId(), exclude);
+        List<Slot> existing = existingSlots(req.profileId(), exclude, false);
         List<Slot> incoming = new ArrayList<>();
         for (int i = 0; i < req.plans().size(); i++) {
             incoming.add(candidateSlot(req.plans().get(i), "new-" + i, true));
@@ -102,6 +101,13 @@ public class PlanConflictService {
                 compare(incomingSlot, incoming.get(j), rowsByMedicine, conflicts, warnings, seen);
             }
         }
+        if (!canView) {
+            // 只有发送权限时保留阻断与提示，不返回原计划药名、日期、相互作用明细。
+            if (!conflicts.isEmpty()) conflicts = List.of(new PlanConflictDtos.Warning("PLAN_CONFLICT",
+                "BLOCK", "计划冲突", "存在重叠安排，请联系档案本人核对。", null,null,null,null));
+            if (!warnings.isEmpty()) warnings = List.of(new PlanConflictDtos.Warning("CHECK_REQUIRED",
+                "WARN", "需要核对", "请与档案本人核对原有用药安排。", null,null,null,null));
+        }
         return new PlanConflictDtos.CheckResponse(conflicts, warnings, InteractionService.DISCLAIMER);
     }
 
@@ -112,18 +118,18 @@ public class PlanConflictService {
     public void requireNoOverlap(String profileId, String medicineId, String medicineName,
                                  LocalDate startDate, Integer durationDays, Integer intervalDays,
                                  List<String> times, String excludePlanId) {
+        // 同档案的正式写入串行复核，避免两个计划同时通过预检。
+        jdbc.queryForList("SELECT id FROM medication_profiles WHERE id=? FOR UPDATE", profileId);
         MedicineInfo medicine = lookup(medicineId, medicineName);
         Slot incoming = new Slot("incoming", null, medicine, startDate,
             durationDays == null ? 1 : Math.max(1, durationDays),
             intervalDays == null ? 1 : Math.max(1, intervalDays),
             normalizeTimes(times), true);
-        for (Slot existing : existingSlots(profileId, blank(excludePlanId))) {
+        for (Slot existing : existingSlots(profileId, blank(excludePlanId), true)) {
             if (!sameDrug(incoming.medicine, existing.medicine)) continue;
             if (overlaps(incoming, existing)) {
                 throw new BusinessException("PLAN_CONFLICT",
-                    "同一药品在同一时段只能有一条计划：「" + existing.medicine.displayName() + "」已有重叠安排（"
-                        + DATE_TIME.format(existing.startAt()) + " 至 " + DATE_TIME.format(existing.endAt())
-                        + "），请调整周期或先停止原计划。",
+                    "同一药品在同一时段只能有一条计划，请核对已有安排。",
                     HttpStatus.CONFLICT);
             }
         }
@@ -140,7 +146,7 @@ public class PlanConflictService {
         LocalDateTime firstEnd = first.endAt();
         LocalDateTime secondStart = second.startAt();
         LocalDateTime secondEnd = second.endAt();
-        boolean overlap = firstStart.isBefore(secondEnd) && secondStart.isBefore(firstEnd);
+        boolean overlap = overlaps(first, second);
         long gapMinutes = overlap ? -1 : Math.max(0,
             Duration.between(firstEnd, secondStart).toMinutes());
         // 非重叠时按开始顺序排，但若 a/b 的区间嵌套在外层，first/second 仍取到实际先后；
@@ -246,17 +252,17 @@ public class PlanConflictService {
         return grouped;
     }
 
-    private List<Slot> existingSlots(String profileId, String excludePlanId) {
+    private List<Slot> existingSlots(String profileId, String excludePlanId, boolean locking) {
         List<Map<String, Object>> rows = jdbc.queryForList("""
             SELECT p.id, p.medicine_id, m.display_name, m.generic_name,
                    p.start_date, p.end_date, p.schedule_rule
               FROM medication_plans p
               JOIN medicines m ON m.id = p.medicine_id
              WHERE p.profile_id = ? AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
-               AND p.care_pending = 0
+               AND p.care_pending = 0 AND p.paused_at IS NULL AND p.reminder_enabled = TRUE
                AND (p.end_date IS NULL OR p.end_date >= CURRENT_DATE)
              ORDER BY p.start_date, p.id
-            """, profileId);
+            """ + (locking ? " FOR UPDATE" : ""), profileId);
         List<Slot> result = new ArrayList<>();
         for (Map<String, Object> row : rows) {
             String id = String.valueOf(row.get("id"));
@@ -353,7 +359,9 @@ public class PlanConflictService {
     }
 
     private static boolean overlaps(Slot a, Slot b) {
-        return a.startAt().isBefore(b.endAt()) && b.startAt().isBefore(a.endAt());
+        // 两条单次计划发生在同一时刻，或同起始时刻，不能按首尾接续处理。
+        return a.startAt().equals(b.startAt())
+            || (a.startAt().isBefore(b.endAt()) && b.startAt().isBefore(a.endAt()));
     }
 
     private static boolean sameDrug(MedicineInfo a, MedicineInfo b) {

@@ -6,12 +6,27 @@
     <text class="name">{{receipt.profileName}} · {{historical ? '已接收' : receipt.startReminder ? '提醒已开启' : receipt.hasPlanBundle ? '已接收，暂未开启提醒' : '已授权'}}</text>
     <button class="sheet-btn" bindtap="viewReceipt">{{receipt.startReminder ? '查看用药提醒' : receipt.hasPlanBundle ? '查看用药计划' : '查看已接收档案'}}</button>
   </view>
+  <view wx:if="{{inviteFamily}}" class="intro">
+    <text class="intro-title">邀请家人照护</text>
+    <text class="intro-sub">请家人打开邀请，点「申请照护家人」填写你的手机号。你收到申请并确认后才会授权。分享卡片不含个人资料。</text>
+    <button class="sheet-btn" open-type="share">邀请家人照护</button>
+  </view>
   <view class="intro">
     <text class="intro-title">家庭照护授权</text>
-    <text class="intro-sub">家属使用普通账号。填写对方手机号或用户名发起照护申请，对方在消息中心同意并选择共享档案后授权生效；不需要邀请码。授权可随时撤销，撤销后立即失效。</text>
+    <text class="intro-sub">家属使用普通账号。填写对方手机号或用户名发起照护申请，对方在「家庭照护」同意并选择共享档案后授权生效，无需邀请码。授权可随时撤销，撤销后立即失效。</text>
   </view>
 
   <view wx:if="{{loading}}" class="empty">正在加载…</view>
+
+  <view wx:if="{{pendingError}}" class="card" bindtap="loadPendingPlans">待接收用药计划加载失败，点此重试 ›</view>
+  <view wx:if="{{pendingPlans.length}}" class="section-title">待接收用药计划</view>
+  <view class="card" wx:for="{{pendingPlans}}" wx:key="id">
+    <text class="name">{{item.providerName}} · {{item.change ? '用药计划变更' : '新用药计划'}}</text>
+    <text class="profile">{{item.time}} · 等你确认</text>
+    <view class="act-row">
+      <view class="act act--primary" bindtap="reviewPending" data-id="{{item.id}}">核对计划 ›</view>
+    </view>
+  </view>
 
   <!-- 待我处理：家属发起、等我确认 -->
   <block wx:if="{{incoming.length}}">
@@ -93,22 +108,13 @@
       <text class="auth-chip" wx:for="{{item.labels}}" wx:for-item="label" wx:key="*this">{{label}}</text>
     </view>
 
-    <!--
-      三项授权开关只出现在照护人自己的账号上（照护人决定自己可以做什么）；
-      被照护人账号不渲染开关，避免老人误关。
-    -->
+    <!-- 仅照护人账号显示自修改例外；被照护人账号不渲染功能授权开关 -->
     <block wx:if="{{item.showGrants}}">
-      <view class="plan-link">
-        <text class="plan-link-text">我可以代记和补记服药</text>
-        <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantConfirm}}" data-id="{{item.id}}" data-code="CONFIRM_MEDICATION" bindchange="togglePlanGrant"/>
-      </view>
-      <view class="plan-link">
-        <text class="plan-link-text">我可以编辑、暂停或恢复我发送的计划</text>
-        <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantEdit}}" data-id="{{item.id}}" data-code="EDIT_OWN_REMINDER" bindchange="togglePlanGrant"/>
-      </view>
-      <view class="plan-link">
-        <text class="plan-link-text">我可以停止提醒或撤回我发送的计划</text>
-        <switch color="#2f7bf6" disabled="{{grantBusy}}" checked="{{item.grantEnd}}" data-id="{{item.id}}" data-code="DELETE_OWN_REMINDER" bindchange="togglePlanGrant"/>
+      <view class="plan-link"><text class="name">允许被照护人自行修改</text></view>
+      <text class="profile">多位照护人需全部同意。你不能给自己增加权限。</text>
+      <view class="plan-link" wx:for="{{item.grants}}" wx:for-item="grant" wx:key="code">
+        <text class="plan-link-text">{{grant.label}}</text>
+        <switch color="#2B7DE9" disabled="{{grantBusy}}" checked="{{grant.enabled}}" data-id="{{item.id}}" data-code="{{grant.code}}" bindchange="togglePlanGrant"/>
       </view>
     </block>
     <view wx:if="{{item.canViewPlans}}" class="plan-link" bindtap="goCareSettings">
@@ -136,7 +142,7 @@
     </view>
   </view>
 
-  <view wx:if="{{!loading && !list.length && !incoming.length && !outgoing.length}}" class="empty">还没有家庭照护关系。填写对方手机号或用户名发起照护申请，对方在消息中心同意后授权生效。</view>
+  <view wx:if="{{!loading && !pendingPlans.length && !list.length && !incoming.length && !outgoing.length}}" class="empty">还没有家庭照护关系。填写对方手机号或用户名发起照护申请，对方在「家庭照护」同意后授权生效。</view>
 
   <button class="invite-btn {{careApplyBlocked ? 'invite-btn--off' : ''}}" disabled="{{careApplyBlocked ? true : false}}" bindtap="openApply">申请照护家人</button>
   <view class="invite-sub {{careApplyBlocked ? 'invite-sub--blocked' : ''}}">{{careApplyBlocked || '申请会直接送到对方消息中心'}}</view>

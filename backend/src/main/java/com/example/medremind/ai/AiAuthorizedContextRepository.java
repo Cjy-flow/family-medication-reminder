@@ -102,6 +102,10 @@ public class AiAuthorizedContextRepository {
     }
 
     public AuthorizedContext load(String userId, String requestedProfileId) {
+        return load(userId, requestedProfileId, "");
+    }
+
+    public AuthorizedContext load(String userId, String requestedProfileId, String question) {
         List<ProfileView> allowed = accessibleProfiles(userId);
 
         ProfileView target = null;
@@ -113,7 +117,11 @@ public class AiAuthorizedContextRepository {
             target = personalProfile(userId);
         }
         // 没有任何个人档案时仍然可以依据公共已审核资料（药品说明书）回答
-        return collect(target);
+        if (target!=null && (!profilePermissions.hasPermissionForUser(userId,target.id(),"VIEW_PROFILE")
+                || !profilePermissions.hasPermissionForUser(userId,target.id(),"VIEW_REMINDERS")))
+            return new AuthorizedContext(null,"",List.of(),"NOT_AUTHORIZED");
+        return collect(target, question, target!=null &&
+            profilePermissions.hasPermissionForUser(userId,target.id(),"VIEW_MEDICATION_RECORDS"));
     }
 
     public static boolean isHistoryQuestion(String question) {
@@ -126,19 +134,24 @@ public class AiAuthorizedContextRepository {
         if(target==null)return new AuthorizedContext(null,"",List.of(),requestedProfileId==null?"NO_PROFILE":"NOT_AUTHORIZED");
         if(!profilePermissions.hasPermission(user,target.id(),"VIEW_PROFILE") || !profilePermissions.hasPermission(user,target.id(),"VIEW_REMINDERS"))return new AuthorizedContext(null,"",List.of(),"NOT_AUTHORIZED");
         boolean recordsAllowed=profilePermissions.hasPermission(user,target.id(),"VIEW_MEDICATION_RECORDS");
-        StringBuilder text=new StringBuilder("【历史用药计划】档案："+target.displayName()+"。以下为历史事实，不代表当前应继续服药。最多列出5个匹配计划，未列出不代表不存在。\n");
+        boolean rawAllowed=profilePermissions.isOwnProfile(user, target.id()) &&
+            question.matches("(?s).*(原文|原始资料|计划编号|来源).*");
+        StringBuilder text=new StringBuilder("【历史用药计划】以下为历史事实，不代表当前应继续服药。最多列出5个匹配计划，未列出不代表不存在。\n");
         List<Citation> citations=new ArrayList<>();int max=Math.max(500,properties.getMaxContextChars());
         for(var p:history.forQuestion(target.id(),question)) {
             if(max-text.length()<180)break;
             String id=p.get("id").toString();
             StringBuilder item=new StringBuilder("计划编号："+id+"；药品："+p.get("medicineName")+"；状态："+p.get("statusLabel")+"；起止："+p.get("startDate")+"至"+p.get("endDate")+"；用法用量："+p.get("dosageText")+"；时刻："+p.get("times")+"；间隔天数："+p.get("intervalDays")+"；来源："+p.get("sourceLabel")+"；提供人："+Objects.toString(p.get("providerName"),"未记录")+"；机构："+Objects.toString(p.get("institutionName"),"未记录")+"；核对时间："+Objects.toString(p.get("confirmedAt"),"未记录"));
-            String original=history.original((String)p.get("sourceId"));if(original.length()>260)original=original.substring(0,260)+"（原文节选）";
-            item.append("；原始资料：").append(original);
+            if (rawAllowed) {
+                String original=history.original((String)p.get("sourceId"));
+                if(original.length()>260)original=original.substring(0,260)+"（原文节选）";
+                item.append("；原始资料：").append(original);
+            }
             if(recordsAllowed){var records=history.records(id,1);item.append("；服药记录总数：").append(records.get("total")).append("；最近记录节选：");
                 ((List<Map<String,Object>>)records.get("items")).stream().limit(3).forEach(r->item.append(r.get("actualAt")).append(" ").append(r.get("action")).append("；"));
                 item.append("记录是已登记事实，未登记不代表未服药。");
             }else item.append("；无服药记录查看权限，不提供记录明细。");
-            item.append("；操作留痕节选：").append(history.operations(id));
+            if (recordsAllowed && question.matches("(?s).*(操作记录|操作留痕).*")) item.append("；操作留痕节选：").append(history.operations(id));
             String excerpt=item.toString();int remaining=Math.min(1100,max-text.length()-2);if(excerpt.length()>remaining)excerpt=excerpt.substring(0,remaining-10)+"（节选）";
             text.append(excerpt).append('\n');citations.add(new Citation("SYSTEM_NOTICE","历史用药计划 · "+p.get("medicineName"),p.get("statusLabel").toString(),Objects.toString(p.get("providerName"),""),Objects.toString(p.get("institutionName"),""),excerpt,id));
         }
@@ -185,32 +198,31 @@ public class AiAuthorizedContextRepository {
         return (rs, index) -> new ProfileView(rs.getString("id"), rs.getString("display_name"), rs.getString("profile_type"));
     }
 
-    private AuthorizedContext collect(ProfileView profile) {
+    private AuthorizedContext collect(ProfileView profile, String question, boolean showRecords) {
         List<Citation> citations = new ArrayList<>();
         StringBuilder digest = new StringBuilder();
 
-        if (profile != null) {
-            digest.append("【用药档案】").append(profile.displayName()).append("（")
-                  .append(switch (profile.profileType()) {
-                      case "SELF" -> "本人型";
-                      case "DEPENDENT" -> "被照护型";
-                      default -> profile.profileType();
-                  }).append("）\n");
-        }
-
+        // 模型无须知道档案姓名，药品知识问题不附带整份个人安排。
+        boolean knowledgeOnly = question.matches("(?s).*(说明书|成分|适用人群|不良反应|副作用|贮藏|储存).*")
+            && !question.matches("(?s).*(我|档案|计划|提醒|正在|过敏|相互作用|同服|一起吃|合用|冲突).*");
+        int leaflets = appendLeaflets(digest,citations,question);
         int personal = 0;
-        if (profile != null) {
-            personal += appendHealthProfile(digest, profile.id());
+        if (profile != null && !knowledgeOnly) {
+            if (question.matches(".*(病史|过敏|禁忌|注意事项).*")) personal += appendHealthProfile(digest, profile.id());
             personal += appendPlans(digest, profile.id());
-            personal += appendOrigins(digest, profile.id(), citations);
-            personal += appendUpcoming(digest, profile.id());
-            String interactionDigest = interactions.digestForProfile(profile.id());
+            if (question.matches("(?s).*(来源|来自|开具|谁|提供者|机构).*"))
+                personal += appendOrigins(digest, profile.id(), citations);
+            personal += appendUpcoming(digest, profile.id(), showRecords);
+            boolean asksInteraction = question.matches("(?s).*(相互作用|同服|一起吃|合用|过敏|冲突).*");
+            String interactionDigest = asksInteraction ? interactions.digestForProfile(profile.id()) : "";
+            if (asksInteraction && interactionDigest.isBlank()) {
+                digest.append("本地资料未匹配到相关相互作用，不能据此判断安全，请向医生或药师核实。\n");
+            }
             if (!interactionDigest.isBlank()) {
                 digest.append(interactionDigest);
                 personal += 1;
             }
         }
-        int leaflets = appendLeaflets(digest, citations);
 
         String text = digest.toString().trim();
         int max = Math.max(500, properties.getMaxContextChars());
@@ -220,6 +232,8 @@ public class AiAuthorizedContextRepository {
         if (personal == 0 && leaflets == 0) {
             return new AuthorizedContext(profile, "", citations, profile == null ? "NO_PROFILE" : "NO_DATA");
         }
+        String included=text;
+        citations.removeIf(c -> c.excerpt()!=null && !included.contains(c.excerpt()));
         return new AuthorizedContext(profile, text, citations, null);
     }
 
@@ -254,19 +268,16 @@ public class AiAuthorizedContextRepository {
     private int appendOrigins(StringBuilder digest, String profileId, List<Citation> citations) {
         var rows=jdbc.queryForList("""
             SELECT o.plan_id,o.source_id,o.provided_name,o.institution_name,o.confirmed_at,
-                   s.source_type,s.original_text,m.display_name
+                   s.source_type,m.display_name
             FROM plan_origins o JOIN plan_imports s ON s.id=o.source_id
             JOIN medication_plans p ON p.id=o.plan_id JOIN medicines m ON m.id=p.medicine_id
             WHERE p.care_pending=0 AND p.profile_id=? AND p.status='ACTIVE' AND p.deleted_at IS NULL
             ORDER BY o.confirmed_at DESC LIMIT 6
             """,profileId);
         for(var row:rows) {
-            String operations=jdbc.queryForList("SELECT l.action,l.created_at,u.display_name FROM audit_logs l LEFT JOIN users u ON u.id=l.actor_id WHERE l.resource_id=? ORDER BY l.created_at DESC LIMIT 3",row.get("plan_id")).stream()
-                .map(op->Objects.toString(op.get("display_name"),"历史操作者")+" "+op.get("action")+" "+op.get("created_at")).collect(java.util.stream.Collectors.joining("；"));
             String text="【计划来源】药品："+row.get("display_name")+"；提供者："+row.get("provided_name")
                 +"；机构："+Objects.toString(row.get("institution_name"),"用户自主录入")+"；资料类型："+row.get("source_type")
-                +"；核对时间："+row.get("confirmed_at")+"；操作留痕："+operations
-                +"；原始资料："+crypto.decrypt(Objects.toString(row.get("original_text"),""));
+                +"；核对时间："+row.get("confirmed_at");
             if(text.length()>700) text=text.substring(0,700);
             digest.append(text).append('\n');
             citations.add(new Citation("SYSTEM_NOTICE","用药计划来源 · "+row.get("display_name"),"人工核对记录",
@@ -288,16 +299,10 @@ public class AiAuthorizedContextRepository {
         String sql = """
             SELECT m.display_name AS medicine_name, pl.dosage_text, pl.frequency_text,
                    pl.start_date, pl.end_date, pl.source_type,
-                   CAST(JSON_UNQUOTE(JSON_EXTRACT(pl.schedule_rule, '$.intervalDays')) AS UNSIGNED) AS interval_days,
-                   CAST(JSON_UNQUOTE(JSON_EXTRACT(pl.schedule_rule, '$.durationDays')) AS UNSIGNED) AS duration_days,
-                   JSON_UNQUOTE(JSON_EXTRACT(pl.schedule_rule, '$.times')) AS times_json,
-                   (SELECT GROUP_CONCAT(DISTINCT DATE_FORMAT(t.scheduled_at, '%H:%i')
-                                        ORDER BY DATE_FORMAT(t.scheduled_at, '%H:%i'))
-                      FROM reminder_tasks t
-                     WHERE t.plan_id = pl.id AND t.status <> 'CANCELLED') AS times_text
+                   pl.schedule_rule
               FROM medication_plans pl
               JOIN medicines m ON m.id = pl.medicine_id
-             WHERE pl.care_pending=0 AND pl.profile_id = ? AND pl.status = 'ACTIVE' AND pl.deleted_at IS NULL AND (pl.end_date IS NULL OR pl.end_date>=CURRENT_DATE)
+             WHERE pl.care_pending=0 AND pl.paused_at IS NULL AND pl.reminder_enabled=TRUE AND pl.profile_id = ? AND pl.status = 'ACTIVE' AND pl.deleted_at IS NULL AND (pl.end_date IS NULL OR pl.end_date>=CURRENT_DATE)
              ORDER BY pl.start_date
              LIMIT 10
             """;
@@ -305,13 +310,14 @@ public class AiAuthorizedContextRepository {
             StringBuilder line = new StringBuilder("- ").append(rs.getString("medicine_name"));
             String dosage = crypto.decrypt(rs.getString("dosage_text"));
             String frequency = rs.getString("frequency_text");
-            String times = timesText(rs.getString("times_text"), rs.getString("times_json"));
+            var rule = schedule(rs.getString("schedule_rule"));
+            String times = timesText(null, rule.path("times").isArray() ? rule.path("times").toString() : null);
             if (dosage != null && !dosage.isBlank()) line.append("：").append(dosage.trim());
             if (frequency != null && !frequency.isBlank()) line.append("，").append(frequency.trim());
             if (times != null) line.append("，每日时间点 ").append(times);
             line.append("，").append(planRangeText(rs.getDate("start_date"), rs.getDate("end_date")));
-            long interval = rs.getLong("interval_days");
-            long duration = rs.getLong("duration_days");
+            long interval = rule.path("intervalDays").asLong();
+            long duration = rule.path("durationDays").asLong();
             if (interval > 1) line.append("，每 ").append(interval).append(" 天服一次");
             if (duration > 0) line.append("，共 ").append(duration).append(" 天");
             line.append("，来源：").append(sourceLabel(rs.getString("source_type")));
@@ -330,7 +336,7 @@ public class AiAuthorizedContextRepository {
      * 一旦放开窗口，模型就分不清今天与明天。
      * 边界用 Java 算而不是 SQL 里的 CURDATE()：同一段文本里的"今天"必须和查询用的是同一个日期。
      */
-    private int appendUpcoming(StringBuilder digest, String profileId) {
+    private int appendUpcoming(StringBuilder digest, String profileId, boolean showRecords) {
         LocalDate today = LocalDate.now();
         LocalDate until = today.plusDays(UPCOMING_DAYS);
         String sql = """
@@ -338,7 +344,7 @@ public class AiAuthorizedContextRepository {
               FROM reminder_tasks t
               JOIN medication_plans pl ON pl.id = t.plan_id
               JOIN medicines m ON m.id = pl.medicine_id
-             WHERE pl.care_pending=0 AND pl.profile_id = ? AND t.scheduled_at >= ? AND t.scheduled_at < ?
+             WHERE pl.care_pending=0 AND pl.status='ACTIVE' AND pl.deleted_at IS NULL AND pl.paused_at IS NULL AND pl.reminder_enabled=TRUE AND t.status<>'CANCELLED' AND pl.profile_id = ? AND t.scheduled_at >= ? AND t.scheduled_at < ?
              ORDER BY t.scheduled_at
              LIMIT %d
             """.formatted(UPCOMING_MAX_LINES + 1);
@@ -349,7 +355,7 @@ public class AiAuthorizedContextRepository {
                 + at.toLocalTime().toString().substring(0, 5) + " "
                 + rs.getString("medicine_name")
                 + (dosage == null || dosage.isBlank() ? "" : "（" + dosage.trim() + "）")
-                + " 状态：" + statusLabel(rs.getString("status"));
+                + (showRecords ? " 状态：" + statusLabel(rs.getString("status")) : "");
         }, profileId, Timestamp.valueOf(today.atStartOfDay()), Timestamp.valueOf(until.atStartOfDay()));
 
         boolean truncated = all.size() > UPCOMING_MAX_LINES;
@@ -389,6 +395,15 @@ public class AiAuthorizedContextRepository {
      * 每日时间点优先用任务反推（项目里读计划时间的既有做法：旧数据的 schedule_rule.times 可能是空的），
      * 取不到才退回原始 JSON 数组——那里只去壳，不做完整解析。
      */
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static com.fasterxml.jackson.databind.JsonNode schedule(String raw) {
+        if (raw!=null && !raw.isBlank()) {
+            try { return JSON.readTree(raw); }
+            catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { /* 旧计划无规则时不推断时刻 */ }
+        }
+        return JSON.createObjectNode();
+    }
+
     private static String timesText(String derived, String rawJson) {
         if (derived != null && !derived.isBlank()) return derived;
         if (rawJson == null || rawJson.isBlank()) return null;
@@ -402,7 +417,7 @@ public class AiAuthorizedContextRepository {
         return end == null ? from + " 起（长期）" : from + " 至 " + end.toLocalDate();
     }
 
-    private int appendLeaflets(StringBuilder digest, List<Citation> citations) {
+    private int appendLeaflets(StringBuilder digest, List<Citation> citations, String question) {
         // 说明书是管理员发布的公共已审核资料，不绑定个人档案
         String sql = """
             SELECT l.id, l.title, l.version_label, l.content, l.published_at, m.display_name AS medicine_name
@@ -410,12 +425,17 @@ public class AiAuthorizedContextRepository {
               JOIN medicines m ON m.id = l.medicine_id
              WHERE l.status = 'PUBLISHED' AND m.status = 'PUBLISHED'
                AND l.id = (SELECT l2.id FROM medicine_leaflets l2
-                           WHERE l2.medicine_id=l.medicine_id AND l2.status='PUBLISHED'
+                           WHERE l2.medicine_id=l.medicine_id AND l2.status='PUBLISHED' AND (l2.published_at IS NULL OR l2.published_at<=CURRENT_TIMESTAMP)
                            ORDER BY l2.published_at DESC, l2.id DESC LIMIT 1)
-             ORDER BY l.published_at DESC, l.id DESC
-             LIMIT 5
+               AND (l.published_at IS NULL OR l.published_at<=CURRENT_TIMESTAMP)
+               AND (?='' OR LOCATE(NULLIF(m.generic_name,''),?)>0 OR LOCATE(NULLIF(m.display_name,''),?)>0
+                    OR LOCATE(NULLIF(l.title,''),?)>0)
+             ORDER BY CASE WHEN LOCATE(NULLIF(m.display_name,''),?)>0 THEN 0
+                           WHEN LOCATE(NULLIF(m.generic_name,''),?)>0 THEN 1 ELSE 2 END,
+                      l.published_at DESC, l.id DESC
+             LIMIT 8
             """;
-        List<Map<String, Object>> rows = jdbc.queryForList(sql);
+        List<Map<String, Object>> rows = jdbc.queryForList(sql,question,question,question,question,question,question);
         if (rows.isEmpty()) return 0;
 
         digest.append("【已发布药品说明书摘要】\n");

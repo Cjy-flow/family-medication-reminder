@@ -91,6 +91,27 @@ class AdminAnnouncementTests {
         assertThat(jdbc.queryForObject("SELECT content FROM announcements WHERE id = ?", String.class, id)).contains("维护");
     }
 
+    @Test void scheduledPublicationIsNotVisibleUntilDue() throws Exception {
+        var at = java.time.LocalDateTime.now().plusDays(1).withNano(0);
+        String token = memberToken();
+        String response = mvc.perform(post("/api/v1/admin/announcements").header("Authorization", auth())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(java.util.Map.of("title","测试公告","content","合成正文","publishedAt",at))))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = json.readTree(response).get("id").asText();
+        assertThat(jdbc.queryForObject("SELECT published_at FROM announcements WHERE id=?",
+            java.time.LocalDateTime.class, id)).isEqualTo(at);
+        mvc.perform(get("/api/v1/announcements").header("Authorization",token))
+            .andExpect(jsonPath("$[?(@.id == '" + id + "')]").isEmpty());
+        jdbc.update("UPDATE announcements SET published_at=CURRENT_TIMESTAMP WHERE id=?", id);
+        mvc.perform(get("/api/v1/announcements").header("Authorization",token))
+            .andExpect(jsonPath("$[?(@.id == '" + id + "')]").isNotEmpty());
+        mvc.perform(post("/api/v1/admin/announcements").header("Authorization", auth())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(java.util.Map.of("title","无效","content","正文","publishedAt",at.minusDays(2)))))
+            .andExpect(status().isBadRequest());
+    }
+
     @Test void blankTitleIsRejectedBeforeAnyWrite() throws Exception {
         mvc.perform(post("/api/v1/admin/announcements").header("Authorization", auth())
                 .contentType(MediaType.APPLICATION_JSON)
@@ -110,22 +131,30 @@ class AdminAnnouncementTests {
     @Test void membersSeeOnlyPublishedNewestFirst() throws Exception {
         mvc.perform(get("/api/v1/announcements")).andExpect(status().isUnauthorized());
         String token = memberToken();
+        jdbc.update("DELETE FROM announcements");
+        jdbc.update("""
+            INSERT INTO announcements(id,title,content,status,published_at,created_at,updated_at)
+            VALUES (?,'未到发布时间','未来公告','PUBLISHED','2099-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+            """, UUID.randomUUID().toString());
         String newest = UUID.randomUUID().toString();
         for (String state : new String[]{"DRAFT", "PUBLISHED", "OFFLINE"}) {
             jdbc.update("""
                 INSERT INTO announcements(id,title,content,status,published_by,published_at,created_at,updated_at)
-                VALUES (?,?,?, ?,?, '2098-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+                VALUES (?,?,?, ?,?, '2020-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
                 """, UUID.randomUUID().toString(), state, "正文", state, admin.getId());
         }
         jdbc.update("""
             INSERT INTO announcements(id,title,content,status,published_by,published_at,created_at,updated_at)
-            VALUES (?,'最新','公告正文','PUBLISHED',?, '2099-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+            VALUES (?,'最新','公告正文','PUBLISHED',?, '2021-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
             """, newest, admin.getId());
         mvc.perform(get("/api/v1/announcements").header("Authorization", token))
             .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(newest))
             .andExpect(jsonPath("$[0].content").value("公告正文")).andExpect(jsonPath("$[0].publishedAt").isNotEmpty())
             .andExpect(jsonPath("$[0].publishedBy").doesNotExist())
             .andExpect(jsonPath("$[1].title").value("PUBLISHED")).andExpect(jsonPath("$.length()").value(2));
+        jdbc.update("UPDATE announcements SET content='修订正文' WHERE id=?", newest);
+        mvc.perform(get("/api/v1/announcements").header("Authorization", token))
+            .andExpect(jsonPath("$[0].content").value("修订正文"));
         mvc.perform(post("/api/v1/admin/announcements/" + newest + "/offline").header("Authorization", auth()))
             .andExpect(status().isOk());
         mvc.perform(get("/api/v1/announcements").header("Authorization", token))

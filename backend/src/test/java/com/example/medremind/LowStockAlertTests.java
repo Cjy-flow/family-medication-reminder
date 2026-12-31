@@ -48,6 +48,7 @@ class LowStockAlertTests {
 
     @Autowired JdbcTemplate jdbc;
     @Autowired ReminderAlertService alerts;
+    @Autowired com.example.medremind.service.NotificationService notifications;
     @Autowired UserRepository users;
     @Autowired RoleRepository roles;
     @Autowired PasswordEncoder encoder;
@@ -110,6 +111,29 @@ class LowStockAlertTests {
             Date.valueOf(LocalDate.now().minusDays(1)), Date.valueOf(LocalDate.now().plusDays(30)),
             rule, BigDecimal.valueOf(remaining), BigDecimal.valueOf(dose));
         return id;
+    }
+
+    @Autowired com.example.medremind.service.StatisticsService stats;
+    @Test void reportReadsCorrectedAmountAndIgnoresVoidedRecord() {
+        String plan=plan(6,1,"{}",false);
+        var at=LocalDate.now().atTime(8,0);
+        String date=at.toLocalDate().toString();
+        jdbc.update("INSERT INTO reminder_tasks(id,plan_id,scheduled_at,status) VALUES ('test-dose',?,?,'COMPLETED')",plan,at);
+        jdbc.update("INSERT INTO medication_records(id,reminder_task_id,actor_id,action,actual_at,actual_quantity,actual_unit) VALUES ('test-record','test-dose',?,'TAKEN',?,1.5,'片')",
+            owner.getId(),at.plusMinutes(30));
+        var r=stats.statistics(owner,profileId,date,date,null);
+        assertEquals(1,r.summary().onTime());
+        assertEquals(0,r.plans().get(0).consumed().compareTo(new BigDecimal("1.5")));
+        jdbc.update("UPDATE medication_records SET actual_quantity=0.5,action='PARTIAL' WHERE id='test-record'");
+        var updated=stats.statistics(owner,profileId,date,date,null);
+        assertEquals(0,updated.summary().onTime());
+        assertEquals(1,updated.summary().partial());
+        assertEquals(0,updated.plans().get(0).consumed().compareTo(new BigDecimal("0.5")));
+        jdbc.update("UPDATE medication_records SET voided_at=CURRENT_TIMESTAMP WHERE id='test-record'");
+        jdbc.update("UPDATE reminder_tasks SET status='PENDING' WHERE id='test-dose'");
+        var after=stats.statistics(owner,profileId,date,date,null);
+        assertEquals(0,after.summary().taken());
+        assertEquals(0,after.plans().get(0).consumed().signum());
     }
 
     private int lowStockAlerts() {
@@ -330,7 +354,11 @@ class LowStockAlertTests {
         assertEquals(today.plusDays(1),issue.firstShortDate());
         assertEquals(0,new BigDecimal("1.5").compareTo(issue.amount()));
         assertEquals("片",issue.unit());
-        jdbc.update("UPDATE user_notifications SET read_at=CURRENT_TIMESTAMP");
+        notifications.markAllRead(owner);
+        var inbox = notifications.list(owner).items();
+        assertTrue(!inbox.isEmpty());
+        notifications.deleteBatch(owner, inbox.stream().map(n -> n.id()).toList());
+        assertTrue(notifications.list(owner).items().isEmpty());
         alerts.scanLowStock(today);
         assertEquals(1,stock.issues(a).size());
         assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_alerts WHERE alert_type='STOCK_GAP'",Integer.class));
@@ -344,6 +372,30 @@ class LowStockAlertTests {
         save(a,3,box(old.id(),"0",today),box(after.get(1).id(),"0",today.plusDays(2)),after.get(2));
         assertTrue(stock.issues(a).stream().anyMatch(it->it.title().contains("库存量不足")));
         assertEquals(2,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_alerts WHERE alert_type='STOCK_GAP'",Integer.class));
+    }
+
+    @Test
+    void simultaneousConfirmationsWriteOneRecordAndDeductOneUnit() throws Exception {
+        String id = plan(5,1,"{}",false);
+        jdbc.update("UPDATE medication_plans SET dose_unit='片' WHERE id=?",id);
+        String task = pending(id,LocalDateTime.now().minusMinutes(2));
+        save(id,0,box(id,"5",LocalDate.now().plusDays(2)));
+        var request = new ReminderDtos.ActionRequest("TAKEN",null,null,null,BigDecimal.ONE,"片");
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var gate = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.Callable<Integer> attempt = () -> {
+            gate.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            try { service.act(owner,task,request); return 1; }
+            catch (BusinessException alreadyHandled) { return 0; }
+        };
+        try {
+            var a = pool.submit(attempt);
+            var b = pool.submit(attempt);
+            assertEquals(1,a.get(15,java.util.concurrent.TimeUnit.SECONDS)+b.get(15,java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=? AND voided_at IS NULL",
+                Integer.class,task));
+            assertEquals("4.00",stock.boxes(stock.lock(id)).get(0).quantity().toPlainString());
+        } finally { pool.shutdownNow(); }
     }
 
     @Test

@@ -4,6 +4,7 @@ const TITLES = {
   'pages/reminders/reminders': '用药提醒',
   'pages/reminder-detail/reminder-detail': '提醒详情',
   'pages/notifications/notifications': '消息中心',
+  'pages/announcements/announcements': '公告中心',
   'pages/announcement-detail/announcement-detail': '公告详情',
   'pages/records/records': '服药记录',
   'pages/statistics/statistics': '用药统计',
@@ -79,7 +80,8 @@ function reminders(page) {
   if (d.error) add(out, 'error', d.error)
   if (d.profileName) {
     const next = d.firstAt ? '下一次提醒 ' + clean(d.firstAt).replace('T', ' ') + '。' : ''
-    add(out, 'profile', '当前用药档案，' + d.profileName + '。今日待服药 ' + (d.pendingToday || 0) + ' 次，今日共 ' + (d.totalToday || 0) + ' 次。' + next)
+    const scope = d.rangeLabel || '今日'
+    add(out, 'profile', (d.family ? '全家提醒，' : '当前用药档案，') + d.profileName + '。' + scope + '待服药 ' + (d.pendingCount || 0) + ' 次，' + scope + '共 ' + (d.totalCount || 0) + ' 次。' + next)
   }
   const tabs = listOf(d.tabs)
   const active = tabs.find(item => item.key === d.active)
@@ -94,7 +96,7 @@ function reminders(page) {
       const date = row.showDate ? (row.date || '') + ' ' + (row.weekday || '') + '，' : ''
       const base = date + (row.time || '') + '，' + (row.medicineName || '未命名药品') + '，' + (row.statusText || '') + '。' +
         (row.dosageText || '') + '。' + (row.profileName || '本人') + '，' + (row.sourceLabel || '用药计划') + '。'
-      const action = row.canConfirm ? '可以点确认服药。' : ''
+      const action = row.canConfirm ? (row.status === 'MISSED' ? '可以补记服药。' : '可以点确认服药。') : ''
       addLong(out, 'reminder-' + index, base + action, 120)
     })
     if (rows.length > 10) add(out, 'more', '还有 ' + (rows.length - 10) + ' 条提醒，请在屏幕上继续查看。')
@@ -110,12 +112,6 @@ function notifications(page) {
   const d = page.data || {}
   const out = []
   add(out, 'title', '消息中心。')
-  add(out, 'unread', d.totalUnread > 0 ? '当前共有 ' + d.totalUnread + ' 条未读。' : '全部消息已读。')
-  const notices = listOf(d.announcements)
-  if (d.noticeError) add(out, 'notice-error', '系统公告加载失败，可点击重试。')
-  notices.forEach((item, index) => {
-    addLong(out, 'notice-' + index, '系统公告，' + (item.title || '') + '。发布时间 ' + (item.timeText || '') + '，' + (item.unread ? '未读' : '已读') + '。', 110)
-  })
   if (d.loadError) {
     add(out, 'load-error', '消息没加载出来，请检查网络后重试。')
     return out
@@ -124,12 +120,13 @@ function notifications(page) {
     add(out, 'loading', '正在加载消息。')
     return out
   }
+  add(out, 'unread', d.unreadCount > 0 ? '当前共有 ' + d.unreadCount + ' 条未读。' : '全部消息已读。')
   const rows = listOf(d.list)
   const care = d.care || {}
   const order = care.enabled ? listOf(d.priorityOrder) : listOf(d.originalOrder)
   const visible = order.length ? order.map(row => rows[row]).filter(Boolean) : rows
-  if (!visible.length && !notices.length && !d.noticeError) {
-    add(out, 'empty', '暂无消息。用药提醒、漏服预警与系统公告会显示在这里。')
+  if (!visible.length) {
+    add(out, 'empty', '暂无消息。用药提醒、照护申请和预警会显示在这里。')
   }
   visible.slice(0, 10).forEach((item, index) => {
     const urgent = care.enabled && item.priority && item.unread ? '重要消息，' : ''
@@ -138,6 +135,21 @@ function notifications(page) {
     addLong(out, 'msg-' + index, urgent + (item.title || '') + '。' + body + (item.timeText || '') + '，' + state, 130)
   })
   if (visible.length > 10) add(out, 'more', '还有 ' + (visible.length - 10) + ' 条消息，请在屏幕上继续查看。')
+  return out
+}
+
+function announcements(page) {
+  const d = page.data || {}
+  const out = []
+  add(out, 'title', '公告中心。')
+  const rows = listOf(d.announcements)
+  if (d.state === 'loading') add(out, 'loading', '正在加载公告。')
+  else if (d.state === 'error') add(out, 'error', '公告加载失败，可点击重新加载。')
+  else if (!rows.length) add(out, 'empty', '暂无公告。')
+  rows.forEach((item, index) => {
+    addLong(out, 'notice-' + index, (item.title || '') + '。发布时间 ' + (item.timeText || '') + '，' +
+      (item.unread ? '未读' : '已读') + '。' + (item.summary || ''), 110)
+  })
   return out
 }
 
@@ -265,6 +277,11 @@ function family(page) {
     add(out, 'loading', '正在加载家庭照护关系。')
     return out
   }
+  if (d.pendingError) add(out, 'pending-error', '待接收计划加载失败，请重试。')
+  listOf(d.pendingPlans).forEach((plan, i) => {
+    add(out, 'pending-' + i, '待接收用药计划，' + (plan.providerName || '家人') + '，' +
+      (plan.change ? '计划变更' : '新计划') + '，' + (plan.time || '') + '。')
+  })
   const incoming = listOf(d.incoming)
   const outgoing = listOf(d.outgoing)
   const list = listOf(d.list)
@@ -281,8 +298,8 @@ function family(page) {
     addLong(out, 'relation-' + index, (item.displayName || '家人') + '，' + (item.roleTag || '') + '，' + (item.roleLine || '') + '。' +
       (item.profileLine || '') + '。' + (item.contactLine || '') + '。' + status + '。' + extra, 130)
   })
-  if (!list.length && !incoming.length && !outgoing.length) {
-    add(out, 'empty', '还没有家庭照护关系。填写对方手机号或用户名发起照护申请，对方在消息中心同意后授权生效。')
+  if (!list.length && !incoming.length && !outgoing.length && !listOf(d.pendingPlans).length) {
+    add(out, 'empty', '还没有家庭照护关系。填写对方手机号或用户名发起照护申请，对方在家庭照护同意后授权生效。')
   }
   add(out, 'note', '照护授权默认只开放查看档案与用药提醒；勾选允许代为建立用药计划后，对方才能代录用药计划。')
   return out
@@ -354,6 +371,7 @@ function profileDetail(page) {
 const ADAPTERS = {
   'pages/reminders/reminders': reminders,
   'pages/notifications/notifications': notifications,
+  'pages/announcements/announcements': announcements,
   'pages/announcement-detail/announcement-detail': announcementDetail,
   'pages/reminder-detail/reminder-detail': reminderDetail,
   'pages/records/records': records,

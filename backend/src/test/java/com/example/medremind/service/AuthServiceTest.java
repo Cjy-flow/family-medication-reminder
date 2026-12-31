@@ -38,7 +38,7 @@ class AuthServiceTest {
         service = new AuthService(users, encoder, mock(JwtService.class), profiles,
             mock(AvatarStorageService.class), mock(PasswordResetService.class), mock(AccountDeletionService.class),
             mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
-            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class),
+            mock(AgeRegistrationService.class), mock(CryptoService.class), mock(AuditService.class),
             mock(PasswordAttemptLimiter.class));
     }
 
@@ -105,7 +105,7 @@ class AuthServiceTest {
         AuthService withStorage = new AuthService(users, encoder,
             mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class),
             mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
-            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class),
+            mock(AgeRegistrationService.class), mock(CryptoService.class), mock(AuditService.class),
             mock(PasswordAttemptLimiter.class));
 
         User owner = user("demo");
@@ -125,7 +125,7 @@ class AuthServiceTest {
         AuthService withStorage = new AuthService(users, encoder,
             mock(JwtService.class), profiles, avatars, mock(PasswordResetService.class), mock(AccountDeletionService.class),
             mock(SmsCodeService.class), mock(WeChatService.class), mock(RealNameService.class),
-            mock(PhoneAccountService.class), mock(CryptoService.class), mock(AuditService.class),
+            mock(AgeRegistrationService.class), mock(CryptoService.class), mock(AuditService.class),
             mock(PasswordAttemptLimiter.class));
 
         String avatar = withStorage.updateAvatar(user("demo"), file).avatar();

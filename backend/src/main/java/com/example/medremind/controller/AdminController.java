@@ -242,11 +242,25 @@ public class AdminController {
         return admin.announcements();
     }
 
+    /** 单条公告详情：管理端查看与编辑共用，返回与用户端一致的书信字段。 */
+    @GetMapping("/announcements/{id}")
+    public AdminDtos.AnnouncementItem announcement(@PathVariable String id) {
+        return admin.announcement(id);
+    }
+
     @PostMapping("/announcements")
     @ResponseStatus(HttpStatus.CREATED)
     public AdminDtos.AnnouncementItem publishAnnouncement(@AuthenticationPrincipal User user,
                                                           @Valid @RequestBody AdminDtos.AnnouncementRequest request) {
         return admin.publishAnnouncement(user, request);
+    }
+
+    /** 编辑并重新发布：更新原公告并刷新发布时间，替换旧的已发布版本。 */
+    @PutMapping("/announcements/{id}")
+    public AdminDtos.AnnouncementItem updateAnnouncement(@AuthenticationPrincipal User user,
+                                                         @PathVariable String id,
+                                                         @Valid @RequestBody AdminDtos.AnnouncementRequest request) {
+        return admin.updateAnnouncement(user, id, request);
     }
 
     /** 下架不物理删除：历史公告仍可按 id 追溯，列表默认按创建时间倒序。 */

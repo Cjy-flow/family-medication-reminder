@@ -78,6 +78,8 @@ logging:
     console: UTF-8
     file: UTF-8
 app:
+  registration:
+    senior-age: ${SENIOR_GUIDANCE_AGE:80}
   # 运行环境：dev/test/staging/prod。
   # prod 时 DemoModeGuard 会强制要求真实短信、真实实名、微信 AppID/AppSecret，
   # 只要还留着 mock 通道就直接启动失败，避免演示后门被带上线。

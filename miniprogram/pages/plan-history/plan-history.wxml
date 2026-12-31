@@ -3,7 +3,7 @@
 <view class="{{careClass}}">
 <view class="page ph-page">
   <view class="card">
-    <text class="h2">过往计划</text>
+    <text class="h2">{{profileName ? profileName + '的' : ''}}过往计划</text>
     <text class="tiny muted ph-intro">已结束、已停止与已删除的计划都会保留历史，便于核对服药记录与来源；删除不会抹掉已发生的事实。</text>
 
     <view class="search-row">

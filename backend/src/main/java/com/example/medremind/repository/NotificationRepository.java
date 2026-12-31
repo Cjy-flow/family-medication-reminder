@@ -14,9 +14,7 @@ import java.util.UUID;
 /**
  * 站内消息的数据访问层。
  *
- * 只有服务端写入（notify），用户侧只能切换已读/未读状态（read_at 为空或时间）。
- * 不提供"删除单条"：消息是业务结果的通知，删掉后用户再也查不到"当初为什么被驳回"，
- * 真要清理时随账号一起物理删除（见 AccountDeletionService）。
+ * 删除仅设置个人消息的隐藏时间，不影响其来源业务。所有收件箱查询和读写统一排除已删除消息。
  */
 @Repository
 public class NotificationRepository {
@@ -57,7 +55,7 @@ public class NotificationRepository {
         return jdbc.query("""
             SELECT id, category, title, body, link, read_at, created_at
               FROM user_notifications
-             WHERE user_id = ?
+             WHERE user_id = ? AND deleted_at IS NULL
              ORDER BY created_at DESC, id DESC
              LIMIT ?
             """, MAPPER, userId, PAGE_LIMIT);
@@ -65,7 +63,7 @@ public class NotificationRepository {
 
     public int unreadCount(String userId) {
         Integer count = jdbc.queryForObject(
-            "SELECT COUNT(*) FROM user_notifications WHERE user_id = ? AND read_at IS NULL",
+            "SELECT COUNT(*) FROM user_notifications WHERE user_id = ? AND deleted_at IS NULL AND read_at IS NULL",
             Integer.class, userId);
         return count == null ? 0 : count;
     }
@@ -73,13 +71,13 @@ public class NotificationRepository {
     /** 带上 user_id：按 id 直接改会把别人的消息标成已读 */
     public int markRead(String userId, String id) {
         return jdbc.update(
-            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND read_at IS NULL",
+            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND deleted_at IS NULL AND read_at IS NULL",
             id, userId);
     }
 
     public int markAllRead(String userId) {
         return jdbc.update(
-            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND read_at IS NULL",
+            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND deleted_at IS NULL AND read_at IS NULL",
             userId);
     }
 
@@ -90,7 +88,7 @@ public class NotificationRepository {
         args.add(userId);
         args.addAll(ids);
         return jdbc.update(
-            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND read_at IS NULL AND id IN ("
+            "UPDATE user_notifications SET read_at = CURRENT_TIMESTAMP WHERE user_id = ? AND deleted_at IS NULL AND read_at IS NULL AND id IN ("
                 + placeholders(ids.size()) + ")",
             args.toArray());
     }
@@ -102,8 +100,18 @@ public class NotificationRepository {
         args.add(userId);
         args.addAll(ids);
         return jdbc.update(
-            "UPDATE user_notifications SET read_at = NULL WHERE user_id = ? AND read_at IS NOT NULL AND id IN ("
+            "UPDATE user_notifications SET read_at = NULL WHERE user_id = ? AND deleted_at IS NULL AND read_at IS NOT NULL AND id IN ("
                 + placeholders(ids.size()) + ")",
+            args.toArray());
+    }
+
+    public void hideBatch(String userId, List<String> ids) {
+        if (ids.isEmpty()) return;
+        List<Object> args = new ArrayList<>();
+        args.add(userId);
+        args.addAll(ids);
+        jdbc.update("UPDATE user_notifications SET deleted_at = CURRENT_TIMESTAMP "
+            + "WHERE user_id = ? AND deleted_at IS NULL AND id IN (" + placeholders(ids.size()) + ")",
             args.toArray());
     }
 

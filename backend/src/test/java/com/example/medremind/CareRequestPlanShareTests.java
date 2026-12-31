@@ -67,6 +67,15 @@ class CareRequestPlanShareTests {
     String secondProfileId;
     String medicine;
 
+    private void hideInbox(User recipient) throws Exception {
+        var ids = jdbc.queryForList("SELECT id FROM user_notifications WHERE user_id=? AND deleted_at IS NULL",
+            String.class, recipient.getId());
+        assertTrue(!ids.isEmpty());
+        mvc.perform(post("/api/v1/notifications/delete").header("Authorization", token(recipient))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("ids", ids))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(0));
+    }
+
     @BeforeEach void prepare() {
         for (String role : List.of("USER", "ADMIN")) {
             if (!roles.existsById(role)) roles.save(new Role(role, role));
@@ -87,6 +96,47 @@ class CareRequestPlanShareTests {
 
     /* ------------------------------- 主链路 ------------------------------- */
 
+    @Test void seniorWithEffectiveCareDoesNotGetPrompted() throws Exception {
+        jdbc.update("UPDATE users SET account_birth=? WHERE id=?",
+            crypto.encrypt(LocalDate.now().minusYears(80).toString()),liDaYe.getId());
+        approve(createRequest().get("id").asText(),profileId,false);
+        mvc.perform(get("/api/v1/me/age").header("Authorization",token(liDaYe))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.kind").value("SENIOR")).andExpect(jsonPath("$.prompt").doesNotExist());
+    }
+
+    @Test void guardianAndChildOnlyShareTheConfirmedProfileAfterSeparateApproval() throws Exception {
+        String guardianHash=crypto.lookupHash(MemberFixture.phone());
+        String childHash=crypto.lookupHash(MemberFixture.phone());
+        String dob=crypto.encrypt(LocalDate.now().minusYears(11).toString());
+        jdbc.update("UPDATE users SET phone_hash=? WHERE id=?",guardianHash,liEr.getId());
+        jdbc.update("UPDATE users SET account_birth=?,phone_hash=? WHERE id=?",dob,childHash,liDaYe.getId());
+        String request=createRequest().get("id").asText();
+        String endpoint="/api/v1/family/care-requests/"+request+"/approve";
+        String body=json.writeValueAsString(Map.of("profileId",profileId,"allowPlanCreation",false));
+        mvc.perform(post(endpoint).header("Authorization",token(liDaYe)).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isForbidden());
+        String consentId=UUID.randomUUID().toString();
+        jdbc.update("""
+            INSERT INTO guardian_consents(id,subject_hash,active_key,child_id,child_mask,birth_cipher,
+             guardian_hash,guardian_id,basis,consent_scope,state,requested_at,expires_at)
+            VALUES(?,?,?,?,'***',?,?,?,'DEMO','MINOR_REGISTRATION_V1','ACTIVE',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+            """,consentId,childHash,childHash,liDaYe.getId(),dob,guardianHash,liEr.getId());
+        assertEquals(0,count("SELECT COUNT(*) FROM family_relations WHERE profile_id=?",profileId));
+        approve(request,profileId,false);
+        assertEquals(1,jdbc.queryForObject("SELECT COUNT(*) FROM family_relations WHERE profile_id=? AND related_user_id=?",Integer.class,profileId,liEr.getId()));
+        assertEquals(0,count("SELECT COUNT(*) FROM family_relations WHERE profile_id=?",secondProfileId));
+        assertEquals(2,count("SELECT COUNT(*) FROM medication_profiles WHERE owner_user_id=?",liDaYe.getId()));
+        assertTrue(profileRows(liEr).toString().contains(profileId));
+        assertTrue(profileRows(liDaYe).toString().contains(profileId));
+        mvc.perform(post("/api/v1/me/guardian-consents/"+consentId).header("Authorization",token(liEr))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"action\":\"WITHDRAW\"}")).andExpect(status().isOk());
+        assertTrue(profileRows(liEr).isEmpty());
+        assertTrue(profileRows(liDaYe).toString().contains(profileId));
+        mvc.perform(post("/api/v1/plan-imports/manual").header("Authorization",token(liDaYe))
+            .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        assertEquals(1,count("SELECT COUNT(*) FROM family_relations WHERE profile_id=?",profileId));
+    }
+
     @Test void careRequestApprovalThenPlanShareNeedsRecipientConfirmation() throws Exception {
         JsonNode request = createRequest();
         String requestId = request.get("id").asText();
@@ -102,6 +152,9 @@ class CareRequestPlanShareTests {
         assertTrue(body.contains("无需输入任何码"), "通知正文应说明点开即可授权：实际=" + body);
         assertTrue(!body.contains(code), "通知正文不应再暴露申请码：实际=" + body);
 
+        hideInbox(liDaYe);
+        mvc.perform(get("/api/v1/family/care-requests").header("Authorization", token(liDaYe)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].status").value("PENDING"));
         // 内部标识仍要能定位这条申请（消息链接用它），但只有被申请人能读
         mvc.perform(get("/api/v1/family/care-requests/by-code/" + code).header("Authorization", token(liEr)))
             .andExpect(status().isForbidden());
@@ -165,6 +218,11 @@ class CareRequestPlanShareTests {
         assertEquals(1, count("SELECT COUNT(*) FROM user_notifications WHERE user_id=? AND title LIKE '%为你建立了一份用药计划%'",
             liDaYe.getId()), "接收方应收到计划通知");
 
+        hideInbox(liDaYe);
+        mvc.perform(get("/api/v1/plan-invitations/pending").header("Authorization", token(liDaYe)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].code").value(planCode));
+        mvc.perform(get("/api/v1/plan-invitations/pending").header("Authorization", token(liEr)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get("/api/v1/plan-invitations/" + planCode).header("Authorization", token(liDaYe)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.delivery").value("AUTHORIZATION"))
@@ -184,6 +242,8 @@ class CareRequestPlanShareTests {
             .andExpect(status().isOk())
             .andReturn());
         String planId = accepted.get("planIds").get(0).asText();
+        mvc.perform(get("/api/v1/plan-invitations/pending").header("Authorization", token(liDaYe)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         // 2 天 × 每天 1 次：确认之后才真正排期
         assertEquals(2, count("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id=?", planId));
         assertEquals(1, count("SELECT COUNT(*) FROM medication_plans WHERE id=?", planId));
@@ -193,14 +253,15 @@ class CareRequestPlanShareTests {
     }
 
     /**
-     * 照护人查看被照护人的计划详情。
+     * 照护人查看被照护人的计划详情与服药记录。
      *
-     * 默认授权只有 VIEW_PROFILE / VIEW_REMINDERS：计划本身的用法、时间、起止可读，
-     * 但服药记录属于更细的授权（VIEW_MEDICATION_RECORDS），必须由服务端挡掉。
+     * 默认授权含 VIEW_PROFILE / VIEW_REMINDERS / VIEW_MEDICATION_RECORDS：
+     * 计划本身的用法、时间、起止可读，服药记录作为只读能力也一并默认可读；
+     * 代记服药、代录/删提醒等写操作仍需逐项单独授权。
      * 这条用例同时锁住"按档案 id 查，而不是按当前登录账号的当前档案查"——
      * 被照护人的档案可能不在照护人的切换列表里。
      */
-    @Test void caregiverCanReadSharedPlanDetailsButNotMedicationRecords() throws Exception {
+    @Test void caregiverCanReadSharedPlanDetailsAndMedicationRecords() throws Exception {
         JsonNode request = createRequest();
         approve(request.get("id").asText(), profileId, true);
         String planCode = sendPlan(profileId).get("inviteCode").asText();
@@ -225,8 +286,8 @@ class CareRequestPlanShareTests {
                 .header("Authorization", token(liEr)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(planId))
-            .andExpect(jsonPath("$.canViewRecords").value(false))
-            .andExpect(jsonPath("$.records").doesNotExist());
+            .andExpect(jsonPath("$.canViewRecords").value(true))
+            .andExpect(jsonPath("$.records").exists());
 
         // 没有任何照护关系的账号，按同一份计划 id 只能得到 404，不能借 id 探测别家数据
         User stranger = user("王五");
@@ -259,7 +320,8 @@ class CareRequestPlanShareTests {
         List<String> codes = jdbc.queryForList(
             "SELECT permission_code FROM care_authorizations WHERE family_relation_id=? AND revoked_at IS NULL",
             String.class, relationId);
-        assertTrue(codes.containsAll(List.of("VIEW_PROFILE", "VIEW_REMINDERS")));
+        assertTrue(codes.containsAll(List.of("VIEW_PROFILE", "VIEW_REMINDERS", "VIEW_MEDICATION_RECORDS")),
+            "默认授权应含只读的服药记录查看");
         assertTrue(!codes.contains("ADD_OTC_REMINDER"), "未勾选时不得写入代建权限");
 
         mvc.perform(post("/api/v1/plan-imports/manual")
@@ -663,7 +725,7 @@ class CareRequestPlanShareTests {
 
     private User user(String displayName) {
         String id = UUID.randomUUID().toString();
-        User u = new User(id, "test_" + id.substring(0, 8), encoder.encode("TestPassword123"), displayName);
+        User u = MemberFixture.adult(new User(id, "test_" + id.substring(0, 8), encoder.encode("TestPassword123"), displayName));
         u.addRole(roles.findById("USER").orElseThrow());
         return users.saveAndFlush(u);
     }
@@ -808,7 +870,7 @@ class CareRequestPlanShareTests {
         grantPublished("EDIT_OWN_REMINDER",true);
         mvc.perform(get("/api/v1/reminders/plan-history/"+id).header("Authorization",token(liEr)))
             .andExpect(jsonPath("$.canManage").value(true)).andExpect(jsonPath("$.canWithdraw").value(false))
-            .andExpect(jsonPath("$.canViewRecords").value(false)).andExpect(jsonPath("$.records").doesNotExist());
+            .andExpect(jsonPath("$.canViewRecords").value(true)).andExpect(jsonPath("$.records").exists());
         manage(id,"revision",Map.of("profileId",secondProfileId,"revision",0,"plan",next),false);
         String task=java.util.UUID.randomUUID().toString();
         jdbc.update("INSERT INTO reminder_tasks(id,plan_id,scheduled_at,status) VALUES(?,?,?,'COMPLETED')",
@@ -970,11 +1032,12 @@ class CareRequestPlanShareTests {
         assertEquals(1,count("SELECT COUNT(*) FROM medication_plans WHERE plan_revision=1 AND id=?",id));
     }
 
-    /* ---------------------- 照护人自管三项授权 · 被照护人执行期不可申请照护他人 ---------------------- */
+    /* ---------------------- 照护权限接口与自修改例外 · 被照护人执行期不可申请照护他人 ---------------------- */
 
     /**
-     * 图片里被照护人账号上的三个开关已移到照护人账号：照护人本人可以切换这三项权限，
-     * 与当前授权状态一致落库；无关的第三人仍然不能改。
+     * 小程序仅在照护人账号展示“允许被照护人自行修改”开关，被照护人账号不展示功能授权开关。
+     * 后端仍保留并校验档案本人逐项授权照护人的接口：照护人不能自行扩权，只能主动放弃已有权限；
+     * 自修改例外只能由照护人设置，无关第三人不能修改。
      */
     @Test void caregiverCannotSelfGrantAndOnlyOwnerCanTogglePermissions() throws Exception {
         JsonNode request = createRequest();
@@ -1034,79 +1097,14 @@ class CareRequestPlanShareTests {
             .andExpect(status().isOk());
     }
 
-    /**
-     * 被照护人（如李大爷）已经有生效的照护关系，且名下有正在执行的计划时：
-     * 资格接口返回不可申请，直接调创建接口也被服务端 409 拦下；计划暂停/未开始/结束/删除/撤回、
-     * 或照护关系解除后自动恢复可申请。
-     */
-    @Test void caredPersonWithPlanInExecutionCannotApplyToCareForOthers() throws Exception {
+    @Test void adultWithActivePlanCanStillApplyToCareForAnotherProfile() throws Exception {
         JsonNode request = createRequest();
         approve(request.get("id").asText(), profileId, true);
-        String relationId = relationOf(liEr, profileId).path("id").asText();
-
-        // 成为被照护人但还没有执行中的计划：仍可申请
+        String relation = relationOf(liEr,profileId).path("id").asText();
+        insertPlan(profileId, LocalDate.now(), LocalDate.now().plusDays(3));
         mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
             .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-
-        // 计划明天才开始：不算执行阶段
-        String futurePlan = insertPlan(profileId, LocalDate.now().plusDays(1), null);
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-
-        // 今天开始、未暂停、未撤回、未删除：进入执行阶段
-        String running = insertPlan(profileId, LocalDate.now(), LocalDate.now().plusDays(3));
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.allowed").value(false))
-            .andExpect(jsonPath("$.code").value("CARED_IN_EXECUTION"))
-            .andExpect(jsonPath("$.reason").isNotEmpty());
-
-        // 创建接口同样拦截：李大爷想在执行期去照护李二，必须 409
-        mvc.perform(post("/api/v1/family/care-requests")
-                .header("Authorization", token(liDaYe))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("targetUsername", liEr.getUsername(), "relationType", "PARENT"))))
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("CARED_IN_EXECUTION"));
-        assertEquals(0, count("SELECT COUNT(*) FROM care_requests WHERE requester_id=?", liDaYe.getId()));
-
-        // 暂停计划 → 恢复可申请
-        jdbc.update("UPDATE medication_plans SET paused_at=NOW() WHERE id=?", running);
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-        jdbc.update("UPDATE medication_plans SET paused_at=NULL WHERE id=?", running);
-
-        // 计划已过期 → 恢复可申请
-        jdbc.update("UPDATE medication_plans SET end_date=? WHERE id=?", LocalDate.now().minusDays(1), running);
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-        jdbc.update("UPDATE medication_plans SET end_date=? WHERE id=?", LocalDate.now().plusDays(3), running);
-
-        // 计划已撤回 / 已删除 → 恢复可申请
-        jdbc.update("UPDATE medication_plans SET withdrawn_at=NOW() WHERE id=?", running);
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-        jdbc.update("UPDATE medication_plans SET withdrawn_at=NULL, deleted_at=NOW() WHERE id=?", running);
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-        jdbc.update("UPDATE medication_plans SET deleted_at=NULL WHERE id=?", running);
-
-        // 仍在执行、但照护关系被解除 → 不再是"被照护对象"，恢复可申请，且能真正发出去
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(false));
-        mvc.perform(delete("/api/v1/family/relations/" + relationId).header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk());
-        mvc.perform(get("/api/v1/family/care-requests/eligibility").header("Authorization", token(liDaYe)))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.allowed").value(true));
-        mvc.perform(post("/api/v1/family/care-requests")
-                .header("Authorization", token(liDaYe))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("targetUsername", liEr.getUsername(), "relationType", "PARENT"))))
-            .andExpect(status().isOk());
-        assertEquals(1, count("SELECT COUNT(*) FROM care_requests WHERE requester_id=?", liDaYe.getId()));
-
-        // 另一份未开始计划仍在：不是"被照护"身份（没有生效关系），也不受影响
-        assertEquals(1, count("SELECT COUNT(*) FROM medication_plans WHERE id=?", futurePlan));
+        assertEquals(relation,relationOf(liEr,profileId).path("id").asText());
     }
 
     /** 照护人自己不是被照护对象：即使名下有执行中的计划，也不受该规则限制 */

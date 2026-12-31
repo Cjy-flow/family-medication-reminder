@@ -68,9 +68,11 @@ public class MedicationProfileService {
     private final MedicationProfileDraftService drafts;
     private final CarePermissionService carePermissions;
 
+    private final AgeRegistrationService ages;
     public MedicationProfileService(MedicationProfileRepository profiles, ProfileMedicineRepository medicines,
                                     AuditService audit, UserRepository users, MedicationProfileDraftService drafts,
-                                    CarePermissionService carePermissions) {
+                                    CarePermissionService carePermissions, AgeRegistrationService ages) {
+        this.ages=ages;
         this.profiles = profiles;
         this.medicines = medicines;
         this.audit = audit;
@@ -100,7 +102,14 @@ public class MedicationProfileService {
      */
     private List<ProfileRow> accessible(User user) {
         // 管理员身份不自动获得个人医疗数据；管理操作走专用管理接口。
-        return profiles.findAccessibleByUser(user.getId());
+        return profiles.findAccessibleByUser(user.getId()).stream()
+            .filter(row -> user.getId().equals(row.ownerUserId()) || permitsProcessing(row))
+            .toList();
+    }
+
+    List<String> reminderProfileIds(User user) {
+        return visible(user).stream().filter(row -> hasPermission(user.getId(), row, "VIEW_REMINDERS"))
+            .map(ProfileRow::id).toList();
     }
 
     private List<ProfileRow> visible(User user) {
@@ -130,8 +139,20 @@ public class MedicationProfileService {
         return profiles.activePermissionCodes(profileId, userId);
     }
 
+    private boolean permitsProcessing(ProfileRow profile) {
+        if (profile.ownerUserId()==null) return true;
+        User subject=users.findById(profile.ownerUserId()).orElse(null);
+        if (subject==null) return true;
+        int age=ages.age(subject);
+        if (age<0 || age>=14) return true;
+        String guardian=ages.guardianId(subject);
+        return age>=8 && guardian!=null && carePermissions.isCaregiverForProfile(profile.id(),guardian);
+    }
+
     private boolean hasPermission(String userId, ProfileRow profile, String permission) {
         if (permission == null) return false;
+        if ((!userId.equals(profile.ownerUserId()) || CarePermissionService.isStructural(permission))
+            && !permitsProcessing(profile)) return false;
         boolean own = userId.equals(profile.ownerUserId()) || userId.equals(profile.primaryContactUserId());
         if (own) {
             if (!CarePermissionService.isStructural(permission)) return true;
@@ -588,14 +609,16 @@ public class MedicationProfileService {
         return new ProfileDtos.ProfileResponse(
             profile.id(), profile.profileType(), profile.displayName(), profile.personName(),
             full ? profile.birthDate() : null,
-            profile.gender(), formatMeasurement(profile.heightCm()), full ? formatMeasurement(profile.weightKg()) : null,
+            full ? profile.gender() : null, full ? formatMeasurement(profile.heightCm()) : null, full ? formatMeasurement(profile.weightKg()) : null,
             profile.dependentRelation(),
             full ? profile.medicalHistory() : null, full ? profile.allergyHistory() : null,
             full ? profile.ownerUserId() : null, full ? profile.primaryContactUserId() : null,
             contact ? profile.emergencyContactName() : null, contact ? profile.emergencyContactPhoneMasked() : null,
             full ? profile.creationReason() : null, profile.status(),
             isOwner, relationLabel, editable, authorizations,
-            careManaged, careRestricted, careNotice, caregiverNames);
+            careManaged, careRestricted, careNotice, caregiverNames,
+            hasPermission(user.getId(), profile, "VIEW_REMINDERS"),
+            hasPermission(user.getId(), profile, "ADD_OTC_REMINDER"));
     }
 
     private ProfileDtos.UpdateProfileResponse toUpdateResponse(ProfileRow profile, User user,
@@ -609,7 +632,8 @@ public class MedicationProfileService {
             base.emergencyContactName(), base.emergencyContactPhoneMasked(),
             base.creationReason(), base.status(),
             base.isOwner(), base.relationLabel(), base.editableFields(), base.authorizations(),
-            changed, changes, base.careManaged(), base.careRestricted(), base.careNotice(), base.caregiverNames());
+            changed, changes, base.careManaged(), base.careRestricted(), base.careNotice(), base.caregiverNames(),
+            base.canViewReminders(), base.canAddPlan());
     }
 
     private static String blankToNull(String value) {

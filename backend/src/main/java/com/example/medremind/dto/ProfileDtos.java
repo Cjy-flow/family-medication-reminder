@@ -75,7 +75,9 @@ public final class ProfileDtos {
         /** 当前账号在 structurally 修改上是否受限（即使部分开放也提示照护管理状态） */
         boolean careRestricted,
         String careNotice,
-        List<String> caregiverNames) { }
+        List<String> caregiverNames,
+        boolean canViewReminders,
+        boolean canAddPlan) { }
 
     public record CreateProfileRequest(
         // 姓名必填：档案要能对应到一个具体的人，而不是只有一个档案标题
@@ -185,7 +187,9 @@ public final class ProfileDtos {
         boolean careManaged,
         boolean careRestricted,
         String careNotice,
-        List<String> caregiverNames) { }
+        List<String> caregiverNames,
+        boolean canViewReminders,
+        boolean canAddPlan) { }
 
     /**
      * 切换当前用药档案（POST /me/current-profile）。

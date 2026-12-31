@@ -123,11 +123,21 @@ public class ReminderRepository {
      * 但也不能隐藏——否则用户会以为记录丢了。这与前端列表分组里的"计划已删除"标记是同一个判断。
      */
     public List<TaskRow> findTasks(String profileId, String status, LocalDateTime from) {
+        return findTasks(List.of(profileId), status, from, null);
+    }
+
+    public List<TaskRow> findTasks(List<String> profiles, String status, LocalDateTime from, LocalDateTime until) {
+        if (profiles.isEmpty()) return List.of();
+        String marks = String.join(",", profiles.stream().map(id -> "?").toList());
         StringBuilder sql = new StringBuilder(BASE_SQL)
-            .append(" WHERE p.care_pending=0 AND p.profile_id = ? AND t.status <> 'CANCELLED' AND t.scheduled_at >= ?");
-        List<Object> args = new ArrayList<>();
-        args.add(profileId);
+            .append(" WHERE p.care_pending=0 AND p.profile_id IN (").append(marks)
+            .append(") AND t.status <> 'CANCELLED' AND t.scheduled_at >= ?");
+        List<Object> args = new ArrayList<>(profiles);
         args.add(Timestamp.valueOf(from));
+        if (until != null) {
+            sql.append(" AND t.scheduled_at < ?");
+            args.add(Timestamp.valueOf(until));
+        }
 
         if (status != null && !status.isBlank()) {
             sql.append(" AND t.status = ?");
@@ -449,6 +459,27 @@ public class ReminderRepository {
                                 java.math.BigDecimal totalQuantity, java.math.BigDecimal remainingQuantity,
                                 String quantityUnit, String expiryDate,
                                 int timesPerDay, int intervalDays) { }
+
+    public record Intake(String task, String action, LocalDateTime at, java.math.BigDecimal amount, String unit) {}
+
+    public List<Intake> intakeFacts(String profileId) {
+        return jdbc.query("""
+            SELECT r.reminder_task_id,r.action,r.actual_at,
+                   COALESCE(r.actual_quantity,a.amount) AS amount,
+                   CASE WHEN r.actual_quantity IS NOT NULL THEN r.actual_unit ELSE a.unit END AS unit
+            FROM medication_records r
+            JOIN reminder_tasks t ON t.id=r.reminder_task_id
+            JOIN medication_plans p ON p.id=t.plan_id
+            LEFT JOIN (SELECT x.record_id,SUM(x.amount) amount,MIN(b.unit) unit
+                       FROM plan_stock_allocations x JOIN plan_stock_boxes b ON b.id=x.box_id
+                       JOIN medication_plans bp ON bp.id=b.plan_id AND bp.profile_id=?
+                     GROUP BY x.record_id HAVING COUNT(DISTINCT b.unit)=1) a ON a.record_id=r.id
+            WHERE p.profile_id=? AND p.care_pending=0 AND t.status='COMPLETED'
+              AND r.voided_at IS NULL AND r.action IN ('TAKEN','PARTIAL')
+            ORDER BY r.actual_at DESC,r.id DESC
+            """, (rs,i) -> new Intake(rs.getString(1),rs.getString(2),rs.getObject(3,LocalDateTime.class),
+                rs.getBigDecimal(4),rs.getString(5)),profileId,profileId);
+    }
 
     public List<PlanInventory> planInventories(String profileId) {
         return jdbc.query("""

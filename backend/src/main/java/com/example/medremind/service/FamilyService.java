@@ -35,11 +35,12 @@ public class FamilyService {
     }};
 
     /**
-     * 接受邀请后默认授予的两项。
-     * 只给"能看"：改提醒、确认服药、删提醒都属于需要逐项单独授的动作，
-     * 默认给出去等于把照护关系一次变成完全代理。
+     * 接受邀请后默认授予的只读能力：能看档案、提醒与服药记录。
+     * 只给"能看"：改提醒、代记服药、代录/删提醒都属于需要逐项单独授的动作，
+     * 默认给出去等于把照护关系一次变成完全代理。服药记录同属只读，
+     * 照护者监督家人服药是基础场景，故一并默认授予（仍可由被照护人关闭）。
      */
-    private static final List<String> DEFAULT_CODES = List.of("VIEW_PROFILE", "VIEW_REMINDERS");
+    private static final List<String> DEFAULT_CODES = List.of("VIEW_PROFILE", "VIEW_REMINDERS", "VIEW_MEDICATION_RECORDS");
 
     private static final List<String> RELATION_TYPES =
         List.of("PARENT", "CHILD", "SPOUSE", "RELATIVE", "CAREGIVER");
@@ -50,6 +51,7 @@ public class FamilyService {
     /** 照护申请同样 7 天：时间窗与邀请码一致，过期后必须由申请人重新发起 */
     private static final int CARE_REQUEST_VALID_DAYS = 7;
 
+    private final AgeRegistrationService ages;
     private final CarePlanHandoff handoff;
     private final FamilyRepository family;
     private final MedicationProfileService profiles;
@@ -62,7 +64,8 @@ public class FamilyService {
     private final ObjectMapper json;
 
     public FamilyService(FamilyRepository family, MedicationProfileService profiles, AuditService audit,
-                         NotificationService notifications, CryptoService crypto, ObjectMapper json, CarePlanHandoff handoff) {
+                         NotificationService notifications, CryptoService crypto, ObjectMapper json, CarePlanHandoff handoff, AgeRegistrationService ages) {
+        this.ages = ages;
         this.handoff = handoff;
         this.family = family;
         this.profiles = profiles;
@@ -171,6 +174,8 @@ public class FamilyService {
             return toInvitation(family.findInvitation(invitationId), user);
         }
 
+        // 历史邀请在接收时也要校验，不允许已发出的邀请码绕开未成年人保护。
+        ages.checkInvitationOwner(invite.inviterId(),user.getId());
         RelationRow existing = family.findRelationByProfileAndUser(invite.profileId(), user.getId());
         String relationId;
         if (existing != null) {
@@ -301,7 +306,7 @@ public class FamilyService {
             throw new BusinessException("INVALID_TARGET", "请填写对方的手机号或登录用户名", HttpStatus.BAD_REQUEST);
         }
         family.lockSender(user.getId());
-        // 被照护且正在执行用药计划的人不能再申请照护别人：以服务端判定为准，页面提示只是同一规则的提前展示
+        // 按发起人的账号年龄判定，其他档案的执行情况不影响本次资格。
         FamilyDtos.CareEligibilityView eligibility = careRequestEligibility(user);
         if (!eligibility.allowed()) {
             throw new BusinessException(eligibility.code(), eligibility.reason(), HttpStatus.CONFLICT);
@@ -382,19 +387,11 @@ public class FamilyService {
         return Boolean.TRUE.equals(start) ? "确认后开启提醒。" : "暂不开启提醒。";
     }
 
-    /**
-     * 能否发起新的照护申请（申请照护别人）。
-     *
-     * 规则：一旦成为被照护对象（存在生效中的"别人照护我"关系），且名下档案有用药计划正在执行
-     * （ACTIVE、未暂停、未撤回、未删除、今天在起止日期内），这段期间不允许再去申请照护其他人。
-     * 计划结束 / 暂停 / 删除，或照护关系解除后，条件不再成立即自动恢复，无需手工解封。
-     */
+    // 成年人的不同档案角色相互独立。
     @Transactional(readOnly = true)
     public FamilyDtos.CareEligibilityView careRequestEligibility(User user) {
-        if (family.isCaredPerson(user.getId()) && family.hasPlanInExecution(user.getId())) {
-            return new FamilyDtos.CareEligibilityView(false, "CARED_IN_EXECUTION",
-                "你正在接受家人的照护，并且目前有正在执行的用药计划，这段时间内暂不能申请照护其他人。"
-                    + "待用药计划结束、暂停或照护关系解除后即可恢复申请。");
+        if (ages.age(user)<18) {
+            return new FamilyDtos.CareEligibilityView(false, "ADULT_REQUIRED","请先核验本人年龄，未成年人不能发起照护他人的申请。");
         }
         return new FamilyDtos.CareEligibilityView(true, null, null);
     }
@@ -480,6 +477,7 @@ public class FamilyService {
         if (request.planBundle() != null && request.startReminder() != Boolean.TRUE.equals(req.startReminder()))
             throw new BusinessException("PLAN_CONFIRM_REQUIRED", "请核对提醒安排后重新确认", HttpStatus.CONFLICT);
 
+        ages.checkCareSender(user,request.requesterId());
         handoff.requireActiveSender(request.requesterId());
         if (request.plansOnly()) {
             handoff.apply(user, request, request.profileId(), req.confirmedPlanTokens());
@@ -714,14 +712,24 @@ public class FamilyService {
      * 补了两处：mock 在这里完全没有权限校验，任何登录用户按 id 就能解除任意关系；
      * 另外授权要一并作废（写 revoked_at），否则关系没了、权限还在，是最典型的越权残留。
      * 已经生成的提醒不做级联改动——撤销影响的是"之后还能做什么"，不是"已经发生过什么"。
+     *
+     * 另加一条：用药计划还在执行期间，双方都不得解除；停止计划是照护人专属动作，
+     * 被照护人只能请照护人先停计划，照护人则可先停计划再解除。
      */
     @Transactional
     public FamilyDtos.RelationView revoke(User user, String relationId) {
         RelationRow relation = requireRelation(relationId);
-        boolean allowed = profiles.isOwnProfile(user, relation.profileId())
-            || user.getId().equals(relation.relatedUserId());
-        if (!allowed) {
+        boolean caregiver = user.getId().equals(relation.relatedUserId());
+        boolean owner = profiles.isOwnProfile(user, relation.profileId());
+        if (!caregiver && !owner) {
             throw new BusinessException("FORBIDDEN", "你没有解除该照护关系的权限", HttpStatus.FORBIDDEN);
+        }
+
+        if (family.hasProfilePlanInExecution(relation.profileId())) {
+            throw new BusinessException("PLAN_IN_EXECUTION",
+                owner ? "请先联系照护人停止用药计划，再解除照护关系"
+                      : "请先停止用药计划，再解除照护关系",
+                HttpStatus.CONFLICT);
         }
 
         family.revokeRelation(relationId);

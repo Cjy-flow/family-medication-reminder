@@ -230,7 +230,9 @@ public final class ReminderDtos {
         int skipped,
         int pending,
         int activeDays,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Double adherenceRate) { }
+        @JsonInclude(JsonInclude.Include.NON_NULL) Double adherenceRate,
+        int onTime, int late, int early, int partial, int unknownTime,
+        Double onTimeRate, Double missedRate, int windowMinutes) { }
 
     /**
      * 单个计划的消耗与库存。
@@ -255,7 +257,8 @@ public final class ReminderDtos {
         @JsonInclude(JsonInclude.Include.NON_NULL) String expiryDate,
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer daysToExpiry,
         @JsonInclude(JsonInclude.Include.NON_NULL) java.math.BigDecimal dailyConsumption,
-        @JsonInclude(JsonInclude.Include.NON_NULL) Integer daysRemaining) { }
+        @JsonInclude(JsonInclude.Include.NON_NULL) Integer daysRemaining,
+        String consumedUnit, boolean consumptionIncomplete, java.time.LocalDate firstShortDate, java.time.LocalDate exhaustedOn) { }
 
     public record StatisticsResponse(
         String profileId,

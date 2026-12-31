@@ -89,6 +89,8 @@ require('../../utils/care-mode').register({
           shortId: raw.id.slice(-6),
           typeText: role.typeLabel,
           roleKey: role.key,
+          canViewReminders: profileRole.canView(raw, me),
+          canAddPlan: profileRole.canAdd(raw, me),
           roleBadge: role.badge,
           roleDetail: role.detail,
           relationText: raw.relationLabel || role.badge,
@@ -129,6 +131,10 @@ require('../../utils/care-mode').register({
 
   /* ---------------- 用药入口 ---------------- */
 
+  openSingleReminders() {
+    require('../../utils/care-receipt').openReceipt({ profileId: this.profileId, startReminder: true })
+  },
+
   goReminders() {
     const profile = this.data.profile
     if (!profile) return
@@ -144,7 +150,7 @@ require('../../utils/care-mode').register({
   goPlanAssistant() {
     const profile = this.data.profile
     if (!profile) return
-    app.globalData.carePlanTarget = profile.isOwner ? '' : profile.id
+    app.globalData.carePlanTarget = profile.id
     app.globalData.aiEntryMode = 'assistant'
     wx.switchTab({ url: '/pages/ai/ai' })
   },

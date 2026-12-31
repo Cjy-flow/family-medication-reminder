@@ -59,7 +59,7 @@ class PlanWorkflowTests {
         jdbc.update("INSERT INTO medicines(id,generic_name,display_name,category_id,category_version,status,created_by) VALUES(?,?,?, ?,1,'PUBLISHED',?)",medicine,"测试药品"+medicine,"测试药品"+medicine,category,a.getId());
     }
     private User user(String role) {
-        String id=UUID.randomUUID().toString();User u=new User(id,"test_"+id.substring(0,8),encoder.encode("TestPassword123"),"虚构测试用户");u.addRole(roles.findById(role).orElseThrow());return users.saveAndFlush(u);
+        String id=UUID.randomUUID().toString();User u=MemberFixture.adult(new User(id,"test_"+id.substring(0,8),encoder.encode("TestPassword123"),"虚构测试用户"));u.addRole(roles.findById(role).orElseThrow());return users.saveAndFlush(u);
     }
     private String profile(User user) {
         String id=UUID.randomUUID().toString();jdbc.update("INSERT INTO medication_profiles(id,owner_user_id,primary_contact_user_id,profile_type,display_name,status) VALUES(?,?,?,'SELF','虚构用药档案','ACTIVE')",id,user.getId(),user.getId());return id;
@@ -88,6 +88,14 @@ class PlanWorkflowTests {
             INSERT INTO medication_profiles(id,primary_contact_user_id,profile_type,display_name,status)
             VALUES (?,?,'DEPENDENT','照护档案','ACTIVE')
             """, dependent, a.getId());
+        // 与小程序「保存到档案」相同，先在代管档案下预检，再创建并确认草稿。
+        String check = json.writeValueAsString(Map.of("profileId", dependent, "plans", List.of(plan())));
+        mvc.perform(post("/api/v1/reminders/plan-conflicts/check").header("Authorization", token(b))
+                .contentType(MediaType.APPLICATION_JSON).content(check))
+            .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("PROFILE_NOT_FOUND"));
+        mvc.perform(post("/api/v1/reminders/plan-conflicts/check").header("Authorization", token(a))
+                .contentType(MediaType.APPLICATION_JSON).content(check))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.conflicts").isEmpty());
         String draft = body(mvc.perform(post("/api/v1/plan-imports/manual")
                 .header("Authorization", token(a)).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("profileId", dependent, "familyMode", true, "text", "测试资料"))))
@@ -257,6 +265,9 @@ class PlanWorkflowTests {
         for(String state:List.of("ENDED","STOPPED","DELETED"))mvc.perform(get("/api/v1/reminders/plan-history").param("profileId",profile).param("status",state).header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
         mvc.perform(get("/api/v1/reminders/plan-history/"+ended).header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.historyStatus").value("ENDED")).andExpect(jsonPath("$.times[0]").value("08:00")).andExpect(jsonPath("$.records.total").value(1)).andExpect(jsonPath("$.records.items[0].action").value("TAKEN"));
         mvc.perform(get("/api/v1/plans/"+deleted+"/origin").header("Authorization",token(a))).andExpect(status().isOk()).andExpect(jsonPath("$.originalText").value("虚构原始用药说明"));
+        var basic=aiContexts.loadHistorical(a,profile,"过往计划");
+        assertFalse(basic.digest().contains("虚构原始用药说明"));
+        assertFalse(basic.digest().contains("操作留痕节选"));
         var context=aiContexts.loadHistorical(a,profile,"请查询过往计划，计划编号："+ended);
         assertTrue(context.hasData());assertEquals(1,context.citations().size());assertEquals(ended,context.citations().get(0).sourceRefId());assertTrue(context.digest().contains("已结束"));assertTrue(context.digest().contains("TAKEN"));assertTrue(context.digest().contains("虚构原始用药说明"));
         assertEquals(before,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks t JOIN medication_plans p ON p.id=t.plan_id WHERE p.profile_id=?",Integer.class,profile));

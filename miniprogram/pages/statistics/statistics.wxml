@@ -36,10 +36,17 @@ module.exports = { num: num }
   <block wx:else>
     <view class="card rate-card">
       <text class="rate-value">{{rateText}}</text>
-      <text class="rate-label">按时服药率 = 已服 ÷（已服 + 漏服）</text>
+      <text class="rate-label">按时服药率 · 原定时间前后 {{summary.windowMinutes}} 分钟内完整服用</text>
+      <text class="rate-label">各比率按已服（含部分）与漏服之和计算。延后仍按原定时点统计。没有实际时间不算按时。</text>
+      <text class="rate-label">完成率 {{summary.adherenceRate != null ? summary.adherenceRate + '%' : '—'}} · 漏服率 {{summary.missedRate != null ? summary.missedRate + '%' : '—'}}</text>
       <view class="metric-grid">
-        <view class="metric"><text class="metric-num">{{fmt.num(summary.expected)}}</text><text>应服</text></view>
-        <view class="metric"><text class="metric-num">{{fmt.num(summary.taken)}}</text><text>已服</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.expected)}}</text><text>计划次数</text></view>
+        <view class="metric"><text class="metric-num">{{fmt.num(summary.taken)}}</text><text>已服含部分</text></view>
+        <view class="metric"><text class="metric-num">{{summary.onTime}}</text><text>按时</text></view>
+        <view class="metric"><text class="metric-num">{{summary.late}}</text><text>偏晚</text></view>
+        <view class="metric"><text class="metric-num">{{summary.early}}</text><text>偏早</text></view>
+        <view class="metric"><text class="metric-num">{{summary.partial}}</text><text>部分服用</text></view>
+        <view class="metric"><text class="metric-num">{{summary.unknownTime}}</text><text>时间未知</text></view>
         <view class="metric"><text class="metric-num">{{fmt.num(summary.missed)}}</text><text>漏服</text></view>
         <view class="metric"><text class="metric-num">{{fmt.num(summary.skipped)}}</text><text>跳过</text></view>
         <view class="metric"><text class="metric-num">{{fmt.num(summary.pending)}}</text><text>待确认</text></view>
@@ -74,11 +81,13 @@ module.exports = { num: num }
           <text class="plan-name">{{item.medicineName}}</text>
           <text class="plan-meta">{{item.dosageText || '用法未填写'}}</text>
           <view class="plan-metrics">
-            <text>已服 {{item.takenDoses}} 次 · 漏服 {{item.missedDoses}} 次 · 消耗 {{fmt.num(item.consumed)}}</text>
+            <text>已服 {{item.takenDoses}} 次 · 漏服 {{item.missedDoses}} 次 · 消耗 {{item.consumptionIncomplete ? '数量不全或单位不同，未合计' : fmt.num(item.consumed) + (item.consumedUnit || '')}}</text>
           </view>
           <view class="plan-metrics">
             <text>剩余 {{fmt.num(item.remainingQuantity)}}{{item.quantityUnit || ''}}</text>
-            <text wx:if="{{item.daysRemaining !== null}}">预计可用 {{item.daysRemaining}} 天</text>
+            <text wx:if="{{item.firstShortDate}}">预计有效库存首次不足 {{item.firstShortDate}}</text>
+            <text wx:if="{{item.exhaustedOn}}">按当前计划预计耗尽 {{item.exhaustedOn}}</text>
+            <text wx:if="{{item.daysRemaining != null}}">按日均用量约可用 {{item.daysRemaining}} 天</text>
             <text wx:if="{{item.expiryDate}}">有效期 {{item.expiryDate}}</text>
           </view>
           <text wx:if="{{item.remainingQuantity === null}}" class="plan-hint">未登记库存数量，剩余与耗尽时间不作估算。</text>

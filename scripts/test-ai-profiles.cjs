@@ -29,6 +29,7 @@ function setup(profiles, relations = []) {
     '/ai/conversations': []
   }
   global.wx = {
+    showModal:o=>o.success({confirm:true}),
     getStorageSync: () => '', setStorageSync() {}, removeStorageSync() {},
     getDeviceInfo: () => ({ platform: 'devtools' }),
     showToast() {}, showLoading() {}, hideLoading() {},
@@ -159,6 +160,7 @@ test('切换后延迟完成的图片、转写和历史详情不会带入新对�
   wx.uploadFile = (options) => { upload = options }
   const bar = require('./ai-composer-fixture.cjs')(page)
   bar.pickImage()
+  await tick()
   choose('managed')
   upload.success({ statusCode: 200, data: '{"id":"previous-image"}' })
   await tick()

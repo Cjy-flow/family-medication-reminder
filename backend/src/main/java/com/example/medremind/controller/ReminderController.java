@@ -29,12 +29,23 @@ public class ReminderController {
     /**
      * @param profileId 可选，缺省取当前档案
      * @param status    可选，PENDING / POSTPONED / COMPLETED / MISSED / SKIPPED
+     * @param from      可选，YYYY-MM-DD，只返回 scheduled_at >= from 的剂次；
+     *                  缺省维持「今天及以后」的今日待办口径（首页等调用方不受影响）
      */
+    @GetMapping("/family")
+    public List<ReminderDtos.ReminderItem> family(@AuthenticationPrincipal User user,
+                                                  @RequestParam(required = false) String profileId,
+                                                  @RequestParam(required = false) String from,
+                                                  @RequestParam(required = false) String through) {
+        return reminders.family(user, profileId, from, through);
+    }
+
     @GetMapping
     public List<ReminderDtos.ReminderItem> list(@AuthenticationPrincipal User user,
                                                @RequestParam(required = false) String profileId,
-                                               @RequestParam(required = false) String status) {
-        return reminders.list(user, profileId, status);
+                                               @RequestParam(required = false) String status,
+                                               @RequestParam(required = false) String from) {
+        return reminders.list(user, profileId, status, from);
     }
 
     /**

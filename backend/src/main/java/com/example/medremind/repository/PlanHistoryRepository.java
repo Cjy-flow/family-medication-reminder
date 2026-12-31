@@ -54,8 +54,17 @@ public class PlanHistoryRepository {
     public Map<String,Object> list(String profile,String status,String keyword,int page,
                                   String actorId,boolean canEditMedicine,boolean canEditSchedule,
                                   boolean canDelete,boolean canManageSettings,boolean canControlReminder){
-        String where=" WHERE p.care_pending=0 AND p.profile_id=? AND "+filter(status)+" AND (?='' OR LOCATE(?,m.display_name)>0)";
-        Long total=jdbc.queryForObject("SELECT COUNT(*) FROM medication_plans p JOIN medicines m ON m.id=p.medicine_id"+where,Long.class,profile,keyword,keyword);
+        String scope=" WHERE p.care_pending=0 AND p.profile_id=? AND (?='' OR LOCATE(?,m.display_name)>0)";
+        String where=scope+" AND "+filter(status);
+        // 统计使用与分页完全相同的谓词，覆盖当前档案的所有页。
+        var keys = List.of("PLANS","ACTIVE","DISABLED","PAUSED","ENDED","STOPPED","WITHDRAWN","DELETED","ALL");
+        var counters = keys.stream().map(key -> "COUNT(CASE WHEN "+filter(key)+" THEN 1 END)").toList();
+        var counts = jdbc.queryForObject("SELECT "+String.join(",", counters)
+            +" FROM medication_plans p JOIN medicines m ON m.id=p.medicine_id"+scope, (rs, index) -> {
+                Map<String,Long> result = new LinkedHashMap<>();
+                for (int i=0;i<keys.size();i++) result.put(keys.get(i),rs.getLong(i+1));
+                return result;
+            },profile,keyword,keyword);
         var rows=jdbc.queryForList(SELECT+where+"""
              ORDER BY (p.deleted_at IS NOT NULL), (p.status<>'ACTIVE'),
                       (p.end_date IS NOT NULL AND p.end_date<CURRENT_DATE),
@@ -66,7 +75,7 @@ public class PlanHistoryRepository {
             manage(item,row,actorId,canEditMedicine,canEditSchedule,canDelete,canManageSettings,canControlReminder);
             return item;
         }).toList();
-        return Map.of("items",items,"total",total==null?0:total,"page",page,"pageSize",20);
+        return Map.of("items",items,"total",counts.get(status),"statusCounts",counts,"page",page,"pageSize",20);
     }
     private void manage(Map<String,Object> item, Map<String,Object> row, String actorId,
                         boolean canEditMedicine, boolean canEditSchedule, boolean canDelete, boolean canManageSettings,
@@ -99,6 +108,7 @@ public class PlanHistoryRepository {
         var rows=jdbc.queryForList(SELECT+" WHERE p.care_pending=0 AND p.profile_id=? AND p.id=?",profile,id);
         if (rows.isEmpty()) return null;
         var item=normalize(rows.get(0));
+        item.put("profileName", rows.get(0).get("profileName"));
         manage(item,rows.get(0),actorId,canEditMedicine,canEditSchedule,canDelete,canManageSettings,canControlReminder);
         return item;
     }

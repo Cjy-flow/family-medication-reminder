@@ -18,6 +18,11 @@ final class MemberFixture {
     private static final AtomicInteger NEXT_PHONE = new AtomicInteger();
     private MemberFixture() { }
 
+    static User adult(User user) {
+        user.recordBirth(new CryptoService("").encrypt("1990-01-01"),"DEMO");
+        return user;
+    }
+
     static String phone() {
         return String.format(Locale.ROOT, "199%08d", NEXT_PHONE.incrementAndGet());
     }
@@ -33,7 +38,7 @@ final class MemberFixture {
     static String create(ApplicationContext context, String username, String password, String displayName, String phone) {
         Role role = context.getBean(RoleRepository.class).findById("USER").orElseThrow();
         String hash = context.getBean(PasswordEncoder.class).encode(password);
-        User user = new User(UUID.randomUUID().toString(), username, hash, displayName);
+        User user = MemberFixture.adult(new User(UUID.randomUUID().toString(), username, hash, displayName));
         user.addRole(role);
         return context.getBean(JwtService.class).create(bindPhone(context, user, phone));
     }

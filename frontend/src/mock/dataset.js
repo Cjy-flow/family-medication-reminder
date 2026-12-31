@@ -756,60 +756,90 @@ export const adminMedicines = reactive([
     id: 'med-1',
     name: '对乙酰氨基酚片',
     displayName: '对乙酰氨基酚片（演示）',
+    tradeName: '泰诺林',
+    dosageForm: '片剂',
+    manufacturer: '演示制药一厂',
+    approvalNumber: '国药准字H19990001',
     categoryId: 'cat-1',
     barcode: '6900000000001',
     spec: '0.5g × 20 片',
     batchNo: 'DEMO-2601',
     applicablePopulation: '成人',
     expiryDate: '2028-06-30',
+    leafletCount: 2,
+    publishedLeafletCount: 1,
     status: 'PUBLISHED'
   },
   {
     id: 'med-2',
     name: '布洛芬缓释胶囊',
     displayName: '布洛芬缓释胶囊（演示）',
+    tradeName: '芬必得',
+    dosageForm: '胶囊剂',
+    manufacturer: '演示制药二厂',
+    approvalNumber: '国药准字H20000002',
     categoryId: 'cat-1',
     barcode: '6900000000002',
     spec: '0.3g × 10 粒',
     batchNo: 'DEMO-2602',
     applicablePopulation: '成人',
     expiryDate: '2027-12-31',
+    leafletCount: 1,
+    publishedLeafletCount: 1,
     status: 'PUBLISHED'
   },
   {
     id: 'med-3',
     name: '盐酸二甲双胍片',
     displayName: '盐酸二甲双胍片（演示）',
+    tradeName: '格华止',
+    dosageForm: '片剂',
+    manufacturer: '演示制药三厂',
+    approvalNumber: '国药准字H20010003',
     categoryId: 'cat-2',
     barcode: '6900000000003',
     spec: '0.5g × 30 片',
     batchNo: 'DEMO-2603',
     applicablePopulation: '成人',
     expiryDate: '2029-03-31',
+    leafletCount: 2,
+    publishedLeafletCount: 1,
     status: 'PUBLISHED'
   },
   {
     id: 'med-4',
     name: '维生素 C 咀嚼片',
     displayName: '维生素 C 咀嚼片（演示）',
+    tradeName: '',
+    dosageForm: '咀嚼片',
+    manufacturer: '演示制药四厂',
+    approvalNumber: '国药准字H20020004',
     categoryId: 'cat-1',
     barcode: '6900000000004',
     spec: '100mg × 60 片',
     batchNo: 'DEMO-2604',
     applicablePopulation: '成人及儿童',
     expiryDate: '2027-09-30',
+    leafletCount: 1,
+    publishedLeafletCount: 0,
     status: 'DRAFT'
   },
   {
     id: 'med-5',
     name: '复方镇静片（演示虚构药品）',
     displayName: '复方镇静片（演示虚构药品）',
+    tradeName: '',
+    dosageForm: '片剂',
+    manufacturer: '演示制药五厂',
+    approvalNumber: '国药准字H20030005',
     categoryId: 'cat-3',
     barcode: '6900000000005',
     spec: '5mg × 20 片',
     batchNo: 'DEMO-2605',
     applicablePopulation: '成人',
     expiryDate: '2028-01-31',
+    leafletCount: 0,
+    publishedLeafletCount: 0,
     status: 'RETIRED'
   }
 ])
@@ -966,14 +996,14 @@ export function demoListAdminMedicines(params = {}) {
     .filter((item) => {
       if (status && item.status !== status) return false
       if (!keyword) return true
-      return [item.name, item.displayName, item.barcode, item.batchNo]
+      return [item.name, item.displayName, item.tradeName, item.dosageForm, item.manufacturer, item.barcode, item.spec, item.batchNo, item.approvalNumber]
         .some((value) => String(value || '').toLowerCase().includes(keyword))
     })
     .map((item) => ({ ...item }))
 }
 
 export function demoCreateAdminMedicine(payload = {}) {
-  const created = { id: nextId('med'), ...payload, status: payload.status || 'DRAFT' }
+  const created = { id: nextId('med'), ...payload, status: payload.status || 'DRAFT', leafletCount: 0, publishedLeafletCount: 0 }
   adminMedicines.unshift(created)
   return { ...created }
 }
@@ -1045,20 +1075,43 @@ export function demoListAdminAnnouncements() {
   return adminAnnouncements.map((item) => ({ ...item }))
 }
 
+export function demoGetAdminAnnouncement(id) {
+  const item = adminAnnouncements.find((announcement) => announcement.id === id)
+  if (!item) throw new Error('公告不存在')
+  return { ...item }
+}
+
 export function demoCreateAdminAnnouncement(payload = {}) {
   const now = new Date().toISOString()
   const created = {
     id: nextId('ann'),
     title: payload.title,
     content: payload.content,
+    salutation: payload.salutation || '',
+    signature: payload.signature || '',
+    signDate: payload.signDate || '',
     status: 'PUBLISHED',
     publishedBy: '系统管理员（演示）',
-    publishedAt: now,
+    publishedAt: payload.publishedAt || now,
     createdAt: now,
     updatedAt: now
   }
   adminAnnouncements.unshift(created)
   return { ...created }
+}
+
+export function demoUpdateAdminAnnouncement(id, payload = {}) {
+  const item = adminAnnouncements.find((announcement) => announcement.id === id)
+  if (!item) throw new Error('公告不存在')
+  item.title = payload.title
+  item.content = payload.content
+  item.salutation = payload.salutation || ''
+  item.signature = payload.signature || ''
+  item.signDate = payload.signDate || ''
+  item.status = 'PUBLISHED'
+  item.publishedAt = payload.publishedAt || new Date().toISOString()
+  item.updatedAt = new Date().toISOString()
+  return { ...item }
 }
 
 export function demoOfflineAdminAnnouncement(id) {

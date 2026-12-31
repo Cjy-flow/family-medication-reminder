@@ -141,6 +141,7 @@ Component({
       const upload = async (filePath) => {
         if (!valid()) return finish()
         try {
+          if (!await require('../../utils/media-approval')('image') || !valid()) return finish()
           const body = await api.uploadAiImage(filePath)
           if (!valid()) return finish()
           if (!body || !body.id) throw new Error('缺少图片 ID')

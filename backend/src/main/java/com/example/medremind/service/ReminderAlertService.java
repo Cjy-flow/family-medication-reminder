@@ -127,19 +127,37 @@ public class ReminderAlertService {
             INSERT IGNORE INTO missed_dose_streaks(profile_id,plan_id,streak_count,last_missed_at,family_notified_2x_at)
             VALUES(?,?,0,NULL,NULL)
             """, profileId, planId);
+        if (refreshStreak(profileId, planId)) notifyFamilyMissedStreak(profileId, planId, taskId, medicineName, now);
+    }
+
+    // 只有新标记漏服时允许发通知。补记较早时点不能抹掉后续仍然连续的漏服。
+    boolean refreshStreak(String profileId, String planId) {
         var rows = jdbc.queryForList("""
-            SELECT streak_count, family_notified_2x_at FROM missed_dose_streaks
+            SELECT family_notified_2x_at FROM missed_dose_streaks
              WHERE profile_id=? AND plan_id=? FOR UPDATE
             """, profileId, planId);
-        if (rows.isEmpty()) return;
-        int current = rows.get(0).get("streak_count") instanceof Number n ? n.intValue() : 0;
-        boolean notified = rows.get(0).get("family_notified_2x_at") != null;
-        int next = current + 1;
+        if (rows.isEmpty()) return false;
+        var history = jdbc.queryForList("""
+            SELECT t.status, COALESCE(r2.scheduled_at,r1.scheduled_at,t.scheduled_at) AS due_at
+              FROM reminder_tasks t
+              LEFT JOIN reminder_tasks r1 ON r1.id=t.source_task_id
+              LEFT JOIN reminder_tasks r2 ON r2.id=r1.source_task_id
+             WHERE t.plan_id=? AND t.status IN ('MISSED','COMPLETED','SKIPPED','PENDING')
+             ORDER BY due_at DESC,t.id DESC FOR UPDATE
+            """, planId);
+        int count = 0;
+        Object last = null;
+        for (var row : history) {
+            if (count == 0 && "PENDING".equals(row.get("status"))) continue;
+            if (!"MISSED".equals(row.get("status"))) break;
+            if (count++ == 0) last = row.get("due_at");
+        }
         jdbc.update("""
-            UPDATE missed_dose_streaks SET streak_count=?, last_missed_at=?
+            UPDATE missed_dose_streaks SET streak_count=?, last_missed_at=?,
+                   family_notified_2x_at=CASE WHEN ? < 2 THEN NULL ELSE family_notified_2x_at END
              WHERE profile_id=? AND plan_id=?
-            """, next, Timestamp.valueOf(now), profileId, planId);
-        if (next >= 2 && !notified) notifyFamilyMissedStreak(profileId, planId, taskId, medicineName, now);
+            """, count, last, count, profileId, planId);
+        return count >= 2 && rows.get(0).get("family_notified_2x_at") == null;
     }
 
     private void notifyFamilyMissedStreak(String profileId, String planId, String taskId,

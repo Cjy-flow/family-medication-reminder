@@ -66,13 +66,19 @@ test('入口在用途标签与步骤之间，按用途显示文案', () => {
   assert.match(html, /purpose === 'family' [?] '查看家人计划 ›' : '查看本人计划 ›'/)
 })
 
-test('本人和家人反复切换，返回保留选中目标、录入内容和未保存草稿字段', async () => {
+test('同档案返回保留录入，换档案取消保留、确认清空，计划入口按 ID 切换', async () => {
   const { page, visit, drafts, queries } = await setup()
   const inputs = { text: '已填文字', candidates: [{ medicineName: '测试', packageSize: '24' }], stage: 2 }
   page.setData({ ...structuredClone(inputs), savedTargetId: 'stale' })
   await page.openPlanList()
   const mine = await visit('own', 'mine')
   assert.deepEqual(mine.data.drafts.map(d => d.id), ['personal'])
+  let confirm = false
+  wx.showModal = options => options.success({ confirm })
+  page.setPurpose(event({ mode: 'family' }))
+  assert.equal(page.data.purpose, 'own')
+  for (const [key, value] of Object.entries(inputs)) assert.deepEqual(page.data[key], value)
+  confirm = true
   page.setPurpose(event({ mode: 'family' }))
   await tick()
   page.chooseCareProfile(event({ id: 'family-id' }))
@@ -81,7 +87,8 @@ test('本人和家人反复切换，返回保留选中目标、录入内容和�
   assert.equal(drafts.length, 1)
   assert.equal(page.data.purpose, 'family')
   assert.equal(page.data.targetProfileId, 'family-id')
-  for (const [key, value] of Object.entries(inputs)) assert.deepEqual(page.data[key], value)
+  assert.equal(page.data.text, '')
+  assert.ok(!page.data.candidates[0].medicineName)
   page.setPurpose(event({ mode: 'own' }))
   await page.openPlanList()
   await visit('own', 'mine')
@@ -130,4 +137,28 @@ test('缺少本人档案、无家人授权和家人路由缺 ID 均不跨档案�
   await tick()
   assert.equal(queries.length, 0)
   assert.equal(drafts.length, 0)
+})
+
+test('提醒入口可定位指定本人或家属档案，跨档案操作不继承旧药品',async()=>{
+  const {page}=await setup()
+  await page.enterProfile('managed')
+  await page.profileRequest
+  assert.equal(page.data.purpose,'family')
+  assert.equal(page.data.targetProfileId,'managed')
+  page.applyMethod('MANUAL')
+  page.data.candidates[0].medicineName='旧药品'
+  wx.showModal = options => options.success({confirm:true})
+  await page.enterProfile('mine')
+  assert.equal(page.data.purpose,'own')
+  assert.equal(page.data.profileId,'mine')
+  assert.equal(page.data.candidates[0].medicineName,'')
+})
+
+test('保存结果定位被照护型本人档案，不回退到默认本人', async () => {
+  const received = { id:'received',isOwner:true,profileType:'DEPENDENT',displayName:'本人接收' }
+  const {page,visit}=await setup([own,received])
+  page.setData({purpose:'own',savedTargetId:received.id,savedTargetName:received.displayName})
+  page.goPlanList()
+  await visit('own',received.id)
+  assert.equal(app.globalData.profileId,'mine')
 })

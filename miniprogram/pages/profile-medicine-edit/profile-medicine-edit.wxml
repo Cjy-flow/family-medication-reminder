@@ -45,6 +45,14 @@
       </view>
 
       <view class="frow">
+        <text class="flabel">适用人群</text>
+        <input class="finput" data-key="intendedPopulation" value="{{form.intendedPopulation}}" maxlength="160" bindinput="onInput" placeholder="按说明书填写，可留空" />
+      </view>
+      <view class="frow">
+        <text class="flabel">用法用量</text>
+        <input class="finput" data-key="usageNote" value="{{form.usageNote}}" maxlength="240" bindinput="onInput" placeholder="核对后摘录，不修改计划" />
+      </view>
+      <view class="frow">
         <text class="flabel">批号</text>
         <input
           class="finput"

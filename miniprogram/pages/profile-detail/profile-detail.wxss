@@ -1,7 +1,7 @@
 /* ---------------- 顶部档案区 ---------------- */
 .hero {
   padding: 30rpx 40rpx 136rpx;
-  background: linear-gradient(135deg, #4a9bf8 0%, #2f7bf6 100%);
+  background: linear-gradient(135deg, #5A97EC 0%, #2B7DE9 100%);
 }
 
 .hero-type {
@@ -98,7 +98,7 @@
 }
 
 .abtn--primary {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
 }
 
@@ -110,7 +110,7 @@
 .abtn--outline {
   border-color: #9fc3fb;
   background: #ffffff;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .abtn--plain {
@@ -371,7 +371,7 @@
 }
 
 .sbtn--primary {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
 }
 
@@ -411,8 +411,8 @@
 }
 
 .gender-tag.is-active {
-  border-color: #2f7bf6;
-  background: #2f7bf6;
+  border-color: #2B7DE9;
+  background: #2B7DE9;
   color: #ffffff;
 }
 
@@ -438,7 +438,7 @@
 }
 
 .relation-tag.is-active {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
 }
 
@@ -464,7 +464,7 @@
 .date-year { width: 84rpx; }
 .unit { margin-left: 8rpx; color: #47566c; font-size: 24rpx; }
 
-.care-ui .hero { background:linear-gradient(155deg,#3d8dff 0%,#2f7bf6 46%,#1f61d5 100%); }
+.care-ui .hero { background:linear-gradient(155deg,#5A97EC 0%,#2B7DE9 46%,#1E6FD8 100%); }
 .care-ui .hero-name { font-size:var(--care-title); white-space:normal; max-height:none; }
 .care-ui .hero-sub,.care-ui .hero-type,.care-ui .entry-sub,.care-ui .sheet-note {
   font-size:var(--care-small); line-height:1.55; white-space:normal; }

@@ -115,6 +115,7 @@ function endDateOf(start, duration) {
 
 // 同名档案仍按 ID 选择，只在确有重名时显示能区分它们的档案号尾码。
 function profileOptions(rows) {
+  rows = Array.from(new Map(rows.map(p => [p.id, p])).values())
   return rows.map(profile => {
     const same = rows.filter(p => p.displayName === profile.displayName && p.id !== profile.id)
     let width = 6
@@ -238,10 +239,7 @@ Component({
       type: String,
       value: '',
       observer(target) {
-        if (!target) return
-        this.resetAll()
-        this.setData({ purpose: 'family', targetProfileId: target, targetProfileName: '' })
-        this.loadProfiles()
+        if (target && this.attachedReady) this.enterProfile(target)
       }
     }
   },
@@ -337,7 +335,9 @@ Component({
       this.setData({ today, latestStart: lastStart(today) })
       this.setupRecorder()
       this.applyMethod('MANUAL')
-      this.loadProfiles()
+      this.attachedReady = true
+      if (this.data.careTarget) this.enterProfile(this.data.careTarget)
+      else this.loadProfiles()
       this.loadDrafts()
     },
 
@@ -373,14 +373,31 @@ Component({
 
   /* ---------- 档案 ---------- */
 
+  async enterProfile(id) {
+    const seq = this.entrySeq = (this.entrySeq || 0) + 1
+    await this.loadProfiles()
+    while (seq === this.entrySeq && this.profileRequest) await this.profileRequest
+    if (seq !== this.entrySeq) return
+    const d = this.data
+    const own = d.profiles.find(p => p.id === id)
+    const target = own || d.careProfiles.find(p => p.id === id)
+    if (this.profileLoadFailed || !target || target.canAddPlan === false) {
+      return wx.showModal({ title: '无法录入', content: '该档案不可用或未授权，请重新选择用药人。', showCancel: false })
+    }
+    if ((d.purpose === 'own' ? d.profileId : d.targetProfileId) === id && !d.sent && !d.savedOpen) return
+    if (d.sent || d.savedOpen) this.resetAll()
+    this.changeRecipient(own
+      ? { purpose: 'own', profileId: id, ownLabel: own.label, ownProfileName: own.displayName, ownIndex: d.profiles.indexOf(own) }
+      : { purpose: 'family', targetProfileId: id, targetProfileName: target.displayName, familyLabel: target.label,
+          targetManaged: !!target.managed, familyIndex: d.careProfiles.indexOf(target) })
+  },
+
   loadProfiles() {
     const seq = this.profileLoadSeq = (this.profileLoadSeq || 0) + 1
     this.setData({ profilesLoading: true })
     this.profileLoadFailed = false
     this.relationsFailed = false
-    // 家人目标从「照护关系」取，而不是从档案列表取：
-    // 转交出去的档案在照护人列表里已被去重隐藏，但授权关系仍然存在，
-    // 关系行上的 profileId 才是这份计划真正要发给的那份档案。
+    // 用有效关系补充家人入口，按档案 ID 去重并检查服务端权限。
     this.profileRequest = Promise.all([
       api.listProfiles(),
       api.getMe(),
@@ -390,6 +407,7 @@ Component({
       })
     ]).then(([list, me, relations]) => {
       if (seq !== this.profileLoadSeq) return
+      const byId = new Map((list || []).map(p => [p.id, p]))
       const own = profileOptions((list || []).filter(p => p.isOwner))
       /*
        * 可以代建计划的家人：我是照护人，且授权里有 ADD_OTC_REMINDER。
@@ -408,11 +426,17 @@ Component({
       const targetsFor = code => managed.concat(authorized
         .filter(r => (r.authorizations || []).includes(code))
         .map(r => ({ id: r.profileId, displayName: r.profilePersonName || r.profileName || '被照护人' })))
+        .filter(p => {
+          const source = byId.get(p.id)
+          return !source || (code === 'VIEW_REMINDERS' ? source.canViewReminders : source.canAddPlan) !== false
+        })
       const care = profileOptions(targetsFor('ADD_OTC_REMINDER')).map(p => ({
         ...p, option: p.label + (p.managed ? ' · 由我管理' : ' · 发给本人确认')
       }))
       const wanted = this.data.profileId || (me && me.currentProfileId)
-      const current = own.some((p) => p.id === wanted) ? wanted : own[0] && own[0].id
+      // 有输入时，即使原档案已撤权也不能把当前表单改绑到另一份本人档案。
+      const current = own.some((p) => p.id === wanted) ? wanted
+        : this.data.profileId && hasInput(this.data) ? this.data.profileId : own[0] && own[0].id
       // 重新拉取时保留已选中的家人，别让"切回来一趟"就把选择清掉
       const selectedId = this.data.boundTargetId || this.data.targetProfileId
       const picked = care.find((p) => p.id === selectedId) || (!selectedId && care.length === 1 ? care[0] : null)
@@ -443,7 +467,6 @@ Component({
   },
 
   selectRecipient(e) {
-    this.clearFeedback()
     if (this.data.busy) return
     const index = Number(e.detail.value)
     if (this.data.purpose === 'family') {
@@ -451,7 +474,7 @@ Component({
       if (target) this.setRecipient(target)
     } else {
       const own = this.data.profiles[index]
-      if (own && !this.data.draftId) this.setData({ profileId: own.id, ownProfileName: own.displayName, ownLabel: own.label, ownIndex: index })
+      if (own && own.id !== this.data.profileId) this.changeRecipient({ profileId: own.id, ownProfileName: own.displayName, ownLabel: own.label, ownIndex: index })
     }
   },
 
@@ -459,7 +482,7 @@ Component({
     if (this.data.busy || !profileId) return wx.showToast({ title: '请稍后从原计划重试', icon: 'none' })
     const start = () => {
       this.resetAll()
-      this.setData({ purpose: 'family', targetProfileId: profileId, boundTargetId: profileId,
+      this.setData({ purpose: 'family', targetProfileId: profileId, boundTargetId: replace ? profileId : '',
         targetProfileName: '', targetManaged: false, replacement: replace || null })
       this.loadProfiles()
       this.scrollToId('pa-top')
@@ -474,10 +497,31 @@ Component({
     this.setRecipient(this.data.careProfiles.find(p => p.id === e.currentTarget.dataset.id))
   },
 
-  setRecipient(profile) {
-    if (!profile || this.data.busy || this.data.boundTargetId) return
-    this.setData({
-      choosingPlanProfile: false,
+  changeRecipient(patch) {
+    const d = this.data
+    if (d.busy || d.scanBusy || d.recording || d.transcribing || d.replacement || d.sent || d.savedOpen) return
+    const apply = () => {
+      this.clearFeedback()
+      this.setData({ ...patch, choosingPlanProfile: false, boundTargetId: '' })
+      if (patch.purpose === 'family') this.loadProfiles()
+    }
+    if (!hasInput(d)) return apply()
+    const original = d.purpose === 'family' ? d.targetProfileId : d.profileId
+    wx.showModal({ title: '更换用药人？',
+      content: '切换会放弃未保存的内容。已保存的草稿仍归原档案，可取消并先保存草稿。',
+      confirmText: '放弃修改', success: res => {
+        if (!res.confirm || this.data.busy || original !== (this.data.purpose === 'family'
+          ? this.data.targetProfileId : this.data.profileId)) return
+        this.resetAll()
+        this.applyMethod('MANUAL')
+        apply()
+      } })
+  },
+
+  setRecipient(target) {
+    const profile = target && this.data.careProfiles.find(p => p.id === target.id)
+    if (!profile || profile.id === this.data.targetProfileId) return
+    this.changeRecipient({
       familyIndex: this.data.careProfiles.indexOf(profile),
       familyLabel: profile.label,
       targetProfileId: profile.id,
@@ -498,18 +542,11 @@ Component({
 
   setPurpose(e) {
     if (this.data.busy || e.currentTarget.dataset.mode === this.data.purpose) return
-    if (this.data.boundTargetId || this.data.draftId) {
-      wx.showToast({ title: '当前计划已关联档案，请先完成或重新录入', icon: 'none' })
-      return
-    }
-    const purpose = e.currentTarget.dataset.mode
-    this.clearFeedback()
-    this.setData({ purpose, choosingPlanProfile: false, replacement: null, boundTargetId: '' })
-    // 切到「为家人代录」时刷新一次：期间可能刚在「家庭与照护」里拿到了新授权
-    if (purpose === 'family') this.loadProfiles()
+    if (this.data.replacement) return wx.showToast({ title: '替换计划时不能更换用药人', icon: 'none' })
+    this.changeRecipient({ purpose: e.currentTarget.dataset.mode })
   },
 
-  applyMethod(id) {
+  applyMethod(id, candidates = [blankCandidate()]) {
     const method = METHODS.find(m => m.id === id) || METHODS[0]
     this.setData({
       sourceType: method.id,
@@ -526,7 +563,7 @@ Component({
       originalText: '',
       model: '',
       stage: id === 'MANUAL' ? 2 : 1,
-      candidates: [blankCandidate()]
+      candidates
     })
   },
 
@@ -817,6 +854,7 @@ Component({
   },
 
   abortRecording() {
+    this.approval = null
     if (this.recordArmed) require('../../utils/speech-focus').microphone(false)
     this.clearRecordTimer()
     if (!this.data.recording) return
@@ -862,13 +900,16 @@ Component({
       wx.showToast({ title: '录音太大，请缩短到 60 秒以内', icon: 'none' })
       return
     }
-    audio.toWav(res.tempFilePath).then((result) => {
+    const approval = this.approval = {}
+    audio.toWav(res.tempFilePath).then(async (result) => {
+      if (this.approval !== approval) return
       if (result.kind === 'webm') {
         wx.showToast({ title: '开发者工具不支持录音，请用手机预览', icon: 'none', duration: 2600 })
         return
       }
-      this.transcribe(result.path)
-    })
+      const allowed = await require('../../utils/media-approval')('voice')
+      if (allowed && this.approval === approval) this.transcribe(result.path)
+    }).catch(() => wx.showToast({ title: '语音转换失败，请重试', icon: 'none' }))
   },
 
   transcribe(filePath) {
@@ -902,7 +943,8 @@ Component({
       wx.showToast({ title: '正在识别语音，请稍候', icon: 'none' })
       return
     }
-    if (this.data.purpose === 'own' && !this.data.profileId) {
+    if (this.data.purpose === 'own' && (!this.data.profileId ||
+        (this.data.profiles.length && !this.data.profiles.some(p => p.id === this.data.profileId && p.canAddPlan !== false)))) {
       wx.showToast({ title: '请先选择本人用药档案', icon: 'none' })
       return
     }
@@ -1432,7 +1474,8 @@ Component({
       this.setData({ draftFeedback: '请先提取当前资料并核对草稿', draftFailed: true })
       return
     }
-    if (this.data.purpose === 'own' && !this.data.profileId) {
+    if (this.data.purpose === 'own' && (!this.data.profileId ||
+        (this.data.profiles.length && !this.data.profiles.some(p => p.id === this.data.profileId && p.canAddPlan !== false)))) {
       this.scrollToId('own-profile')
       wx.showToast({ title: '请选择档案', icon: 'none' })
       this.setData({ draftFeedback: '请选择档案', draftFailed: true })
@@ -1526,7 +1569,8 @@ Component({
       wx.showToast({ title: '请先提取当前资料并核对草稿', icon: 'none' })
       return
     }
-    if (this.data.purpose === 'own' && !this.data.profileId) {
+    if (this.data.purpose === 'own' && (!this.data.profileId ||
+        (this.data.profiles.length && !this.data.profiles.some(p => p.id === this.data.profileId && p.canAddPlan !== false)))) {
       this.scrollToId('own-profile')
       wx.showToast({ title: '请选择档案', icon: 'none' })
       return
@@ -1566,39 +1610,51 @@ Component({
     const confirmContent = content + (old ? ' 将替换「' + old.label + '」。确认前原计划照常执行，确认后取消原计划后续提醒。' :
       sendToFamily ? ' 补充计划，保留旧计划。' : '')
     const confirmTextValue = sendToFamily ? '发送' : '确认保存'
+    const draftId = this.data.draftId
     const confirmSave = (title, body, confirmText, cancelText) => wx.showModal({
       title, content: body, confirmText, cancelText: cancelText || '取消',
-      success: (res) => { if (res.confirm) this.doConfirm(plans) }
+      success: (res) => {
+        if (!res.confirm) return
+        const d = this.data
+        if (draftId !== d.draftId || family !== (d.purpose === 'family') ||
+            checkProfileId !== (family ? d.targetProfileId : d.profileId) ||
+            sendToFamily !== (family && !d.targetManaged) || startReminder !== d.startReminder ||
+            JSON.stringify(this.collectPlans(undefined, true)) !== JSON.stringify(plans)) {
+          return wx.showToast({ title: '内容已变更，请重新核对', icon: 'none' })
+        }
+        return this.doConfirm(plans)
+      }
     })
 
     // 冲突预检失败时不放行保存；这是保存前最后一道提醒，不能静默跳过。
     const checkProfileId = family ? this.data.targetProfileId : this.data.profileId
-    if (typeof api.checkPlanConflicts === 'function') {
-      if (this._conflictChecking) return
-      this._conflictChecking = true
-      return api.checkPlanConflicts({
-        profileId: checkProfileId,
-        excludePlanId: old ? old.id : null,
-        plans
-      }).then((result) => {
-        this._conflictChecking = false
-        const summary = planConflict.summarize(result)
-        if (summary.blocked) {
-          return wx.showModal({
-            title: summary.title, content: summary.content, showCancel: false, confirmText: summary.confirmText
-          })
-        }
-        if (!summary.empty) {
-          return confirmSave(summary.title, planConflict.appendTo(confirmContent, result),
-            summary.confirmText, '返回修改')
-        }
-        return confirmSave('核对并确认', confirmContent, confirmTextValue)
-      }).catch((err) => {
-        this._conflictChecking = false
-        wx.showToast({ title: err.message || '冲突检查失败，请稍后重试', icon: 'none' })
-      })
-    }
-    return confirmSave('核对并确认', confirmContent, confirmTextValue)
+    this.setData({ busy: true, draftFeedback: '', draftFailed: false })
+    return api.checkPlanConflicts({
+      profileId: checkProfileId,
+      excludePlanId: old ? old.id : null,
+      plans
+    }).then((result) => {
+      this.setData({ busy: false })
+      if (!result || !Array.isArray(result.conflicts) || !Array.isArray(result.warnings)) throw new Error('冲突检查结果异常，请重试')
+      const summary = planConflict.summarize(result)
+      if (summary.blocked) {
+        return wx.showModal({
+          title: summary.title, content: summary.content, showCancel: false, confirmText: summary.confirmText
+        })
+      }
+      if (!summary.empty) {
+        return confirmSave(summary.title, planConflict.appendTo(confirmContent, result),
+          summary.confirmText, '返回修改')
+      }
+      return confirmSave('核对并确认', confirmContent, confirmTextValue)
+    }).catch((err) => {
+      const message = err.status === 404 && err.code === 'NOT_FOUND'
+        ? '当前服务缺少用药冲突检查接口，请更新并重启后端再保存。'
+        : err.message || '冲突检查失败，请稍后重试'
+      this.setData({ busy: false, draftFailed: true, draftFeedback: message + ' 填写内容已保留。' })
+      this.scrollToId('draft-result')
+      wx.showToast({ title: message, icon: 'none' })
+    })
   },
 
   doConfirm(plans) {
@@ -1657,8 +1713,8 @@ Component({
          */
         this.setData({
           savedOpen: true,
-          savedTargetId: targetProfileId || '',
-          savedTargetName: targetProfileId ? this.data.targetProfileName : '',
+          savedTargetId: targetProfileId || this.data.profileId,
+          savedTargetName: targetProfileId ? this.data.familyLabel : this.data.ownLabel,
           savedEnabled: startReminder,
           savedPlans: plans.map((p, index) => ({
             key: p.medicineName + '|' + p.startDate + '|' + index,
@@ -1691,7 +1747,7 @@ Component({
   /** 结果卡的主动作：计划保存后最需要看到的是列表里的状态，而不是另一个提醒列表 */
   goPlanList() {
     this.triggerEvent('openplans', {
-      purpose: this.data.savedTargetId ? 'family' : 'own',
+      purpose: this.data.purpose,
       profileId: this.data.savedTargetId,
       profileName: this.data.savedTargetName
     })

@@ -187,7 +187,12 @@ Page({
     this.smsSubmitting = true
     this.setData({ loading: true })
     api.loginByPhone({ phone, code })
-      .then((res) => this.finishLogin(res))
+      .then(res => {
+        if (res && res.state === 'NEED_BIRTH') {
+          this.setData({ smsCode: '', demoCode: '' })
+          this.selectComponent('#registration').start(res)
+        } else this.finishLogin(res)
+      })
       .catch(err => this.setData({ codeError: this.message(err), demoCode: '' }))
       .then(() => {
         this.smsSubmitting = false
@@ -220,7 +225,7 @@ Page({
       .catch(err => {
         // 后端明确告知该手机号未注册，或账号还没有设置密码：
         // 继续让用户猜密码没有意义，直接切回短信验证码登录并保留已输入的手机号。
-        // 未注册的手机号在验证码登录里验证通过即自动创建账号，不额外引导去注册。
+        // 新手机号在验码后继续完善注册资料。
         if (err && err.code === 'ACCOUNT_NOT_FOUND') {
           this.switchToSms('ACCOUNT_NOT_FOUND')
           return
@@ -248,7 +253,7 @@ Page({
       loginError: '',
       focusField: '',
       smsNotice: unregistered
-        ? '该手机号尚未注册，已切换到验证码登录，验证通过后将自动创建账号。'
+        ? '该手机号尚未注册，已切换到验证码登录，验证后请完善注册信息。'
         : '该账号尚未设置密码，请使用验证码登录，登录后可在「我的」中设置密码。'
     })
     wx.showToast({
@@ -260,6 +265,7 @@ Page({
 
   /* -------------------------------- 登录完成 -------------------------------- */
 
+  onRegistered(e) { this.finishLogin(e.detail) },
   finishLogin(res) {
     if (!res || !res.accessToken || !res.userId) {
       wx.showToast({ title: '登录结果异常，请重新登录', icon: 'none' })

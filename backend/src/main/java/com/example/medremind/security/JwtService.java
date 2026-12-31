@@ -34,7 +34,7 @@ public class JwtService {
     private String create(User user, boolean phoneVerified) {
         Instant now = Instant.now();
         List<String> roles = user.getRoles().stream().map(role -> role.getCode()).sorted().toList();
-        var builder = Jwts.builder().subject(user.getId()).claim("username", user.getUsername())
+        var builder = Jwts.builder().id(java.util.UUID.randomUUID().toString()).subject(user.getId()).claim("username", user.getUsername())
             .claim("roles", roles).claim("sessionVersion", user.getSessionVersion())
             .issuedAt(Date.from(now)).expiration(Date.from(now.plusSeconds(expirationSeconds)));
         if (phoneVerified) builder.claim("phoneVerified", true);

@@ -59,7 +59,7 @@ public class AuthService {
     private final SmsCodeService smsCodes;
     private final WeChatService wechat;
     private final RealNameService realNames;
-    private final PhoneAccountService phoneAccounts;
+    private final AgeRegistrationService registration;
     private final CryptoService crypto;
     private final AuditService audit;
     /** 密码登录连续失败限制：挡住对同一手机号 / 管理员账号的在线穷举 */
@@ -69,7 +69,7 @@ public class AuthService {
                        MedicationProfileService profileService, AvatarStorageService avatars,
                        PasswordResetService passwordResets, AccountDeletionService accountDeletion,
                        SmsCodeService smsCodes, WeChatService wechat, RealNameService realNames,
-                       PhoneAccountService phoneAccounts, CryptoService crypto, AuditService audit,
+                       AgeRegistrationService registration, CryptoService crypto, AuditService audit,
                        PasswordAttemptLimiter passwordAttempts) {
         this.users = users; this.encoder = encoder; this.jwt = jwt;
         this.profileService = profileService;
@@ -79,7 +79,7 @@ public class AuthService {
         this.smsCodes = smsCodes;
         this.wechat = wechat;
         this.realNames = realNames;
-        this.phoneAccounts = phoneAccounts;
+        this.registration = registration;
         this.crypto = crypto;
         this.audit = audit;
         this.passwordAttempts = passwordAttempts;
@@ -333,14 +333,8 @@ public class AuthService {
         return smsCodes.send(req.phone(), req.scene());
     }
 
-    /**
-     * 手机号 + 验证码登录：号码不存在时自动创建账号。
-     *
-     * 并发首登：两个请求同时用同一个新号码登录时，都可能在查库时看不到账号，
-     * 于是都去开户；唯一键 phone_hash 只允许一个成功，另一个在这里捕获冲突后
-     * 重新按号码查回已创建的账号，最终两个请求登录到同一个用户。
-     */
-    public TokenResponse loginBySms(PhoneLoginRequest req) {
+    /** 仅已注册号码直接取得会话；新号码只能获得用途独立的随机凭证。 */
+    public Object loginBySms(PhoneLoginRequest req) {
         String phone = PhoneNumbers.normalize(req.phone());
         smsCodes.verifyAndConsume(phone, "LOGIN", req.code());
 
@@ -353,37 +347,22 @@ public class AuthService {
             return token(user, false, true);
         }
 
-        User created;
-        try {
-            created = phoneAccounts.provision(phone, req.displayName());
-        } catch (DataIntegrityViolationException race) {
-            created = users.findByPhoneHash(phoneHash)
-                .orElseThrow(() -> new IllegalStateException("并发开户后未能按手机号找到账号", race));
-            ensureActive(created);
-            requireVerifiedPhone(created);
-            return token(created, false, true);
-        }
-        return token(created, true, true);
+        return registration.begin(phone,req.displayName());
     }
 
-    /**
-     * 手机号注册：与登录分开，已注册时明确提示去登录，而不是静默登进老账号。
-     * 这样用户不会误以为"注册成功"却进了别人的/自己的旧账号。
-     */
-    @Transactional
-    public TokenResponse registerBySms(PhoneRegisterRequest req) {
+    public Object registerBySms(PhoneRegisterRequest req) {
         String phone = PhoneNumbers.normalize(req.phone());
         smsCodes.verifyAndConsume(phone, "REGISTER", req.code());
+        if (users.existsByPhoneHash(crypto.lookupHash(phone))) {
+            throw new BusinessException("PHONE_ALREADY_REGISTERED", "该手机号已注册，请直接登录", HttpStatus.CONFLICT);
+        }
+        return registration.begin(phone, req.displayName());
+    }
 
-        String phoneHash = crypto.lookupHash(phone);
-        if (users.existsByPhoneHash(phoneHash)) {
-            throw new BusinessException("PHONE_ALREADY_REGISTERED", "该手机号已注册，请直接登录", HttpStatus.CONFLICT);
-        }
-        try {
-            return token(phoneAccounts.provision(phone, req.displayName()), true, true);
-        } catch (DataIntegrityViolationException race) {
-            throw new BusinessException("PHONE_ALREADY_REGISTERED", "该手机号已注册，请直接登录", HttpStatus.CONFLICT);
-        }
+    @Transactional
+    public Object completeRegistration(AgeRegistrationService.Input input) {
+        var result = registration.advance(input);
+        return result instanceof User created ? token(created, true, true) : result;
     }
 
     /**
@@ -411,16 +390,7 @@ public class AuthService {
         return new WechatLoginResponse(false, ticket, jwt.getBindTicketSeconds(), null, session.mock());
     }
 
-    /**
-     * 微信登录后绑定手机号。
-     *
-     * 分两种情况：
-     * - 手机号已有账号：把 openid 绑上去（该号已绑其它微信则拒绝），本次登录进这个账号；
-     * - 手机号没有账号：直接创建一个带 openid 的手机号账号。
-     *
-     * 换绑语义：用户先在"我的"里解绑，再用新微信登录绑定；同一手机号不允许
-     * 直接覆盖已有 openid，否则拿到手机号+验证码就能把别人的微信挤掉。
-     */
+    /** 历史绑定接口只处理已注册号码，不能创建新账号。 */
     @Transactional
     public TokenResponse bindWechatPhone(WechatBindPhoneRequest req) {
         JwtService.BindTicket ticket = parseBindTicket(req.bindTicket());
@@ -431,15 +401,7 @@ public class AuthService {
         Optional<User> existing = users.findByPhoneHash(phoneHash);
         if (existing.isPresent()) return bindExisting(existing.get(), ticket);
 
-        ensureOpenidNotBoundElsewhere(ticket.openid(), null);
-        User created;
-        try {
-            created = phoneAccounts.provisionWithWechat(phone, req.displayName(), ticket.openid(), ticket.unionid());
-        } catch (DataIntegrityViolationException race) {
-            ensureOpenidNotBoundElsewhere(ticket.openid(), null);
-            return bindExisting(users.findByPhoneHash(phoneHash).orElseThrow(() -> race), ticket);
-        }
-        return token(created, true, true);
+        throw new BusinessException("REGISTRATION_REQUIRED","请先完成手机号注册",HttpStatus.CONFLICT);
     }
 
     private TokenResponse bindExisting(User user, JwtService.BindTicket ticket) {

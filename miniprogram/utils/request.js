@@ -99,11 +99,10 @@ function request(options) {
           ...(session ? { Authorization: 'Bearer ' + session.token } : {})
         },
         success(res) {
-          rememberBaseUrl(baseUrl)
-          if (session && session !== getApp().getSession()) {
-            reject(new Error('登录已过期'))
-            return
+          if (session && getApp().getSession && session !== getApp().getSession()) {
+            return reject(Object.assign(new Error('登录会话已切换'), { code: 'SESSION_CHANGED' }))
           }
+          rememberBaseUrl(baseUrl)
           const status = res.statusCode
           if (status >= 200 && status < 300) {
             if (expectedStatus != null && status !== expectedStatus) {
@@ -134,6 +133,9 @@ function request(options) {
           reject(error)
         },
         fail(err) {
+          if (session && getApp().getSession && session !== getApp().getSession()) {
+            return reject(Object.assign(new Error('登录会话已切换'), { code: 'SESSION_CHANGED' }))
+          }
           if (retryNetwork) retryOrReject(fire, baseUrl, reject, err, silent)
           else reject(err)
         }
@@ -167,11 +169,10 @@ function upload(options) {
           ...(session ? { Authorization: 'Bearer ' + session.token } : {})
         },
         success(res) {
-          rememberBaseUrl(baseUrl)
-          if (session && session !== getApp().getSession()) {
-            reject(new Error('登录已过期'))
-            return
+          if (session && getApp().getSession && session !== getApp().getSession()) {
+            return reject(Object.assign(new Error('登录会话已切换'), { code: 'SESSION_CHANGED' }))
           }
+          rememberBaseUrl(baseUrl)
           const status = res.statusCode
           let body = res.data
           if (typeof body === 'string') {
@@ -195,6 +196,9 @@ function upload(options) {
           reject(new Error(message))
         },
         fail(err) {
+          if (session && getApp().getSession && session !== getApp().getSession()) {
+            return reject(Object.assign(new Error('登录会话已切换'), { code: 'SESSION_CHANGED' }))
+          }
           retryOrReject(fire, baseUrl, reject, err, false)
         }
       })
@@ -226,11 +230,10 @@ function download(options) {
           ...(session ? { Authorization: 'Bearer ' + session.token } : {})
         },
         success(res) {
-          rememberBaseUrl(baseUrl)
-          if (session && session !== getApp().getSession()) {
-            reject(new Error('登录已过期'))
-            return
+          if (session && getApp().getSession && session !== getApp().getSession()) {
+            return reject(Object.assign(new Error('登录会话已切换'), { code: 'SESSION_CHANGED' }))
           }
+          rememberBaseUrl(baseUrl)
           const status = res.statusCode
           if (status >= 200 && status < 300) {
             resolve(res.data) // 原始 ArrayBuffer，不 JSON.parse
@@ -248,6 +251,9 @@ function download(options) {
           reject(new Error(message))
         },
         fail(err) {
+          if (session && getApp().getSession && session !== getApp().getSession()) {
+            return reject(Object.assign(new Error('登录会话已切换'), { code: 'SESSION_CHANGED' }))
+          }
           retryOrReject(fire, baseUrl, reject, err, silent)
         }
       })

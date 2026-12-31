@@ -18,8 +18,8 @@ import java.util.UUID;
  * 档案内药品资料业务。
  *
  * 权限口径：
- * - 读：requireAccessible（本人 / 主要联系人 / 有效授权家属）
- * - 写删：requireManageMedicines（仅本人 / 主要联系人；授权家属只读）
+ * - 读：查看档案或管理档案药品
+ * - 写删：requireManageMedicines（含已获管理权限的家属）
  *
  * 与档案其他模块共用一个可访问规则来源，不在这里另写一份，避免规则漂移。
  */
@@ -39,13 +39,15 @@ public class ProfileMedicineService {
 
     @Transactional(readOnly = true)
     public List<ProfileMedicineDtos.ProfileMedicineResponse> list(User user, String profileId) {
-        profiles.requireAccessible(user, profileId);
+        if (!profiles.hasPermission(user, profileId, "MANAGE_PROFILE_MEDICINES"))
+            profiles.requirePermission(user, profileId, "VIEW_PROFILE");
         return medicines.findByProfileId(profileId).stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
     public ProfileMedicineDtos.ProfileMedicineResponse get(User user, String profileId, String id) {
-        profiles.requireAccessible(user, profileId);
+        if (!profiles.hasPermission(user, profileId, "MANAGE_PROFILE_MEDICINES"))
+            profiles.requirePermission(user, profileId, "VIEW_PROFILE");
         ProfileMedicineRow row = medicines.findById(id);
         if (row == null || !profileId.equals(row.profileId())) throw notFound();
         return toResponse(row);
@@ -61,7 +63,7 @@ public class ProfileMedicineService {
         String id = UUID.randomUUID().toString();
         medicines.insert(id, profileId, medicineId, displayName,
             blankToNull(request.barcode()), blankToNull(request.spec()), blankToNull(request.batchNo()),
-            normalizeExpiryDate(request.expiryDate()), user.getId());
+            normalizeExpiryDate(request.expiryDate()), user.getId(), blankToNull(request.intendedPopulation()), blankToNull(request.usageNote()));
         audit.record(user, "PROFILE_MEDICINE_CREATE", "档案药品资料", id, "SUCCESS",
             Map.of("profileId", profileId, "displayName", displayName));
         return toResponse(medicines.findById(id));
@@ -80,7 +82,9 @@ public class ProfileMedicineService {
             request.barcode() == null ? current.barcode() : blankToNull(request.barcode()),
             request.spec() == null ? current.spec() : blankToNull(request.spec()),
             request.batchNo() == null ? current.batchNo() : blankToNull(request.batchNo()),
-            request.expiryDate() == null ? current.expiryDate() : normalizeExpiryDate(request.expiryDate()));
+            request.expiryDate() == null ? current.expiryDate() : normalizeExpiryDate(request.expiryDate()),
+            request.intendedPopulation()==null ? current.intendedPopulation() : blankToNull(request.intendedPopulation()),
+            request.usageNote()==null ? current.usageNote() : blankToNull(request.usageNote()));
         audit.record(user, "PROFILE_MEDICINE_UPDATE", "档案药品资料", id, "SUCCESS",
             Map.of("profileId", profileId, "displayName", displayName));
         return toResponse(medicines.findById(id));
@@ -99,7 +103,7 @@ public class ProfileMedicineService {
     private ProfileMedicineDtos.ProfileMedicineResponse toResponse(ProfileMedicineRow row) {
         return new ProfileMedicineDtos.ProfileMedicineResponse(
             row.id(), row.profileId(), row.medicineId(), row.displayName(),
-            row.barcode(), row.spec(), row.batchNo(), row.expiryDate(), row.status(), row.createdAt());
+            row.barcode(), row.spec(), row.batchNo(), row.expiryDate(), row.status(), row.createdAt(), row.intendedPopulation(), row.usageNote());
     }
 
     /** 与档案其他模块一致：无权限与不存在都按 404 处理，不把 id 是否存在变成可探测信息 */

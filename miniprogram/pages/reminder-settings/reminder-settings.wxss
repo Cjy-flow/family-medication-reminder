@@ -78,7 +78,7 @@
   display: block;
   font-size: 26rpx;
   font-weight: 600;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .tip-text {
@@ -137,8 +137,8 @@
 }
 
 .menu-icon--mint {
-  background: #e8f1fe;
-  color: #2f7bf6;
+  background: #EAF2FE;
+  color: #2B7DE9;
 }
 
 .menu-icon--blue {
@@ -284,8 +284,8 @@
   line-height: 88rpx;
   padding: 0;
   border-radius: 16rpx;
-  background: #e8f1fe;
-  color: #2f7bf6;
+  background: #EAF2FE;
+  color: #2B7DE9;
   font-size: 24rpx;
   font-weight: 600;
 }
@@ -304,7 +304,7 @@
   height: 90rpx;
   line-height: 90rpx;
   border-radius: 18rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 29rpx;
   font-weight: 600;

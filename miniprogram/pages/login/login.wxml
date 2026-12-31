@@ -48,7 +48,7 @@
         <text class="demo-banner-tip">已自动填入，可直接登录</text>
       </view>
 
-      <text class="mode-hint">未注册的手机号验证通过后将自动创建账号。</text>
+      <text class="mode-hint">首次注册需完善本人出生日期，未满14周岁需监护人协助。</text>
 
       <button
         class="login-btn"
@@ -118,3 +118,4 @@
     <text class="foot-note">本系统仅传达用药计划与提醒，不提供诊断、处方或剂量建议。</text>
   </view>
 </view>
+<age-registration id="registration" bind:complete="onRegistered" />

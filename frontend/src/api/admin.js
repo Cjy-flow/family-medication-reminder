@@ -12,6 +12,7 @@ import {
   demoCreateAdminMedicine,
   demoDeleteAdminAiConversation,
   demoGetAdminAiMessages,
+  demoGetAdminAnnouncement,
   demoListAdminAiConversations,
   demoListAdminAnnouncements,
   demoListAdminCategories,
@@ -23,6 +24,7 @@ import {
   demoSaveAdminInteraction,
   demoSetAdminInteractionStatus,
   demoSetAdminMedicineStatus,
+  demoUpdateAdminAnnouncement,
   demoUpdateAdminMedicine
 } from '../mock/dataset'
 
@@ -112,6 +114,12 @@ export const listAdminAnnouncements = () =>
 
 export const createAdminAnnouncement = (data) =>
   request({ url: '/admin/announcements', method: 'post', data }, () => demoCreateAdminAnnouncement(data), 'admin.announcements.create')
+
+export const getAdminAnnouncement = (id) =>
+  request({ url: `/admin/announcements/${id}`, method: 'get' }, () => demoGetAdminAnnouncement(id), 'admin.announcements.detail')
+
+export const updateAdminAnnouncement = (id, data) =>
+  request({ url: `/admin/announcements/${id}`, method: 'put', data }, () => demoUpdateAdminAnnouncement(id, data), 'admin.announcements.update')
 
 export const offlineAdminAnnouncement = (id) =>
   request({ url: `/admin/announcements/${id}/offline`, method: 'post' }, () => demoOfflineAdminAnnouncement(id), 'admin.announcements.offline')

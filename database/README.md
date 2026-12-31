@@ -3,7 +3,7 @@
 已提供 MySQL 8 可执行的迁移脚本：[V1__initialize_medication_reminder_schema.sql](migrations/V1__initialize_medication_reminder_schema.sql)，它是**唯一数据源**，同时服务于两种方式：
 
 1. **Flyway 自动执行（推荐）**：后端 `pom.xml` 在构建时把 `database/migrations/*.sql` 复制到 classpath 的 `db/migration/`，应用启动时由 Flyway 自动执行。配合 JDBC 参数 `createDatabaseIfNotExist=true`，全新环境无需任何手工操作。
-2. **Navicat 等工具手工执行**：脚本自带 `CREATE DATABASE` / `USE` 语句，可直接整体运行。
+2. **Navicat 等工具手工执行**：请先建好独立数据库并选择目标库，V1 在当前连接库中建表。建议由应用统一执行后续版本。
 
 两种方式可以共存：后端已配置 `baseline-on-migrate: true` + `baseline-version: 1`，若库中已存在手工建好的表，Flyway 会把当前结构 baseline 到版本 1 并跳过 `V1`，不会重复建表报错。
 
@@ -20,6 +20,12 @@
 7. AI 对话、消息、来源和引用。
 
 所有主表使用逻辑状态字段和审计字段；医嘱版本、服药记录、告警和审计日志不得物理删除。
+
+## V60 升级说明
+
+先备份目标库、校验恢复，在隔离副本启动新后端，核对 Flyway 历史及数据再部署。空库在目标连接库执行 V1。V28 仅在引用的演示药品已存在时插入关联。应用通过 LegacyMigrationConfiguration 识别历史 V1、V28 的原始校验值，只对已成功安装旧脚本的库使用 db/legacy 中的对应原件做校验。请随包保留这两个资源。不要直接用未加载该配置的独立 Flyway 命令升级旧库，不改写历史校验值，不跳过验证。
+
+V56 为照护权限，V57 为通知软删除及索引，V58 为单会话退出摘要和 UTC 到期时间，V59 为档案药品的适用人群及用法用量摘录。两个字段均允许空。V60 为公告新增可空的称呼和署名，历史公告无需补写。若升级失败，停止新版本写入，保留出错现场并用已验证的升级前备份在独立库恢复、核验后切回旧版本。请勿在已有业务数据上执行清库或直接删除列。
 
 ## 目录分工
 

@@ -6,9 +6,11 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 
 test('演示版账号与安全隐藏微信绑定入口及解绑弹层', () => {
   const wxml = fs.readFileSync(path.join(__dirname, '../miniprogram/pages/profile/profile.wxml'), 'utf8')
-  assert.doesNotMatch(wxml, /微信绑定|解除微信绑定|showWechatVerify|showUnbindVerify|manageWechat/)
-  // 数据层仍保留 wechatBound，其他只读身份判断不受影响
-  assert.match(wxml, /实名认证/)
+  const settings = fs.readFileSync(path.join(__dirname, '../miniprogram/pages/reminder-settings/reminder-settings.wxml'), 'utf8')
+  assert.doesNotMatch(wxml + settings, /微信绑定|解除微信绑定|showWechatVerify|showUnbindVerify|manageWechat/)
+  // 账号与安全已移到「我的 → 设置」，沿实际入口校验。
+  assert.match(wxml, /bindtap="goReminderSettings"/)
+  assert.match(settings, /账号与安全[\s\S]*实名认证/)
 })
 const user = { id: 'member-one', roles: ['USER'], phoneMasked: '139****1234', wechatBound: false }
 

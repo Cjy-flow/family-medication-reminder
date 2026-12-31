@@ -310,7 +310,7 @@ require('../../utils/care-mode').register({
     this.setData({
       selectedProfileId: id,
       profileName: profile ? profile.displayName : '',
-      profileRole: profile ? profile.role : '',
+      profileRole: (profile && profile.role) || '',
       avatarChar: profile ? profile.displayName.slice(0, 1) : '我',
       caring,
       quick: caring ? CARE_QUICK : QUICK
@@ -767,14 +767,20 @@ require('../../utils/care-mode').register({
 
   /** 计划录入助手在本页内切换：不 push 新页面，也不覆盖底部标签栏 */
   openAssistant(careTarget) {
+    if (typeof careTarget === 'string' && careTarget) {
+      const assistant = this.selectComponent && this.selectComponent('#assistant')
+      if (assistant && assistant.enterProfile) assistant.enterProfile(careTarget)
+      else this.setData({ careTarget })
+    } else if (this.data.careTarget) {
+      this.setData({ careTarget: '' })
+    }
     if (this.data.mode === 'assistant') return
     if (this.replySpeech) this.replySpeech.stop()
     this.resetComposer()
     if (this.data.historyOpen) this.closeHistory()
     this.setTabHidden(false)
     if (wx.hideKeyboard) wx.hideKeyboard()
-    this.setData({ mode: 'assistant', voiceMode: false, moreOpen: false, paraMenu: null,
-      careTarget: typeof careTarget === 'string' ? careTarget : '' })
+    this.setData({ mode: 'assistant', voiceMode: false, moreOpen: false, paraMenu: null })
     wx.setNavigationBarTitle({ title: '计划录入助手' })
   },
 

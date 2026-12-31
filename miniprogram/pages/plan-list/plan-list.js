@@ -3,6 +3,7 @@ const api = require('../../utils/api')
 const fmt = require('../../utils/format')
 
 const app = getApp()
+const role = require('../../utils/profile-role')
 
 /**
  * 计划列表与「过往计划」共用 /reminders/plan-history 的查询：
@@ -152,24 +153,44 @@ require('../../utils/care-mode').register({
 
   onShow() {
     if (require('../../utils/ai-media').returning(this)) return
-    this.load(false)
-    if (this.explicitProfile && this.profileId) {
-      this.setData({ canSend: false, canRecord: false })
-      if (!this.readonly) {
-        Promise.all([api.getMe(), api.listProfiles()]).then(([me, list]) => {
-          const canRecord = list.some(p => p.id === this.profileId &&
-            (p.isOwner || (!p.ownerUserId && p.primaryContactUserId === me.id)))
-          this.setData({ canRecord })
-        }).catch(() => {})
+    const seq = this.memberSeq = (this.memberSeq || 0) + 1
+    this.loadSeq++
+    this.detailSeq = (this.detailSeq || 0) + 1
+    this.setData({ canSend: false, canRecord: false, tabs: TABS, members: [], items: [], drafts: [], total: 0, loading: true })
+    return Promise.all([api.getMe(), api.listProfiles(), role.relations(api)]).then(([me, list, links]) => {
+      if (seq !== this.memberSeq) return
+      const members = role.members(list, links).filter(p => role.canView(p, me))
+      const person = members.find(p => this.explicitProfile ? p.id === this.profileId
+        : p.id === me.currentProfileId && p.isOwner) || (!this.explicitProfile && members.find(p => p.isOwner))
+      if (!this.explicitProfile) {
+        if (this.profileId && (!person || person.id !== this.profileId)) {
+          this.setData({ detail: null, detailId: '', editor: null })
+        }
+        this.profileId = person ? person.id : ''
       }
-      api.listFamilyRelations().then(rows => {
-        const canSend = rows.some(r => r.profileId === this.profileId && r.myRole === 'CAREGIVER' &&
-          r.status === 'ACTIVE' && (r.authorizations || []).includes('ADD_OTC_REMINDER'))
-        this.setData({ canSend })
-      }).catch(() => {})
-    }
-    // 草稿是本人的私有数据，查看家人档案时不请求，也不展示
-    if (this.showDrafts) this.loadDrafts()
+      const name = person ? person.memberLabel : this.personName
+      const pageTitle = name ? name + '的用药计划' : this.data.pageTitle
+      this.setData({ members, memberIndex: Math.max(0, members.indexOf(person)), pageTitle,
+        profileName: name, profileId: this.profileId,
+        canRecord: !this.readonly && !!person && role.canAdd(person, me) && role.describe(person, me).key !== 'AUTHORIZED',
+        canSend: !this.readonly && (!person || role.canAdd(person, me)) && links.some(r => r.profileId === this.profileId && r.myRole === 'CAREGIVER' &&
+          r.status === 'ACTIVE' && (r.authorizations || []).includes('ADD_OTC_REMINDER')) })
+      wx.setNavigationBarTitle({ title: pageTitle })
+      if (this.showDrafts) this.loadDrafts()
+      return this.load(false)
+    }).catch(() => {
+      if (seq === this.memberSeq) this.setData({ loading: false, loadError: true, detail: null, editor: null })
+    })
+  },
+
+  switchMember(e) {
+    const p = this.data.members[Number(e.detail.value)]
+    if (!p || p.id === this.profileId || this.data.stockSaving || this.data.managing || this.sending) return
+    const go = () => wx.redirectTo({ url: '/pages/plan-list/plan-list?profileId=' + encodeURIComponent(p.id)
+      + (this.readonly ? '&readonly=1' : '') })
+    if (!this.data.editor) return go()
+    wx.showModal({ title: '切换到' + p.memberLabel + '？', content: '切换会放弃当前库存修改，可取消并先保存草稿。',
+      confirmText: '放弃修改', success: res => { if (res.confirm) go() } })
   },
 
   async sendPlans() {
@@ -180,12 +201,13 @@ require('../../utils/care-mode').register({
       const choices = await api.listTransferablePlans(id)
       const create = () => {
         const app = getApp()
+const role = require('../../utils/profile-role')
         app.globalData.carePlanTarget = id
         app.globalData.aiEntryMode = 'assistant'
         wx.switchTab({ url: '/pages/ai/ai' })
       }
       if (!choices.length) return create()
-      wx.showActionSheet({ itemList: ['补发未接收的计划', '录入并发送新计划'], success: r => {
+      wx.showActionSheet({ alertText: this.data.pageTitle, itemList: ['补发未接收的计划', '录入并发送新计划'], success: r => {
         if (r.tapIndex === 0) wx.navigateTo({ url: '/pages/family/family?sendId=' + encodeURIComponent(id) })
         else create()
       } })
@@ -269,11 +291,13 @@ require('../../utils/care-mode').register({
    * 这里单独拉 /plan-imports，不与计划列表混在一起，避免「保存了却看不见」。
    */
   loadDrafts() {
+    const seq = this.memberSeq
     this.setData({ draftsLoading: true })
     return api.listPlanDrafts()
       .then((list) => {
+        if (seq !== this.memberSeq) return
         this.setData({
-          drafts: (list || []).filter(draft => this.purpose !== 'own' ||
+          drafts: (list || []).filter(draft => !this.profileId ||
             (draft.purpose === 'USER' && (!draft.profileId || draft.profileId === this.profileId))).map(decorateDraft),
           draftsLoading: false
         })
@@ -333,6 +357,7 @@ require('../../utils/care-mode').register({
     this.busy = true
     return this.ensureProfile()
       .then((profileId) => {
+        if (seq !== this.loadSeq) return
         if (!profileId) {
           this.setData({ items: [], total: 0, loading: false })
           return
@@ -345,11 +370,12 @@ require('../../utils/care-mode').register({
           page
         }).then((data) => {
           if (seq !== this.loadSeq) return
-          const rows = (data.items || []).map(decorate)
+          const rows = (data.items || []).filter(row => !row.profileId || row.profileId === profileId).map(decorate)
           const merged = append ? this.data.items.concat(rows) : rows
           const items = Array.from(new Map(merged.map(row => [row.id, row])).values())
           this.setData({
             items,
+            tabs: TABS.map(t => ({ ...t, count: data.statusCounts ? data.statusCounts[t.key] : null })),
             total: data.total || 0,
             page: data.page || page,
             pageSize: data.pageSize || 20,
@@ -427,7 +453,7 @@ require('../../utils/care-mode').register({
         '）。仅取消该接收人的本计划后续提醒并通知对方。保留历史、档案和授权。停止的是小程序提醒，不代表停止用药。']
     }[action]
     if (!options || !options[0]) return
-    wx.showModal({ title: options[1], content: options[2], confirmText: '确认', success: async res => {
+    wx.showModal({ title: options[1], content: this.data.pageTitle + ' · ' + options[2], confirmText: '确认', success: async res => {
       if (!res.confirm || this.data.managing || this.data.detail !== d) return
       this.setData({ managing: true, stockError: '' })
       try {
@@ -532,11 +558,7 @@ require('../../utils/care-mode').register({
       app.globalData.aiEntryMode = 'assistant'
       wx.switchTab({ url: '/pages/ai/ai' })
     }
-    if (!this.explicitProfile) {
-      open('')
-      return
-    }
-    api.getMe().then((me) => open(me.currentProfileId === this.profileId ? '' : this.profileId)).catch(() => {})
+    if (this.profileId) open(this.profileId)
   },
 
   openCalendar() {

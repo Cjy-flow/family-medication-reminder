@@ -34,7 +34,7 @@
   height: 84rpx;
   line-height: 84rpx;
   border-radius: 16rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 25rpx;
   font-weight: 600;
@@ -60,14 +60,14 @@
 
 .status-tab--active {
   background: #ffffff;
-  color: #2f7bf6;
+  color: #2B7DE9;
   font-weight: 600;
   box-shadow: 0 2rpx 10rpx rgba(20, 28, 45, 0.06);
 }
 
 .link {
   font-size: 24rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .kv {
@@ -156,7 +156,7 @@
   display: block;
   margin-top: 16rpx;
   font-size: 23rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
   font-weight: 600;
 }
 
@@ -172,7 +172,7 @@
   border-radius: 999rpx;
   background: #ffffff;
   border: 1rpx solid #cddffb;
-  color: #2f7bf6;
+  color: #2B7DE9;
   font-size: 24rpx;
 }
 
@@ -198,7 +198,7 @@
   line-height: 64rpx;
   padding: 0 32rpx;
   border-radius: 12rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #fff;
   font-size: 26rpx;
   text-align: center;

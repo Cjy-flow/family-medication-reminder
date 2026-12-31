@@ -2,7 +2,7 @@
  * AI 助手输入条改版回归（参照豆包样式）：
  * - 白底胶囊：左侧相机、中间「发消息或按住说话...」、右侧声波与加号；不显示「内容由AI生成，注意核实」提示语
  * - 点击最右加号：输入区贴底成为底部面板，加号变 ×，下方升起相机 / 相册 / 文件三个磁贴
- * - 输入文字（或选好图片）后：最右加号变为系统主色蓝色（#2f7bf6）圆形发送箭头
+ * - 输入文字（或选好图片）后：最右加号变为系统主色蓝色（#2B7DE9）圆形发送箭头
  */
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
@@ -20,6 +20,7 @@ const session = { token: 'test' }
 global.getApp = () => ({ getSession: () => session })
 const wxCalls = { media: [], file: [], tips: [] }
 global.wx = {
+  showModal(o) { o.success({confirm:true}) },
   hideKeyboard() {},
   showToast(o) { wxCalls.tips.push(o.title) },
   chooseMedia(o) { wxCalls.media.push(o) },
@@ -76,7 +77,7 @@ test('模板与样式：输入文字后最右加号变为系统主色蓝色圆�
   assert.ok(wxml.includes('wx:if="{{!voiceMode && (question || attachment)}}"'), '有文字或图片时展示发送按钮')
   assert.ok(wxml.includes('class="bar-icon bar-send"'), '发送按钮沿用 bar-send')
   assert.ok(/\.bar-send\s*\{[^}]*border-radius:\s*50%/.test(wxss), '发送按钮应为圆形')
-  assert.ok(/\.bar-send\s*\{[^}]*background:\s*#2f7bf6/.test(wxss), '发送按钮应为系统主色蓝 #2f7bf6')
+  assert.ok(/\.bar-send\s*\{[^}]*background:\s*#2B7DE9/.test(wxss), '发送按钮应为系统主色蓝 #2B7DE9')
   assert.ok(!/#(?:07c160|2ecc71|22c55e|1db954|34c759)/i.test(wxss), '发送按钮不应使用绿色')
   const encoded = wxss.match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/)
   assert.ok(encoded, '发送箭头使用内联 SVG')

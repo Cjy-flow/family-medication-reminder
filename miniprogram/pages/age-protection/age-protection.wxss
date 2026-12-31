@@ -1,0 +1,7 @@
+.protection { font-size:17px; line-height:1.65; color:#243852; padding-bottom:128px }
+.protection .card { padding:16px; margin-bottom:16px }
+.protection .heading { font-weight:700; font-size:1.12em; margin:10px 0 }
+.protection .demo { color:#704a19; background:#fff6de; border-radius:10px; padding:10px; margin:8px 0 }
+.protection label, .protection .link { display:block; padding:12px 0; color:#1259be }
+.protection button { width:100%; min-height:50px; margin:12px 0; font-size:inherit; border-radius:14px }
+.protection .blue:not([disabled]) { color:white; background:#1466db }

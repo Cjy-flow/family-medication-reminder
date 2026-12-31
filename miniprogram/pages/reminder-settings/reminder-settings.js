@@ -59,7 +59,9 @@ require('../../utils/care-mode').register({
     this.loadAccount()
   },
 
+  onHide() { this.cancelClosure() },
   onUnload() {
+    this.closurePassword = ''
     this.disposed = true
     this.clearSmsTimer()
     if (this.unsubscribeSpeech) this.unsubscribeSpeech()
@@ -365,6 +367,49 @@ require('../../utils/care-mode').register({
     })
   },
 
+  async checkClosure() {
+    if (this.data.closing || this.data.busy) return
+    this.setData({ closing: true })
+    try {
+      const state = await api.accountClosure()
+      if (!state.canCloseAccount) {
+        const active = state.activeRelationCount > 0
+        return wx.showModal({ title: '暂不能注销', content: state.message || '请稍后再试',
+          showCancel: active, confirmText: active ? '管理关系' : '知道了',
+          success: r => { if (active && r.confirm) wx.navigateTo({ url: '/pages/family/family' }) } })
+      }
+      if (!state.passwordSet) return wx.showModal({ title: '请先设置密码', content: '注销需使用当前密码验证身份。',
+        confirmText: '设置密码', success: r => { if (r.confirm) this.openPassword() } })
+      this.setData({ showClosure: true })
+    } catch (err) { wx.showToast({ title: err.message || '检查失败，请重试', icon: 'none' }) }
+    finally { this.setData({ closing: false }) }
+  },
+
+  closureInput(e) { this.closurePassword = e.detail.value },
+  cancelClosure() {
+    if (this.data.closing) return
+    this.closurePassword = ''
+    this.setData({ showClosure: false })
+  },
+  confirmClosure() {
+    if (this.data.closing || !this.data.showClosure) return
+    if (!this.closurePassword) return wx.showToast({ title: '请输入当前密码', icon: 'none' })
+    wx.showModal({ title: '确定永久注销账号？', content: '此操作不可撤销。如只想切换账号，请取消并使用退出登录。',
+      confirmText: '确认注销', confirmColor: '#b22020', success: async r => {
+        if (!r.confirm || this.data.closing || !this.data.showClosure) return
+        this.setData({ closing: true })
+        try {
+          await api.closeMembership(this.closurePassword)
+          this.closurePassword = ''
+          this.setData({ showClosure: false })
+          wx.removeStorageSync('rememberedPhone')
+          app.logout()
+        } catch (err) {
+          wx.showModal({ title: '未能确认注销', content: err.message || '请检查网络后重新核对', showCancel: false })
+        } finally { this.setData({ closing: false }) }
+      } })
+  },
+
   logout() {
     if (this.data.busy) return
     wx.showModal({
@@ -372,8 +417,12 @@ require('../../utils/care-mode').register({
       content: '退出后将清除本机的登录状态与缓存，需要重新登录才能继续使用。',
       success: (res) => {
         if (!res.confirm) return
-        // md 要求的做法：clearStorageSync 清空本地缓存，再 reLaunch 回登录页
-        app.logout()
+        if (this.data.busy) return
+        this.setData({ busy: true })
+        api.logoutSession().then(() => app.logout()).catch(() => {
+          this.setData({ busy: false })
+          wx.showModal({ title: '未能确认服务端退出', content: '可稍后重试，或仅清除本机登录状态。', confirmText: '仅本机', success: r => { if (r.confirm) app.logout() } })
+        })
       }
     })
   }

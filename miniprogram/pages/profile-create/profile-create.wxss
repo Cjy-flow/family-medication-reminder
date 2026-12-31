@@ -177,7 +177,7 @@
   font-size: 30rpx;
   font-weight: 600;
   color: #ffffff;
-  background: #2f7bf6;
+  background: #2B7DE9;
 }
 
 .footer-btn.is-busy {
@@ -249,7 +249,7 @@
   flex-shrink: 0;
   margin-left: 16rpx;
   font-size: 30rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 /* 小程序里 view 默认块级，但预览用的浏览器需要显式声明才居中 */
@@ -285,8 +285,8 @@
 }
 
 .gender-tag.is-active {
-  border-color: #2f7bf6;
-  background: #2f7bf6;
+  border-color: #2B7DE9;
+  background: #2B7DE9;
   color: #ffffff;
 }
 
@@ -312,7 +312,7 @@
 }
 
 .relation-tag.is-active {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
 }
 

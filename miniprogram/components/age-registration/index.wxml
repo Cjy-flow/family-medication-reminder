@@ -1,0 +1,38 @@
+<view wx:if="{{open}}" class="shade">
+  <scroll-view class="sheet" scroll-y>
+    <view class="inner">
+      <view class="title">{{existing ? '完善本人信息' : '完善注册信息'}}</view>
+      <view wx:if="{{demo}}" class="note">演示环境仅模拟年龄和监护资格核验。请使用虚构资料。</view>
+      <view wx:if="{{message}}" class="note">{{message}}</view>
+      <view wx:if="{{!ready && !locked}}">暂未接通可靠的本人身份核验，请联系管理员复核。请勿在聊天中发送证件信息。</view>
+      <block wx:elif="{{state !== 'UNDER_8'}}">
+        <block wx:if="{{!locked}}">
+          <text>本人出生日期</text>
+          <picker mode="date" start="1900-01-01" end="2150-12-31" value="{{birthDate}}" data-key="birthDate" bindchange="field">
+            <view class="field">{{birthDate || '请选择年、月、日'}} ›</view>
+          </picker>
+          <view class="note">用于判断年龄和保护要求。提交后如有误，请联系管理员复核。</view>
+          <block wx:if="{{!demo}}">
+            <input class="field" placeholder="本人姓名" data-key="realName" bindinput="field" maxlength="50" />
+            <input class="field" placeholder="本人身份证号" data-key="idCardNo" bindinput="field" type="idcard" maxlength="18" password />
+            <checkbox-group data-key="identityConsent" bindchange="field"><label><checkbox value="yes"/>同意使用姓名、证件及手机号核验本人身份和年龄，核验资料加密保存。</label></checkbox-group>
+          </block>
+          <button class="primary" bindtap="submit" disabled="{{busy}}">验证并继续</button>
+        </block>
+        <block wx:elif="{{state === 'PENDING' || state === 'APPROVED'}}">
+          <view class="note">监护人可在消息中心处理。确认后请点下方按钮，凭证过期可重新验证手机号。</view>
+          <button class="primary" bindtap="submit" disabled="{{busy}}">查询结果并继续</button>
+          <button bindtap="submit" data-action="withdraw" disabled="{{busy}}">撤回申请</button>
+        </block>
+        <block wx:else>
+          <view>监护人手机号</view>
+          <input class="field" type="number" value="{{guardianPhone}}" maxlength="11" data-key="guardianPhone" bindinput="field" placeholder="请填写监护人本人的手机号" />
+          <view class="note">监护人可看到你的年龄和脱敏号码，须单独确认监护关系。注册同意不授予档案权限。</view>
+          <button class="primary" bindtap="submit" data-action="apply" disabled="{{busy}}">申请监护人同意</button>
+        </block>
+      </block>
+      <view class="error" wx:if="{{error}}">{{error}}</view>
+      <button bindtap="close" disabled="{{busy}}">{{busy ? '正在验证…' : '关闭'}}</button>
+    </view>
+  </scroll-view>
+</view>

@@ -1,0 +1,12 @@
+.bulletin {
+  border-left: 3px solid #2B7DE9;
+  margin-bottom: 12px;
+  word-break: break-all;
+}
+.bulletin--pressed { background: #eaf3ff; }
+.summary, .status { color: #405570; font-size: 15px; line-height: 1.65; }
+.summary { margin: 10px 0 14px; }
+.meta { flex-wrap: wrap; gap: 8px; color: #54667e; font-size: 13px; }
+.full { margin-left: auto; color: #135fc7; font-weight: 600; }
+.status { text-align: center; padding: 28px 14px; }
+.retry { margin-top: 16px; }

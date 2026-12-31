@@ -77,7 +77,7 @@ class AdminCatalogTests {
 
     AdminDtos.MedicineAdminRequest medicineRequest(String categoryId, String barcode, String spec) {
         return new AdminDtos.MedicineAdminRequest(
-            "对乙酰氨基酚", "演示·对乙酰氨基酚片", categoryId, barcode,
+            "对乙酰氨基酚", "演示·对乙酰氨基酚片", null, null, null, null, categoryId, barcode,
             spec, "B-2026-001", "成人", null, "PUBLISHED");
     }
 
@@ -110,7 +110,7 @@ class AdminCatalogTests {
             .andExpect(jsonPath("$.applicablePopulation").value("成人"));
 
         AdminDtos.MedicineAdminRequest edited = new AdminDtos.MedicineAdminRequest(
-            "对乙酰氨基酚", "演示·对乙酰氨基酚片（修订）", categoryId, barcode,
+            "对乙酰氨基酚", "演示·对乙酰氨基酚片（修订）", null, null, null, null, categoryId, barcode,
             "0.25g×12片", "B-2026-002", "儿童", null, "PUBLISHED");
         mvc.perform(put("/api/v1/admin/medicines/" + id).header("Authorization", auth())
                 .contentType(MediaType.APPLICATION_JSON).content(body(edited)))

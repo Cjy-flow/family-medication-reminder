@@ -1,0 +1,40 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
+  <view class="page protection">
+    <view wx:if="{{info}}" class="card">
+      <view class="heading">{{title}}{{info.kind === 'CHILD' ? ' · ' + stateLabel : ''}}</view>
+      <view wx:if="{{info.demo}}" class="demo">演示环境 · 仅模拟身份及监护资格核验，请使用虚构信息。</view>
+      <view wx:if="{{info.kind === 'UNDER_8'}}">您尚未满8周岁，请由父母或其他监护人为您建立用药档案并协助管理。</view>
+      <button wx:if="{{info.kind === 'UNKNOWN' || (info.kind === 'CHILD' && info.state !== 'ACTIVE')}}" class="blue" bindtap="showForm">完善信息 / 处理申请</button>
+      <block wx:if="{{info.state === 'ACTIVE'}}">
+        <view>注册同意不授予档案权限。监护人可在家庭照护中发起申请并发送对应档案，由被照护人核对后另行确认。</view>
+        <navigator class="link" url="/pages/family/family">进入家庭照护 ›</navigator>
+      </block>
+      <view>年龄有误或同意撤回后需人工复核，请联系管理员。请勿在聊天中提交证件或病历。</view>
+      <button open-type="contact">联系管理员</button>
+    </view>
+    <view wx:if="{{info && canHandle}}" class="heading">监护同意申请</view>
+    <view wx:if="{{error}}" class="card" bindtap="reload">{{error}} · 重试</view>
+    <view wx:elif="{{info && canHandle && !list.length}}" class="card">暂无监护申请</view>
+    <view class="card" wx:for="{{list}}" wx:key="id">
+      <view class="heading">{{item.childMask}} · {{item.age}}周岁</view>
+      <view>{{item.label}}</view>
+      <view wx:if="{{item.state === 'PENDING' || item.state === 'APPROVED'}}">申请有效至 {{item.deadline}}</view>
+      <block wx:if="{{item.state === 'PENDING'}}">
+        <view class="heading">未成年人个人信息处理说明</view>
+        <view>请先向本人核实申请。仅为账号注册、年龄保护与用药管理处理必要的手机号、出生日期、核验信息和使用中提供的用药资料。系统记录双方身份、同意范围、时间和结果。可在这里撤回，撤回后限制后续处理，保留必要记录供复核。</view>
+        <view>手机号不能证明法定监护关系。同意不自动建立家庭照护关系。</view>
+        <checkbox-group bindchange="check" data-index="{{index}}">
+          <label><checkbox value="relation" />我已核对本人是申请人的监护人</label>
+          <label><checkbox value="notice" />已阅读并同意上述信息处理说明</label>
+        </checkbox-group>
+        <button class="blue" disabled="{{busy || !item.confirmed}}" data-index="{{index}}" data-action="APPROVE" bindtap="decide">同意</button>
+        <button disabled="{{busy}}" data-index="{{index}}" data-action="REFUSE" bindtap="decide">拒绝</button>
+      </block>
+      <button wx:if="{{item.state === 'APPROVED' || item.state === 'ACTIVE'}}" disabled="{{busy}}" data-index="{{index}}" data-action="WITHDRAW" bindtap="decide">撤回同意</button>
+    </view>
+  </view>
+  <ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="NOTIFICATIONS" />
+</view>
+<age-registration id="ageForm" bind:complete="complete" bind:refresh="reload" />

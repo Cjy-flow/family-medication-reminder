@@ -52,6 +52,11 @@ require('../../utils/care-mode').register({
   },
 
   onLoad() {
+    this.inboxVersion = 0
+    this.offInbox = require('../../utils/inbox-badges').watch(unreadCount => {
+      this.inboxVersion++
+      this.setData({ unreadCount })
+    })
     if (app.globalData.user) this.applyUser(app.globalData.user)
     this.syncTabBar()
   },
@@ -109,6 +114,7 @@ require('../../utils/care-mode').register({
         this.setData({ loading: false, loadError: false })
         return
       }
+      const inboxVersion = this.inboxVersion
       const [profiles, relations, notices] = await Promise.all([
         api.listProfiles(), api.listFamilyRelations(), api.getNotifications().catch(() => null)
       ])
@@ -116,11 +122,11 @@ require('../../utils/care-mode').register({
       const current = list.find((p) => p.id === user.currentProfileId && p.isOwner)
       this.setData({
         profileId: current ? current.id : '',
-        profileRole: current && current.relationLabel,
+        profileRole: (current && current.relationLabel) || '',
         profileName: current ? current.displayName : '尚未创建档案',
         profileCount: list.length,
         familyCount: (Array.isArray(relations) ? relations : []).filter((r) => r.status === 'ACTIVE').length,
-        unreadCount: notices && typeof notices.unreadCount === 'number' ? notices.unreadCount : 0,
+        unreadCount: inboxVersion === this.inboxVersion && notices ? notices.unreadCount : this.data.unreadCount,
         loading: false,
         loadError: false
       })
@@ -233,6 +239,7 @@ require('../../utils/care-mode').register({
   },
 
   onUnload() {
+    if (this.offInbox) this.offInbox()
     this.unloaded = true
     clearInterval(this.wechatTimer)
     clearInterval(this.unbindTimer)

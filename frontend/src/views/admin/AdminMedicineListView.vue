@@ -22,6 +22,7 @@ const statusTabs = [
 const categoryNameOf = (item) =>
   item.categoryName || adminCategories.find((category) => category.id === item.categoryId)?.name || item.categoryId || '-'
 const editRoute = (item) => ({ name: 'admin-medicine-edit', params: { id: item.id } })
+const openLeaflets = (item) => router.push({ path: '/admin/leaflets', query: { medicineId: item.id } })
 
 const load = async () => {
   loading.value = true
@@ -49,10 +50,7 @@ const setMedicineStatus = async (item, next) => {
       ? `将草稿「${item.name}」移至“已下架”？药品资料会保留，用户端仍不可见。`
       : `下架后，用户将无法在药品目录中找到「${item.name}」。历史提醒不受影响。`
   try {
-    await showConfirmDialog({
-      title: `确认${label}`,
-      message
-    })
+    await showConfirmDialog({ title: `确认${label}`, message })
   } catch (error) {
     return
   }
@@ -81,14 +79,14 @@ const setMedicineStatus = async (item, next) => {
         </span>
       </div>
       <div class="admin-toolbar-spacer"></div>
-      <van-field v-model="keyword" placeholder="搜索药品名 / 条码 / 批号" clearable style="width: 260px;" @keyup.enter="load" />
+      <van-field v-model="keyword" placeholder="搜索名称 / 通用名 / 条码 / 规格 / 厂家 / 批准文号" clearable style="width: 280px;" @keyup.enter="load" />
       <van-button size="small" round @click="load">查询</van-button>
       <van-button size="small" round type="primary" icon="plus" @click="router.push('/admin/medicines/new')">新增药品</van-button>
     </div>
 
     <div class="notice notice--plain mb-12">
       <van-icon name="info-o" />
-      <span>这里只维护已审核的药品资料与版本信息，不提供诊断、处方或剂量建议。条码在后端是唯一键，重复会被拒绝。</span>
+      <span>这里只维护公共药品目录与资料，不涉及个人药盒库存和有效期；条码在后端是唯一键，重复会被拒绝。同名不同规格 / 剂型 / 厂家 / 批准文号按药品 ID 区分，不会按名称合并。</span>
     </div>
 
     <div class="admin-card">
@@ -99,10 +97,13 @@ const setMedicineStatus = async (item, next) => {
           <thead>
             <tr>
               <th>药品名称</th>
+              <th>剂型 / 厂家</th>
+              <th class="col-nowrap">批准文号</th>
               <th class="col-nowrap">分类</th>
               <th class="col-nowrap">条码</th>
               <th>规格 / 批号</th>
               <th class="col-nowrap">有效期</th>
+              <th class="col-nowrap">说明书</th>
               <th class="col-nowrap">状态</th>
               <th class="col-nowrap">操作</th>
             </tr>
@@ -112,7 +113,13 @@ const setMedicineStatus = async (item, next) => {
               <td data-label="药品名称">
                 <div class="cell-strong">{{ item.name }}</div>
                 <div v-if="item.displayName && item.displayName !== item.name" class="cell-sub">{{ item.displayName }}</div>
+                <div v-if="item.tradeName && item.tradeName !== item.displayName" class="cell-sub">商品名 {{ item.tradeName }}</div>
               </td>
+              <td data-label="剂型 / 厂家">
+                <div>{{ item.dosageForm || '-' }}</div>
+                <div class="cell-sub">{{ item.manufacturer || '厂家未填写' }}</div>
+              </td>
+              <td data-label="批准文号" class="col-nowrap">{{ item.approvalNumber || '-' }}</td>
               <td data-label="分类" class="col-nowrap">{{ categoryNameOf(item) }}</td>
               <td data-label="条码" class="col-nowrap">{{ item.barcode || '-' }}</td>
               <td data-label="规格 / 批号">
@@ -120,6 +127,11 @@ const setMedicineStatus = async (item, next) => {
                 <div class="cell-sub">批号 {{ item.batchNo || '-' }} · {{ item.applicablePopulation || '适用人群未填写' }}</div>
               </td>
               <td data-label="有效期" class="col-nowrap">{{ item.expiryDate || '-' }}</td>
+              <td data-label="说明书" class="col-nowrap">
+                <van-button size="mini" plain type="primary" @click="openLeaflets(item)">
+                  维护 {{ item.leafletCount || 0 }} 篇<template v-if="item.publishedLeafletCount"> · 已发布 {{ item.publishedLeafletCount }}</template>
+                </van-button>
+              </td>
               <td data-label="状态" class="col-nowrap"><StatusTag :status="item.status" :labels="adminMedicineStatusLabels" /></td>
               <td data-label="操作" class="col-actions">
                 <van-button size="mini" plain type="primary" @click="router.push(editRoute(item))">编辑</van-button>
@@ -136,7 +148,7 @@ const setMedicineStatus = async (item, next) => {
       </div>
 
       <div v-else class="admin-empty">
-        <div class="admin-empty-title">没有匹配的药品资料</div>
+        <div class="admin-empty-title">没有匹配的药品</div>
         <p class="admin-empty-desc">可调整状态或关键字，或新增一条药品资料</p>
       </div>
     </div>

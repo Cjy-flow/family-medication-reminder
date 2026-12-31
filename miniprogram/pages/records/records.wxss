@@ -8,7 +8,7 @@
 .record-count {
   font-size: 56rpx;
   font-weight: 700;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .record-unit {
@@ -53,7 +53,7 @@
   width: 16rpx;
   height: 16rpx;
   border-radius: 50%;
-  background: #2f7bf6;
+  background: #2B7DE9;
 }
 
 .record-bar {

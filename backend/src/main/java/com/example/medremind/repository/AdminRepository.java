@@ -324,10 +324,13 @@ public class AdminRepository {
 
     /* ============================== 管理端目录维护 ============================== */
 
-    public record MedicineAdminRow(String id, String name, String displayName, String categoryId,
+    public record MedicineAdminRow(String id, String name, String displayName,
+                                   String tradeName, String dosageForm, String manufacturer,
+                                   String approvalNumber, String categoryId,
                                    String categoryType, String categoryName, String barcode,
                                    String spec, String batchNo, String applicablePopulation,
-                                   String expiryDate, String status) { }
+                                   String expiryDate, int leafletCount, int publishedLeafletCount,
+                                   String status) { }
 
     public record CategoryRow(String id, String name, String code, String categoryType,
                               int activeVersion, String status) { }
@@ -336,7 +339,8 @@ public class AdminRepository {
                                       String summary, String advice, String sourceTitle,
                                       String sourceVersion, String status) { }
 
-    public record AnnouncementRow(String id, String title, String content, String status,
+    public record AnnouncementRow(String id, String title, String content,
+                                  String salutation, String signature, String signDate, String status,
                                   String publishedBy, String publishedAt,
                                   String createdAt, String updatedAt) { }
 
@@ -356,8 +360,12 @@ public class AdminRepository {
      * 否则管理员无法把坏数据修好。普通用户侧只查已发布药品，这里不过滤状态。
      */
     private static final String MEDICINE_ADMIN_SELECT = """
-        SELECT m.id, m.generic_name AS name, m.display_name, m.category_id, m.barcode,
-               m.spec, m.batch_no, m.applicable_population, m.expiry_date, m.status,
+        SELECT m.id, m.generic_name AS name, m.display_name, m.trade_name, m.dosage_form,
+               m.manufacturer, m.approval_number, m.category_id, m.barcode,
+               m.spec, m.batch_no, m.applicable_population, m.expiry_date,
+               (SELECT COUNT(*) FROM medicine_leaflets l WHERE l.medicine_id = m.id) AS leaflet_count,
+               (SELECT COUNT(*) FROM medicine_leaflets l WHERE l.medicine_id = m.id AND l.status = 'PUBLISHED') AS published_leaflet_count,
+               m.status,
                c.category_type, c.name AS category_name
           FROM medicines m
           LEFT JOIN medicine_categories c ON c.id = m.category_id
@@ -370,7 +378,7 @@ public class AdminRepository {
         """;
 
     private static final String ANNOUNCEMENT_SELECT =
-        "SELECT id, title, content, status, published_by, published_at, created_at, updated_at FROM announcements";
+        "SELECT id, title, content, salutation, signature, sign_date, status, published_by, published_at, created_at, updated_at FROM announcements";
 
     private static final String AI_CONVERSATION_SELECT = """
         SELECT c.id, c.requester_id AS user_id, c.profile_id, c.title, c.status,
@@ -396,10 +404,10 @@ public class AdminRepository {
         }
         if (keyword != null) {
             String like = "%" + escapeLike(keyword) + "%";
-            sql.append(" AND (m.generic_name LIKE ? OR m.display_name LIKE ? OR m.barcode LIKE ?)");
-            args.add(like);
-            args.add(like);
-            args.add(like);
+            sql.append(" AND (m.generic_name LIKE ? OR m.display_name LIKE ? OR m.trade_name LIKE ? "
+                + "OR m.barcode LIKE ? OR m.spec LIKE ? OR m.manufacturer LIKE ? "
+                + "OR m.approval_number LIKE ? OR m.dosage_form LIKE ? OR m.batch_no LIKE ?)");
+            for (int k = 0; k < 9; k++) args.add(like);
         }
         sql.append(" ORDER BY m.display_name, m.id");
         return jdbc.query(sql.toString(), MEDICINE_ADMIN_MAPPER, args.toArray());
@@ -425,27 +433,33 @@ public class AdminRepository {
      * 插入药品。created_at / updated_at 不在 INSERT 列里：线上两列都有 DEFAULT CURRENT_TIMESTAMP，
      * H2 测试库的 medicines 表也没有这两列， omit 才能在两边都跑通。
      */
-    public void insertMedicine(String id, String name, String displayName, String categoryId, int categoryVersion,
+    public void insertMedicine(String id, String name, String displayName, String tradeName,
+                               String dosageForm, String manufacturer, String approvalNumber,
+                               String categoryId, int categoryVersion,
                                String barcode, String spec, String batchNo, String applicablePopulation,
                                String expiryDate, String status, String operatorId) {
         jdbc.update("""
-            INSERT INTO medicines (id, generic_name, display_name, category_id, category_version,
+            INSERT INTO medicines (id, generic_name, display_name, trade_name, dosage_form, manufacturer,
+                                   approval_number, category_id, category_version,
                                    barcode, spec, batch_no, applicable_population, expiry_date, status, created_by)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-            """, id, name, displayName, categoryId, categoryVersion,
-            barcode, spec, batchNo, applicablePopulation, expiryDate, status, operatorId);
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """, id, name, displayName, tradeName, dosageForm, manufacturer, approvalNumber,
+            categoryId, categoryVersion, barcode, spec, batchNo, applicablePopulation, expiryDate, status, operatorId);
     }
 
     /** updated_at 同上：线上由 ON UPDATE CURRENT_TIMESTAMP 自动维护，不在此显式赋值。 */
-    public int updateMedicine(String id, String name, String displayName, String categoryId, int categoryVersion,
+    public int updateMedicine(String id, String name, String displayName, String tradeName,
+                              String dosageForm, String manufacturer, String approvalNumber,
+                              String categoryId, int categoryVersion,
                               String barcode, String spec, String batchNo, String applicablePopulation,
                               String expiryDate) {
         return jdbc.update("""
-            UPDATE medicines SET generic_name = ?, display_name = ?, category_id = ?, category_version = ?,
+            UPDATE medicines SET generic_name = ?, display_name = ?, trade_name = ?, dosage_form = ?,
+                                 manufacturer = ?, approval_number = ?, category_id = ?, category_version = ?,
                                  barcode = ?, spec = ?, batch_no = ?, applicable_population = ?, expiry_date = ?
              WHERE id = ?
-            """, name, displayName, categoryId, categoryVersion,
-            barcode, spec, batchNo, applicablePopulation, expiryDate, id);
+            """, name, displayName, tradeName, dosageForm, manufacturer, approvalNumber,
+            categoryId, categoryVersion, barcode, spec, batchNo, applicablePopulation, expiryDate, id);
     }
 
     public int updateMedicineStatus(String id, String status) {
@@ -550,11 +564,23 @@ public class AdminRepository {
             .stream().findFirst();
     }
 
-    public void insertAnnouncement(String id, String title, String content, String operatorId) {
+    public void insertAnnouncement(String id, String title, String salutation, String content, String signature, String signDate,
+                                   String operatorId, java.time.LocalDateTime publishedAt) {
         jdbc.update("""
-            INSERT INTO announcements (id, title, content, status, published_by, published_at, created_at, updated_at)
-            VALUES (?,?,?,'PUBLISHED',?,NOW(),NOW(),NOW())
-            """, id, title, content, operatorId);
+            INSERT INTO announcements (id, title, content, salutation, signature, sign_date, status, published_by, published_at, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,'PUBLISHED',?,COALESCE(?,CURRENT_TIMESTAMP),NOW(),NOW())
+            """, id, title, content, salutation, signature, signDate, operatorId, publishedAt);
+    }
+
+    /** 编辑并重新发布：更新正文与落款，重新置为 PUBLISHED 并刷新发布时间（替换旧的已发布版本）。 */
+    public int updateAnnouncement(String id, String title, String salutation, String content, String signature, String signDate,
+                                  String operatorId, java.time.LocalDateTime publishedAt) {
+        return jdbc.update("""
+            UPDATE announcements
+               SET title = ?, content = ?, salutation = ?, signature = ?, sign_date = ?, status = 'PUBLISHED',
+                   published_by = ?, published_at = COALESCE(?, CURRENT_TIMESTAMP), updated_at = NOW()
+             WHERE id = ?
+            """, title, content, salutation, signature, signDate, operatorId, publishedAt, id);
     }
 
     public int offlineAnnouncement(String id) {
@@ -717,10 +743,13 @@ public class AdminRepository {
     /* ------------------------------ 新增映射 ------------------------------ */
 
     private static final RowMapper<MedicineAdminRow> MEDICINE_ADMIN_MAPPER = (rs, i) -> new MedicineAdminRow(
-        rs.getString("id"), rs.getString("name"), rs.getString("display_name"), rs.getString("category_id"),
+        rs.getString("id"), rs.getString("name"), rs.getString("display_name"),
+        rs.getString("trade_name"), rs.getString("dosage_form"), rs.getString("manufacturer"),
+        rs.getString("approval_number"), rs.getString("category_id"),
         rs.getString("category_type"), rs.getString("category_name"), rs.getString("barcode"),
         rs.getString("spec"), rs.getString("batch_no"), rs.getString("applicable_population"),
-        rs.getString("expiry_date"), rs.getString("status"));
+        rs.getString("expiry_date"), rs.getInt("leaflet_count"), rs.getInt("published_leaflet_count"),
+        rs.getString("status"));
 
     private static final RowMapper<CategoryRow> CATEGORY_MAPPER = (rs, i) -> new CategoryRow(
         rs.getString("id"), rs.getString("name"), rs.getString("code"), rs.getString("category_type"),
@@ -732,7 +761,8 @@ public class AdminRepository {
         rs.getString("source_version"), rs.getString("status"));
 
     private static final RowMapper<AnnouncementRow> ANNOUNCEMENT_MAPPER = (rs, i) -> new AnnouncementRow(
-        rs.getString("id"), rs.getString("title"), rs.getString("content"), rs.getString("status"),
+        rs.getString("id"), rs.getString("title"), rs.getString("content"),
+        rs.getString("salutation"), rs.getString("signature"), rs.getString("sign_date"), rs.getString("status"),
         rs.getString("published_by"), iso(rs.getTimestamp("published_at")),
         iso(rs.getTimestamp("created_at")), iso(rs.getTimestamp("updated_at")));
 
@@ -755,6 +785,9 @@ public class AdminRepository {
     private static final RowMapper<AdminDtos.LeafletView> LEAFLET_ROW = (rs, i) ->
         new AdminDtos.LeafletView(rs.getString("id"), rs.getString("medicine_id"),
             rs.getString("title"), rs.getString("version_label"), rs.getString("content"),
+            rs.getString("ingredients"), rs.getString("indications"), rs.getString("dosage"),
+            rs.getString("contraindications"), rs.getString("adverse_reactions"), rs.getString("precautions"),
+            rs.getString("special_populations"), rs.getString("interactions"),
             rs.getString("status"), rs.getString("reviewed_by"), rs.getString("reviewer_name"),
             iso(rs.getTimestamp("published_at")));
 
@@ -774,14 +807,24 @@ public class AdminRepository {
 
     public void insertLeaflet(String id, String medicineId, AdminDtos.LeafletRequest data) {
         jdbc.update("""
-            INSERT INTO medicine_leaflets (id,medicine_id,title,version_label,content,status)
-            VALUES (?,?,?,?,?,'DRAFT')
-            """, id, medicineId, data.title(), data.versionLabel(), data.content());
+            INSERT INTO medicine_leaflets (id,medicine_id,title,version_label,content,
+                                           ingredients,indications,dosage,contraindications,
+                                           adverse_reactions,precautions,special_populations,interactions,status)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'DRAFT')
+            """, id, medicineId, data.title(), data.versionLabel(), data.content(),
+            data.ingredients(), data.indications(), data.dosage(), data.contraindications(),
+            data.adverseReactions(), data.precautions(), data.specialPopulations(), data.interactions());
     }
 
     public void updateLeaflet(String id, AdminDtos.LeafletRequest data) {
-        jdbc.update("UPDATE medicine_leaflets SET title=?,version_label=?,content=? WHERE id=?",
-            data.title(), data.versionLabel(), data.content(), id);
+        jdbc.update("""
+            UPDATE medicine_leaflets SET title=?,version_label=?,content=?,
+                   ingredients=?,indications=?,dosage=?,contraindications=?,
+                   adverse_reactions=?,precautions=?,special_populations=?,interactions=?
+            WHERE id=?
+            """, data.title(), data.versionLabel(), data.content(),
+            data.ingredients(), data.indications(), data.dosage(), data.contraindications(),
+            data.adverseReactions(), data.precautions(), data.specialPopulations(), data.interactions(), id);
     }
 
     public void setLeafletStatus(String id, String status, String reviewer) {

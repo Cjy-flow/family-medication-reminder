@@ -7,7 +7,7 @@
 /* 与原生导航栏一致的蓝色标题栏：仅从用药提醒进入计划录入助手时显示左上返回键 */
 .ai-nav {
   flex: none;
-  background: #2f7bf6;
+  background: #2B7DE9;
 }
 
 .ai-nav-row {
@@ -176,7 +176,7 @@
 }
 
 .ic-speaker--on {
-  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTQgOS40aDMuNEwxMi4yIDZ2MTJsLTQuOC0zLjRINHoiIGZpbGw9IiMyZjdiZjYiLz48cGF0aCBkPSJNMTUuNCA4LjhhNC40IDQuNCAwIDAgMSAwIDYuNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMmY3YmY2IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xOC4yIDYuMmE4IDggMCAwIDEgMCAxMS42IiBmaWxsPSJub25lIiBzdHJva2U9IiMyZjdiZjYiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+");
+  background-image: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI+PHBhdGggZD0iTTQgOS40aDMuNEwxMi4yIDZ2MTJsLTQuOC0zLjRINHoiIGZpbGw9IiMyQjdERTkiLz48cGF0aCBkPSJNMTUuNCA4LjhhNC40IDQuNCAwIDAgMSAwIDYuNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMkI3REU5IiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxwYXRoIGQ9Ik0xOC4yIDYuMmE4IDggMCAwIDEgMCAxMS42IiBmaWxsPSJub25lIiBzdHJva2U9IiMyQjdERTkiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+");
 }
 
 .ic-speaker--off {
@@ -252,7 +252,7 @@
 }
 
 .profile-choice--selected {
-  border-color: #2f7bf6;
+  border-color: #2B7DE9;
   background: #f1f7ff;
 }
 
@@ -270,7 +270,7 @@
 }
 
 .chip--hover {
-  background: #e8f1fe;
+  background: #EAF2FE;
 }
 
 .chip-dot {
@@ -278,7 +278,7 @@
   width: 42rpx;
   height: 42rpx;
   border-radius: 50%;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 22rpx;
   line-height: 42rpx;
@@ -342,7 +342,7 @@
   width: 96rpx;
   height: 96rpx;
   border-radius: 32rpx;
-  background: linear-gradient(145deg, #e8f1fe 0%, #f7fbff 100%);
+  background: linear-gradient(145deg, #EAF2FE 0%, #f7fbff 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -352,7 +352,7 @@
 .hero-bubble {
   width: 56rpx;
   height: 44rpx;
-  border: 3rpx solid #2f7bf6;
+  border: 3rpx solid #2B7DE9;
   border-radius: 14rpx;
   display: flex;
   align-items: center;
@@ -368,8 +368,8 @@
   bottom: -9rpx;
   width: 12rpx;
   height: 12rpx;
-  border-left: 3rpx solid #2f7bf6;
-  border-bottom: 3rpx solid #2f7bf6;
+  border-left: 3rpx solid #2B7DE9;
+  border-bottom: 3rpx solid #2B7DE9;
   background: #eef6ff;
   transform: skewY(-28deg);
 }
@@ -378,7 +378,7 @@
   width: 6rpx;
   height: 6rpx;
   border-radius: 50%;
-  background: #2f7bf6;
+  background: #2B7DE9;
   margin: 0 3rpx;
 }
 
@@ -458,7 +458,7 @@
   top: 13rpx;
   width: 24rpx;
   height: 24rpx;
-  border: 3rpx solid #2f7bf6;
+  border: 3rpx solid #2B7DE9;
   border-radius: 50%;
   box-sizing: border-box;
 }
@@ -471,8 +471,8 @@
   width: 3rpx;
   height: 9rpx;
   border-radius: 2rpx;
-  background: #2f7bf6;
-  box-shadow: -5rpx 8rpx 0 0 #2f7bf6;
+  background: #2B7DE9;
+  box-shadow: -5rpx 8rpx 0 0 #2B7DE9;
 }
 
 .qcard-ic--doc::before {
@@ -482,7 +482,7 @@
   top: 12rpx;
   width: 22rpx;
   height: 30rpx;
-  border: 3rpx solid #2f7bf6;
+  border: 3rpx solid #2B7DE9;
   border-radius: 4rpx;
   box-sizing: border-box;
 }
@@ -495,8 +495,8 @@
   width: 12rpx;
   height: 3rpx;
   border-radius: 2rpx;
-  background: #2f7bf6;
-  box-shadow: 0 8rpx 0 #2f7bf6;
+  background: #2B7DE9;
+  box-shadow: 0 8rpx 0 #2B7DE9;
 }
 
 .qcard-ic--list::before {
@@ -507,8 +507,8 @@
   width: 24rpx;
   height: 3rpx;
   border-radius: 2rpx;
-  background: #2f7bf6;
-  box-shadow: 0 9rpx 0 #2f7bf6, 0 18rpx 0 #2f7bf6;
+  background: #2B7DE9;
+  box-shadow: 0 9rpx 0 #2B7DE9, 0 18rpx 0 #2B7DE9;
 }
 
 .qcard-text {
@@ -567,7 +567,7 @@
 }
 
 .bubble--user {
-  background: #2f7bf6;
+  background: #2B7DE9;
   border-top-right-radius: 8rpx;
 }
 
@@ -709,7 +709,7 @@
   display: block;
   font-size: 23rpx;
   font-weight: 600;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .citation-meta {
@@ -917,7 +917,7 @@
 
 .drawer-manage {
   font-size: 24rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
   padding: 6rpx 4rpx;
 }
 
@@ -993,8 +993,8 @@
 }
 
 .conv-check-dot.on {
-  background: #2f7bf6;
-  border-color: #2f7bf6;
+  background: #2B7DE9;
+  border-color: #2B7DE9;
 }
 
 .conv-check-dot.on::after {
@@ -1022,8 +1022,8 @@
 .conv-pin {
   flex-shrink: 0;
   font-size: 18rpx;
-  color: #2f7bf6;
-  background: #e8f1fe;
+  color: #2B7DE9;
+  background: #EAF2FE;
   border-radius: 6rpx;
   padding: 2rpx 8rpx;
   margin-right: 8rpx;

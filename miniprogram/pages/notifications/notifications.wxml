@@ -1,66 +1,34 @@
-<template name="announcements">
-  <!-- 管理员发布的公告统一在消息中心展示，点开即可查看正文 -->
-  <view wx:if="{{announcements.length}}" class="notice-section">
-    <view class="section-title">系统公告</view>
-    <view wx:for="{{announcements}}" wx:key="id" class="card notice-card {{item.unread ? 'notice-card--unread' : ''}} {{managing && selected[item.selKey] ? 'card--selected' : ''}}"
-          data-id="{{item.id}}" data-key="{{item.selKey}}" bindtap="openAnnouncement" bindlongpress="longpressAnnouncement" hover-class="notice-card--pressed">
-      <view class="select-row">
-        <view wx:if="{{managing}}" class="check {{selected[item.selKey] ? 'check--on' : ''}}">
-          <text wx:if="{{selected[item.selKey]}}" class="check-mark">✓</text>
-        </view>
-        <view class="select-main">
-          <view class="between notice-top">
-            <view class="grow notice-title-wrap">
-              <text class="notice-badge">公告</text>
-              <text class="notice-title">{{item.title}}</text>
-              <text wx:if="{{item.unread}}" class="notice-dot"></text>
-            </view>
-            <text class="notice-time">{{item.timeText}}</text>
-          </view>
-          <view wx:if="{{!managing}}" class="notice-link">{{item.unread ? '未读 · 查看全文 ›' : '查看全文 ›'}}</view>
-        </view>
-      </view>
-    </view>
-  </view>
-
-</template>
-<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
 <care-read-dock wx:if="{{care.enabled && !managing}}" />
 <view class="{{careClass}}">
-<view class="page {{managing ? 'page--managing' : ''}}">
-  <view class="head between">
-    <view class="col">
-      <text class="h2">消息中心</text>
-      <text class="head-sub">{{managing ? '已选 ' + selectedCount + ' / ' + selectableCount + ' 条' : (totalUnread > 0 ? totalUnread + ' 条未读' : '全部消息已读')}}</text>
-    </view>
-    <view class="head-actions">
-      <view wx:if="{{!managing && totalUnread > 0}}" class="read-all" bindtap="markAllRead">全部已读</view>
-      <view wx:if="{{!managing && selectableCount > 0}}" class="manage-btn" bindtap="enterManage">管理</view>
-      <view wx:if="{{managing}}" class="manage-done" bindtap="exitManage">完成</view>
-    </view>
-  </view>
-
-  <!-- 管理模式：全选 + 已选数量 + 全部已读 -->
-  <view wx:if="{{managing}}" class="card manage-bar">
-    <view class="select-all" bindtap="toggleSelectAll">
-      <view class="check {{allSelected ? 'check--on' : ''}}">
-        <text wx:if="{{allSelected}}" class="check-mark">✓</text>
+  <view class="inbox-nav" style="padding-top:{{navTop}}px">
+    <view class="nav-line">
+      <care-bar wx:if="{{care.enabled}}" prefs="{{care}}" offset-top="{{navTop}}" />
+      <view wx:else class="nav-back" aria-role="button" aria-label="返回" hover-class="tool--pressed" bindtap="goBack">
+        <view class="back-chevron"></view>
       </view>
-      <text class="select-all-text">{{allSelected ? '取消全选' : '全选'}}</text>
+      <text class="nav-title">消息</text>
+      <view wx:if="{{managing}}" class="done" aria-role="button" hover-class="tool--pressed" bindtap="exitManage">完成</view>
     </view>
-    <text class="manage-bar-count">已选 {{selectedCount}} 条</text>
-    <text wx:if="{{totalUnread > 0}}" class="manage-all-read" bindtap="markAllRead">全部已读</text>
+    <view class="head-actions" wx:if="{{!managing}}">
+      <view class="tool {{busy || loading ? 'tool--disabled' : ''}}" hover-class="tool--pressed" aria-role="button" aria-label="全部已读" bindtap="markAllRead">
+        <image src="/assets/notifications/brush.svg" /><text wx:if="{{care.enabled}}">全部已读</text>
+      </view>
+      <view class="tool" hover-class="tool--pressed" aria-role="button" aria-label="{{announcementUnread ? '公告中心，有未读公告' : '公告中心'}}" bindtap="openAnnouncements">
+        <image src="/assets/notifications/announce.svg" /><view wx:if="{{announcementUnread}}" class="alert-dot"></view>
+        <text wx:if="{{care.enabled}}">公告</text>
+      </view>
+      <view class="tool {{busy ? 'tool--disabled' : ''}}" hover-class="tool--pressed" aria-role="button" aria-label="编辑消息" bindtap="enterManage">
+        <image src="/assets/notifications/gear.svg" /><text wx:if="{{care.enabled}}">编辑</text>
+      </view>
+    </view>
   </view>
-
-  <!-- 系统公告固定放在消息列表之前，关怀模式下也能优先看到 -->
-  <template is="announcements" data="{{announcements:announcements, managing:managing, selected:selected}}"/>
-  <view wx:if="{{noticeError}}" class="card notice-error" bindtap="loadAnnouncements">
-    <text>系统公告加载失败，点此重试</text>
-  </view>
+<view class="page {{managing ? 'page--managing' : ''}}">
+  <navigator wx:if="{{!managing}}" class="card between" url="/pages/age-protection/age-protection"><text>监护同意申请</text><text>查看与处理 ›</text></navigator>
+  <view wx:if="{{!managing && !loadError && !loading && unreadCount}}" class="unread-summary">{{unreadCount}} 条未读</view>
   <!-- 失败时保留可见原因与重试入口，不让页面只剩空白 -->
   <view wx:if="{{loadError}}" class="card error-card">
-    <text class="error-title">消息没加载出来</text>
-    <text class="error-tip">请确认后端已启动、当前网络可达，然后重试。</text>
+    <text class="error-title">消息刷新失败</text>
+    <text class="error-tip">请检查网络后重试。</text>
     <button class="btn btn--primary retry-btn" bindtap="retry">重新加载</button>
   </view>
 
@@ -68,9 +36,9 @@
     <text class="muted">正在加载消息…</text>
   </view>
 
-  <view wx:else>
+  <view wx:if="{{list.length || (!loadError && !loading)}}">
     <view wx:for="{{care.enabled ? priorityOrder : originalOrder}}" wx:for-item="row" wx:key="*this" class="card msg {{list[row].unread ? 'msg--unread' : ''}} {{managing && selected[list[row].selKey] ? 'card--selected' : ''}}"
-          data-id="{{list[row].id}}" data-key="{{list[row].selKey}}" bindtap="openDetail" bindlongpress="longpressMessage">
+          data-id="{{list[row].id}}" data-key="{{list[row].selKey}}" bindtap="openDetail" bindlongpress="longpressMessage" hover-class="msg--pressed">
       <view class="select-row">
         <view wx:if="{{managing}}" class="check {{selected[list[row].selKey] ? 'check--on' : ''}}">
           <text wx:if="{{selected[list[row].selKey]}}" class="check-mark">✓</text>
@@ -96,18 +64,21 @@
       </view>
     </view>
 
-    <view wx:if="{{!list.length && !announcements.length && !noticeError}}" class="card empty">
+    <view wx:if="{{!list.length}}" class="card empty">
       <view class="empty-icon">消</view>
       <text class="empty-title">暂无消息</text>
-      <text class="empty-tip">用药提醒、漏服预警与系统公告会显示在这里。</text>
+      <text class="empty-tip">用药提醒、照护申请和预警会显示在这里。</text>
     </view>
   </view>
 </view>
 
-<!-- 管理模式下固定在底部的批量操作栏 -->
 <view wx:if="{{managing}}" class="manage-dock">
-  <button class="manage-act" disabled="{{!hasSelectedRead || busy}}" bindtap="markSelectedUnread">标为未读</button>
-  <button class="manage-act manage-act--primary" disabled="{{!hasSelectedUnread || busy}}" bindtap="markSelectedRead">标为已读</button>
+  <view class="dock-count">已选 {{selectedCount}} 条</view>
+  <view class="dock-actions">
+    <button class="manage-act" disabled="{{!selectableCount || busy}}" bindtap="toggleSelectAll">{{allSelected ? '取消全选' : '全选'}}</button>
+    <button class="manage-act manage-act--primary" disabled="{{!hasSelectedRead || busy}}" bindtap="markSelectedUnread">标记未读</button>
+    <button class="manage-act manage-act--delete" disabled="{{!selectedCount || busy}}" bindtap="deleteSelected">删除</button>
+  </view>
 </view>
 
 <!-- 非顶部时持久显示「顶部」，回顶后切为「刚在看」可回到刚才浏览的位置 -->

@@ -49,7 +49,7 @@ class ProfileUpdateTests {
 
     @BeforeEach void prepare() {
         Role role = roles.findById("USER").orElseGet(() -> roles.save(new Role("USER", "用户")));
-        owner = new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "本人");
+        owner = MemberFixture.adult(new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "本人"));
         owner.addRole(role);
         users.save(owner);
         profileId = UUID.randomUUID().toString();

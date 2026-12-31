@@ -41,7 +41,7 @@ public class ExternalApiAiProvider implements AiProvider {
         } catch (Unavailable e) {
             throw e;
         } catch (Exception e) {
-            log.warn("调用外部问答接口失败 model={} 原因={}", config.getModel(), e.getMessage());
+            log.warn("调用外部问答接口失败 model={} 原因={}", config.getModel(), e.getClass().getSimpleName());
             throw new Unavailable("外部问答接口暂时不可用", e);
         }
     }

@@ -7,7 +7,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * 站内消息接口。路径与 frontend/src/api/notifications.js 一致。
+ * 当前登录账号的站内消息接口。
  *
  * 没有 POST /notifications：消息由业务动作在服务端写入（资质审批、证明复核、家庭邀请），
  * 不对客户端开放"发消息"的入口。
@@ -44,6 +44,12 @@ public class NotificationController {
     public NotificationDtos.ReadResult markUnreadBatch(@AuthenticationPrincipal User user,
                                                        @RequestBody(required = false) NotificationDtos.IdsRequest body) {
         return notifications.markUnreadBatch(user, body == null ? null : body.ids());
+    }
+
+    @PostMapping("/delete")
+    public NotificationDtos.ReadResult deleteBatch(@AuthenticationPrincipal User user,
+                                                   @RequestBody NotificationDtos.IdsRequest body) {
+        return notifications.deleteBatch(user, body.ids());
     }
 
     @PostMapping("/read-all")

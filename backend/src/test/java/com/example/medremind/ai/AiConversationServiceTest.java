@@ -56,7 +56,7 @@ class AiConversationServiceTest {
         when(provider.complete(anyString(), anyString())).thenReturn("按已审核医嘱，今天需要服用…");
 
         AiAuthorizedContextRepository contexts = mock(AiAuthorizedContextRepository.class);
-        when(contexts.load(anyString(), any())).thenReturn(new AiAuthorizedContextRepository.AuthorizedContext(
+        when(contexts.load(anyString(), any(), anyString())).thenReturn(new AiAuthorizedContextRepository.AuthorizedContext(
             new AiAuthorizedContextRepository.ProfileView("p-1", "测试档案", "SELF"),
             "已审核医嘱摘要", List.of(), "OK"));
 
@@ -80,14 +80,14 @@ class AiConversationServiceTest {
         var response=new AiConversationService(jdbc,provider,visionClient(),contexts,new ObjectMapper()).ask(user,new AiDtos.AskRequest("过往用药计划有哪些？","p-1",null,null));
         assertThat(response.citations()).hasSize(1);assertThat(response.answer()).contains("已停止");
         verify(provider).complete(contains("不得当作当前有效计划"),contains("原始资料与已登记记录"));
-        org.mockito.Mockito.verify(contexts,org.mockito.Mockito.never()).load(anyString(),any());
+        org.mockito.Mockito.verify(contexts,org.mockito.Mockito.never()).load(anyString(),any(),anyString());
     }
     @Test
     void noHistoricalEvidenceDoesNotCallTheModelOrFallBackToCurrentPlans() {
         User user=testUser();AiProvider provider=mock(AiProvider.class);AiAuthorizedContextRepository contexts=mock(AiAuthorizedContextRepository.class);
         when(contexts.loadHistorical(eq(user),eq("p-1"),anyString())).thenReturn(new AiAuthorizedContextRepository.AuthorizedContext(new AiAuthorizedContextRepository.ProfileView("p-1","测试档案","SELF"),"",List.of(),"NO_HISTORY"));
         var response=new AiConversationService(mock(JdbcTemplate.class),provider,visionClient(),contexts,new ObjectMapper()).ask(user,new AiDtos.AskRequest("过往用药计划有哪些？","p-1",null,null));
-        assertThat(response.answer()).contains("未找到匹配");org.mockito.Mockito.verify(provider,org.mockito.Mockito.never()).complete(anyString(),anyString());org.mockito.Mockito.verify(contexts,org.mockito.Mockito.never()).load(anyString(),any());
+        assertThat(response.answer()).contains("未找到匹配");org.mockito.Mockito.verify(provider,org.mockito.Mockito.never()).complete(anyString(),anyString());org.mockito.Mockito.verify(contexts,org.mockito.Mockito.never()).load(anyString(),any(),anyString());
     }
     /** 带来的 id 查不到：必须明确拒绝，而不是悄悄另开一段 */
     @Test

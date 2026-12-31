@@ -195,6 +195,11 @@ public class AccountDeletionService {
         // 4) 照护自己名下档案/计划的个人数据清理
         jdbc.update("DELETE FROM reminder_deliveries WHERE user_id=?", userId);
         jdbc.update("DELETE FROM user_reminder_channels WHERE user_id=?", userId);
+        // 统一覆盖本人和管理员执行的注销，保留同意审计记录，不让旧申请绑定新账号。
+        jdbc.update("""
+            UPDATE guardian_consents SET active_key=NULL,state='WITHDRAWN',withdrawn_at=CURRENT_TIMESTAMP
+            WHERE (guardian_id=? OR child_id=?) AND active_key IS NOT NULL
+            """,userId,userId);
         jdbc.update("DELETE FROM phone_verification_events WHERE user_id=?", userId);
         jdbc.update("DELETE FROM sms_verification_codes WHERE user_id=?", userId);
         if (!plans.isEmpty()) {

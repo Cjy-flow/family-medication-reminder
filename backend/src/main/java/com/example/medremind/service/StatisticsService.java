@@ -5,6 +5,7 @@ import com.example.medremind.dto.ReminderDtos;
 import com.example.medremind.repository.ProfileMedicineRepository;
 import com.example.medremind.repository.ProfileMedicineRepository.ProfileMedicineRow;
 import com.example.medremind.repository.ReminderRepository;
+import com.example.medremind.repository.ReminderRepository.Intake;
 import com.example.medremind.repository.ReminderRepository.PlanInventory;
 import com.example.medremind.repository.ReminderRepository.TaskRow;
 import org.springframework.stereotype.Service;
@@ -41,12 +42,15 @@ public class StatisticsService {
     private static final String DISCLAIMER =
         "统计来自已登记的服药记录与计划排期；未登记不代表未服药。剩余量与耗尽天数为估算值，请以实际药盒为准。";
 
+    private static final int WINDOW = 30;
+    private final PlanInventoryService stock;
     private final ReminderRepository reminders;
     private final MedicationProfileService profiles;
     private final ProfileMedicineRepository profileMedicines;
 
     public StatisticsService(ReminderRepository reminders, MedicationProfileService profiles,
-                             ProfileMedicineRepository profileMedicines) {
+                             ProfileMedicineRepository profileMedicines, PlanInventoryService stock) {
+        this.stock = stock;
         this.reminders = reminders;
         this.profiles = profiles;
         this.profileMedicines = profileMedicines;
@@ -88,7 +92,8 @@ public class StatisticsService {
         }
         // 档案内药品资料（V38）：没有用药计划也能维护药品与有效期，同样进入 30 天预警。
         // planId 用 "pm-"+id 保证前端 wx:key 唯一；无库存语义，remaining/unit 留空。
-        for (ProfileMedicineRow row : profileMedicines.findExpiringByProfile(target, days)) {
+        if (profiles.hasPermission(user,target,"VIEW_PROFILE") || profiles.hasPermission(user,target,"MANAGE_PROFILE_MEDICINES"))
+            for (ProfileMedicineRow row : profileMedicines.findExpiringByProfile(target, days)) {
             LocalDate expiry = LocalDate.parse(row.expiryDate());
             items.add(new ReminderDtos.ExpiringPlan(
                 "pm-" + row.id(), target, profileName, row.medicineId(), row.displayName(),
@@ -116,12 +121,13 @@ public class StatisticsService {
         String target = resolve(user, profileId);
         if (target == null) {
             return new ReminderDtos.StatisticsResponse(null, "", start.toString(), end.toString(),
-                new ReminderDtos.StatisticsSummary(0, 0, 0, 0, 0, 0, null), List.of(), DISCLAIMER);
+                new ReminderDtos.StatisticsSummary(0, 0, 0, 0, 0, 0, null, 0,0,0,0,0,null,null,WINDOW), List.of(), DISCLAIMER);
         }
         profiles.requirePermission(user, target, "VIEW_REMINDERS");
 
         String profileName = profiles.list(user).stream()
             .filter(p -> p.id().equals(target)).map(p -> p.displayName()).findFirst().orElse("");
+        profiles.requirePermission(user, target, "VIEW_MEDICATION_RECORDS");
         // 以任务实际状态为准。扫描延迟时，预警后的 30 分钟内仍属待确认。
         Tally tally = tally(target, start, end);
         List<PlanInventory> inventories = reminders.planInventories(target);
@@ -130,7 +136,7 @@ public class StatisticsService {
         List<ReminderDtos.PlanConsumption> plans = new ArrayList<>();
         for (PlanInventory inventory : inventories) {
             int[] counts = byPlan.getOrDefault(inventory.planId(), new int[4]);
-            plans.add(toConsumption(inventory, counts, LocalDate.now()));
+            plans.add(toConsumption(inventory, counts, tally.amount(inventory.planId()), LocalDate.now()));
         }
 
         // 有任务但计划已停止/删除的，也要出现在统计里；库存字段为空
@@ -140,13 +146,16 @@ public class StatisticsService {
             if (sample == null) continue;
             int[] counts = entry.getValue();
             plans.add(new ReminderDtos.PlanConsumption(entry.getKey(), sample.medicineId(), sample.medicineName(),
-                sample.dosageText(), null, null, counts[0], counts[1], counts[2], new BigDecimal(counts[0]),
-                null, null, null, null, null, null, null));
+                sample.dosageText(), null, null, counts[0], counts[1], counts[2], tally.amount(entry.getKey()).value(),
+                null, null, null, null, null, null, null, tally.amount(entry.getKey()).unit,
+                tally.amount(entry.getKey()).incomplete, null, null));
         }
 
         ReminderDtos.StatisticsSummary summary = new ReminderDtos.StatisticsSummary(
             tally.expected(), tally.taken(), tally.missed(), tally.skipped(), tally.pending(),
-            tally.activeDays(), tally.rate());
+            tally.activeDays(), tally.rate(), tally.onTime(), tally.late(), tally.early(), tally.partial(),
+            tally.unknown(), percent(tally.onTime(), tally.taken()+tally.missed()),
+            percent(tally.missed(), tally.taken()+tally.missed()), WINDOW);
         return new ReminderDtos.StatisticsResponse(target, profileName,
             start.toString(), end.toString(), summary, plans, DISCLAIMER);
     }
@@ -156,7 +165,7 @@ public class StatisticsService {
     public String csv(User user, String profileId, String from, String to, Integer missedMinutes) {
         ReminderDtos.StatisticsResponse data = statistics(user, profileId, from, to, missedMinutes);
         StringBuilder csv = new StringBuilder("\uFEFF");
-        csv.append("档案,统计区间,药品,用法,已处理次数,已服次数,漏服次数,跳过次数,区间消耗,剩余数量,单位,预计可用天数,有效期\n");
+        csv.append("档案,统计区间,药品,用法,已处理次数,已服次数,漏服次数,跳过次数,区间消耗,剩余数量,库存单位,预计可用天数,有效期,消耗单位,消耗依据,预计首次不足,预计耗尽\n");
         for (ReminderDtos.PlanConsumption plan : data.plans()) {
             csv.append(cell(data.profileName())).append(',')
                 .append(cell(data.from() + " 至 " + data.to())).append(',')
@@ -170,22 +179,56 @@ public class StatisticsService {
                 .append(plan.remainingQuantity() == null ? "" : plan.remainingQuantity().stripTrailingZeros().toPlainString()).append(',')
                 .append(cell(plan.quantityUnit())).append(',')
                 .append(plan.daysRemaining() == null ? "" : plan.daysRemaining()).append(',')
-                .append(cell(plan.expiryDate())).append('\n');
+                .append(cell(plan.expiryDate())).append(',')
+                .append(cell(plan.consumedUnit())).append(',').append(plan.consumptionIncomplete()?"数量缺失或单位不一":"有效记录")
+                .append(',').append(java.util.Objects.toString(plan.firstShortDate(),""))
+                .append(',').append(java.util.Objects.toString(plan.exhaustedOn(),"")).append('\n');
         }
+        var a=data.summary();
+        csv.append("\n计划次数,已服含部分,按时,偏晚,偏早,部分服用,时间未知,漏服,跳过,待确认,按时率%,漏服率%,完成率%\n")
+            .append(a.expected()).append(',').append(a.taken()).append(',').append(a.onTime()).append(',')
+            .append(a.late()).append(',').append(a.early()).append(',').append(a.partial()).append(',')
+            .append(a.unknownTime()).append(',').append(a.missed()).append(',').append(a.skipped()).append(',')
+            .append(a.pending()).append(',').append(java.util.Objects.toString(a.onTimeRate(),"")).append(',')
+            .append(java.util.Objects.toString(a.missedRate(),"")).append(',').append(java.util.Objects.toString(a.adherenceRate(),""))
+            .append("\n按时为原计划时点前后").append(WINDOW).append("分钟内完整服用。分母为已服含部分加漏服。\n");
         csv.append('\n').append(cell(data.disclaimer())).append('\n');
         return csv.toString();
     }
 
     /* ------------------------------- 内部实现 ------------------------------- */
 
+    private static Double percent(int part, int total) {
+        return total==0 ? null : Math.round(part*1000.0/total)/10.0;
+    }
+
+    private static class Amount {
+        String unit;
+        BigDecimal total = BigDecimal.ZERO;
+        boolean incomplete;
+        void add(Intake fact) {
+            if (fact==null || fact.amount()==null || fact.unit()==null || fact.unit().isBlank()
+                    || (unit!=null && !PlanInventoryService.same(fact.unit(),unit))) {
+                incomplete=true;
+                return;
+            }
+            unit=fact.unit();
+            total=total.add(fact.amount());
+        }
+        BigDecimal value() { return incomplete ? null : total; }
+    }
+
     private record Tally(int expected, int taken, int missed, int skipped, int pending, int activeDays,
-                         Double rate, Map<String, int[]> byPlan, Map<String, TaskRow> samples) { }
+                         Double rate, Map<String, int[]> byPlan, Map<String, TaskRow> samples,
+                         Map<String,Amount> amounts, int onTime, int late, int early, int partial, int unknown) {
+        Amount amount(String id) { return amounts.getOrDefault(id,new Amount()); }
+    }
 
     private Tally tally(String profileId, LocalDate from, LocalDate to) {
         List<TaskRow> range = reminders.findTasksBetween(profileId, from.atStartOfDay(),
             to.plusDays(1).atStartOfDay());
         if (range.isEmpty()) {
-            return new Tally(0, 0, 0, 0, 0, 0, null, Map.of(), Map.of());
+            return new Tally(0, 0, 0, 0, 0, 0, null, Map.of(), Map.of(), Map.of(),0,0,0,0,0);
         }
         List<String> planIds = range.stream().map(TaskRow::planId).distinct().toList();
         // 谱系根可能落在区间之前：只取区间内的任务会回溯不到根
@@ -208,6 +251,10 @@ public class StatisticsService {
 
         Map<String, int[]> byPlan = new LinkedHashMap<>();
         Map<String, TaskRow> samples = new LinkedHashMap<>();
+        Map<String,Intake> facts = new HashMap<>();
+        reminders.intakeFacts(profileId).forEach(r -> facts.putIfAbsent(r.task(),r));
+        Map<String,Amount> amounts = new HashMap<>();
+        int onTime=0,late=0,early=0,partial=0,unknown=0;
         Set<LocalDate> activeDays = new HashSet<>();
         int expected = 0, taken = 0, missed = 0, skipped = 0, pending = 0;
 
@@ -223,7 +270,19 @@ public class StatisticsService {
             int[] counts = byPlan.computeIfAbsent(root.planId(), key -> new int[4]);
             samples.putIfAbsent(root.planId(), root);
             switch (status) {
-                case "COMPLETED" -> { taken++; counts[0]++; }
+                case "COMPLETED" -> {
+                    taken++; counts[0]++;
+                    Intake fact=chain.stream().filter(t -> "COMPLETED".equals(t.status()))
+                        .map(t -> facts.get(t.id())).filter(java.util.Objects::nonNull).findFirst().orElse(null);
+                    amounts.computeIfAbsent(root.planId(), k -> new Amount()).add(fact);
+                    LocalDateTime scheduled=LocalDateTime.parse(root.scheduledAt());
+                    if (fact==null) unknown++;
+                    else if ("PARTIAL".equals(fact.action())) partial++;
+                    else if (fact.at()==null) unknown++;
+                    else if (fact.at().isAfter(scheduled.plusMinutes(WINDOW))) late++;
+                    else if (fact.at().isBefore(scheduled.minusMinutes(WINDOW))) early++;
+                    else onTime++;
+                }
                 case "MISSED" -> { missed++; counts[1]++; }
                 case "SKIPPED" -> { skipped++; counts[2]++; }
                 default -> { pending++; counts[3]++; }
@@ -236,14 +295,14 @@ public class StatisticsService {
 
         Double rate = (taken + missed) == 0 ? null
             : Math.round(taken * 1000.0 / (taken + missed)) / 10.0;
-        return new Tally(expected, taken, missed, skipped, pending, activeDays.size(), rate, byPlan, samples);
+        return new Tally(expected, taken, missed, skipped, pending, activeDays.size(), rate, byPlan, samples, amounts, onTime,late,early,partial,unknown);
     }
 
-    private static ReminderDtos.PlanConsumption toConsumption(PlanInventory inventory, int[] counts,
+    private ReminderDtos.PlanConsumption toConsumption(PlanInventory inventory, int[] counts, Amount amount,
                                                               LocalDate today) {
         int taken = counts[0];
         BigDecimal dose = inventory.doseAmount() == null ? BigDecimal.ONE : inventory.doseAmount();
-        BigDecimal consumed = dose.multiply(BigDecimal.valueOf(taken)).setScale(2, RoundingMode.HALF_UP);
+        var forecast=stock.reportForecast(inventory.planId(),today);
         BigDecimal remaining = inventory.remainingQuantity();
         if (remaining!=null && inventory.expiryDate()!=null && LocalDate.parse(inventory.expiryDate()).isBefore(today))
             remaining=BigDecimal.ZERO;
@@ -263,8 +322,10 @@ public class StatisticsService {
 
         return new ReminderDtos.PlanConsumption(inventory.planId(), inventory.medicineId(),
             inventory.medicineName(), inventory.dosageText(), inventory.doseAmount(), inventory.doseUnit(),
-            taken, counts[1], counts[2], consumed, inventory.totalQuantity(), remaining, inventory.quantityUnit(),
-            inventory.expiryDate(), daysToExpiry, daily.setScale(2, RoundingMode.HALF_UP), daysRemaining);
+            taken, counts[1], counts[2], amount.value(), inventory.totalQuantity(), remaining, inventory.quantityUnit(),
+            inventory.expiryDate(), daysToExpiry, inventory.doseAmount()==null ? null : daily.setScale(2, RoundingMode.HALF_UP), daysRemaining,
+            amount.incomplete ? null : amount.unit, amount.incomplete,
+            forecast==null ? null : forecast.first(), forecast==null ? null : forecast.exhaustedOn());
     }
 
     private static String rootId(TaskRow task, Map<String, TaskRow> byId) {
@@ -314,6 +375,7 @@ public class StatisticsService {
 
     private static String cell(String value) {
         if (value == null) return "";
+        if (value.stripLeading().matches("(?s)^[=+@-].*")) value="'"+value;
         String escaped = value.replace("\"", "\"\"").replace("\n", " ");
         return escaped.contains(",") || escaped.contains("\"") ? "\"" + escaped + "\"" : escaped;
     }

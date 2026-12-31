@@ -55,8 +55,8 @@ require('../../utils/care-mode').register({
       .then(([stats, expiring]) => {
         if (seq !== this.loadSeq) return
         const summary = (stats && stats.summary) || null
-        const rate = summary && typeof summary.adherenceRate === 'number'
-          ? summary.adherenceRate + '%' : '暂无数据'
+        const rate = summary && typeof summary.onTimeRate === 'number'
+          ? summary.onTimeRate + '%' : '暂无数据'
         this.setData({
           loading: false,
           summary,
@@ -74,13 +74,14 @@ require('../../utils/care-mode').register({
 
   /** 真实导出：后端返回带 UTF-8 BOM 的 CSV 二进制，写入本地临时文件后转发保存 */
   exportReport() {
-    const { from, to } = this.data
+    const { from, to, profileId, loading, failed } = this.data
+    if (loading || failed) return wx.showToast({ title: '请先成功加载统计', icon: 'none' })
     if (!from || !to || from > to) {
       wx.showToast({ title: '请检查导出日期区间', icon: 'none' })
       return
     }
     wx.showLoading({ title: '正在导出…', mask: true })
-    api.exportStatistics({ from, to, ...(this.profileId ? { profileId: this.profileId } : {}) })
+    api.exportStatistics({ from, to, ...(profileId ? { profileId } : {}) })
       .then((buffer) => {
         const filePath = wx.env.USER_DATA_PATH + '/用药统计-' + to + '.csv'
         // writeFile 的 data 支持 String 或 ArrayBuffer；这里直接写 ArrayBuffer，

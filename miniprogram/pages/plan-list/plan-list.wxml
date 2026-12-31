@@ -6,11 +6,12 @@
   <view class="card">
     <view class="between">
       <text class="h2">{{pageTitle}}</text>
+      <picker wx:if="{{members.length > 1}}" range="{{members}}" range-key="memberLabel" value="{{memberIndex}}" bindchange="switchMember"><text class="link">切换 ›</text></picker>
       <text class="pl-count" wx:if="{{total}}">共 {{total}} 个</text>
     </view>
     <text wx:if="{{scoped}}" class="tiny muted pl-intro">此页操作只作用于所查看的档案。按钮按该档案授权显示。</text>
     <text wx:else class="tiny muted pl-intro">保存后的计划都在这里。未启用的计划不会提醒，可随时开启；暂停中的计划可恢复。</text>
-    <view wx:if="{{scoped}}" class="pl-actions">
+    <view wx:if="{{profileId && !loadError}}" class="pl-actions">
       <text wx:if="{{canSend}}" class="link" bindtap="sendPlans">发送用药计划</text>
       <text wx:if="{{canRecord}}" class="link" bindtap="openAssistant">录入计划</text>
       <text class="link" bindtap="openCalendar">服药日历</text>
@@ -48,7 +49,7 @@
       class="pl-tab {{status === item.key ? 'pl-tab--on' : ''}}"
       data-key="{{item.key}}"
       bindtap="switchStatus"
-    >{{item.label}}</view>
+    >{{item.label}}<text wx:if="{{item.count != null}}"> {{item.count}}</text></view>
   </scroll-view>
 
   <view wx:if="{{loading}}" class="empty">正在加载…</view>
@@ -65,7 +66,7 @@
   <!-- 计划详情：点卡片就地展开，避免为了看用法用量再跳一页 -->
   <view wx:if="{{detail && detailId === item.id}}" class="card pl-detail">
     <view class="between">
-      <text class="h2">{{detail.medicineName}}</text>
+      <text class="h2">{{profileName}} · {{detail.medicineName}}</text>
       <text wx:if="{{!editor}}" class="link" bindtap="closeDetail">收起</text>
     </view>
     <view class="kv"><text class="kv-label">状态</text><text class="kv-value">{{detail.statusLabel || '—'}}</text></view>
@@ -81,7 +82,7 @@
     <text wx:if="{{detail.hasDraft && !editor}}" class="stock-tip">已有库存草稿，点「库存与有效期」继续核对。</text>
     <view wx:for="{{detail.issues}}" wx:key="title" class="stock-alert"><text>{{item.title}}</text>{{item.body}}</view>
     <view wx:if="{{detail.recipientId && !detail.canManage && (detail.historyStatus === 'ACTIVE' || detail.historyStatus === 'PAUSED' || detail.historyStatus === 'DISABLED')}}" class="notice">如需修改，请接收人在「家庭与照护授权」中开启计划编辑权限。</view>
-    <view wx:if="{{detail.pendingChanges}}" class="notice">新版本待确认。接收人可在消息中心核对，确认前仍按原计划状态执行。</view>
+    <view wx:if="{{detail.pendingChanges}}" class="notice">新版本待确认。接收人可在家庭照护中核对，确认前仍按原计划状态执行。</view>
     <view wx:if="{{detail.historyStatus === 'STOPPED'}}" class="notice">该计划已停止：停止的是小程序提醒，不代表停止用药；已记录的服药历史保留。</view>
     <view wx:if="{{detail.historyStatus === 'WITHDRAWN'}}" class="notice">该计划已撤回：撤回的是小程序提醒，不代表停止用药；既往服药记录与照护授权保留。</view>
     <block wx:if="{{!editor}}">

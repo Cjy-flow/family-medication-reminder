@@ -83,7 +83,7 @@ function statusMeta(status) {
   const map = {
     PENDING: { text: '待服药', cls: 'tag--orange' },
     POSTPONED: { text: '已延后', cls: 'tag--orange' },
-    COMPLETED: { text: '已确认', cls: 'tag--green' },
+    COMPLETED: { text: '已服用', cls: 'tag--green' },
     MISSED: { text: '漏服', cls: 'tag--red' },
     SKIPPED: { text: '已跳过', cls: 'tag--gray' },
     CANCELLED: { text: '已取消', cls: 'tag--gray' }
@@ -103,6 +103,11 @@ function recordActionText(action) {
 }
 
 const AUTHORIZATION_LABELS = {
+  EDIT_PROFILE_INFO: '编辑档案资料',
+  MANAGE_PROFILE_MEDICINES: '管理档案药品',
+  EDIT_PLAN_MEDICINE: '编辑计划药品和用量',
+  EDIT_PLAN_SCHEDULE: '编辑计划周期和服药时间',
+  MANAGE_REMINDER_SETTINGS: '管理提醒方式和预设时间',
   VIEW_PROFILE: '查看档案',
   VIEW_REMINDERS: '查看提醒',
   ADD_OTC_REMINDER: '代录用药计划',

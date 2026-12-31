@@ -141,6 +141,14 @@ class CarePermissionAndAccountClosureTests {
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("CARE_MANAGEMENT_RESTRICTED"));
 
+        // 计划执行期间双方均不得解除照护关系，须先停止该档案的执行中计划
+        mvc.perform(delete("/api/v1/family/relations/" + relation1).header("Authorization", token(cared)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PLAN_IN_EXECUTION"));
+
+        mvc.perform(post("/api/v1/reminders/plans/" + plan1 + "/pause").header("Authorization", token(cared)))
+            .andExpect(status().isOk());
+
         // 被照护人不需要照护人同意，单方解除第一段关系
         mvc.perform(delete("/api/v1/family/relations/" + relation1).header("Authorization", token(cared)))
             .andExpect(status().isOk())
@@ -288,6 +296,25 @@ class CarePermissionAndAccountClosureTests {
                 .content("{\"displayName\":\"撤权后新增药品\"}"))
             .andExpect(status().is4xxClientError());
         assertEquals(1, count("SELECT COUNT(*) FROM profile_medicines WHERE profile_id=?", profile));
+    }
+
+    @Test void allActiveCaregiversMustAllowTheSameField() throws Exception {
+        var owner = user("本人");
+        var first = user("照护甲");
+        var second = user("照护乙");
+        String id = profile(owner, "合成档案", "本人");
+        String a = relation(first, owner, id);
+        String b = relation(second, owner, id);
+        for (int step=0; step<3; step++) {
+            String key = step==0 ? a : b;
+            mvc.perform(put("/api/v1/family/relations/"+key+"/self-edit-permissions/EDIT_PROFILE_INFO")
+                    .param("enabled",String.valueOf(step<2)).header("Authorization",token(step==0 ? first : second)))
+                .andExpect(status().isOk());
+            mvc.perform(put("/api/v1/medication-profiles/"+id).header("Authorization",token(owner))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(json.writeValueAsString(Map.of("displayName","修改"+step))))
+                .andExpect(step==1 ? status().isOk() : status().isForbidden());
+        }
     }
 
     @Test void ownerExceptionIsGrantedByCaregiverPerFieldAndOnlyAffectsRelevantProfile() throws Exception {
@@ -477,7 +504,14 @@ class CarePermissionAndAccountClosureTests {
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.code").value("ACCOUNT_HAS_ACTIVE_CARE_RELATIONS"));
 
-        // 接收人单方解除后，原创建人可注销
+        // 计划执行期间双方均不得解除照护关系（先停计划再解除）
+        mvc.perform(delete("/api/v1/family/relations/" + relationId).header("Authorization", token(recipient)))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("PLAN_IN_EXECUTION"));
+
+        // 档案本人暂停计划后，接收人单方解除，原创建人可注销
+        mvc.perform(post("/api/v1/reminders/plans/" + planId + "/pause").header("Authorization", token(recipient)))
+            .andExpect(status().isOk());
         mvc.perform(delete("/api/v1/family/relations/" + relationId).header("Authorization", token(recipient)))
             .andExpect(status().isOk());
         mvc.perform(get("/api/v1/me/account-closure").header("Authorization", token(creator)))
@@ -534,10 +568,100 @@ class CarePermissionAndAccountClosureTests {
 
     /* ------------------------------- 工具 ------------------------------- */
 
+    @Test void familyTasksStaySeparateAcrossFiveProfiles() throws Exception {
+        User me = user("刘开放"), mother = user("张翠兰"), sister = user("刘小珍");
+        String self = profile(me,"本人","刘开放"), father = profile(me,"家人","刘建国"),
+            child = profile(me,"家人","刘子豪"), a = profile(mother,"张翠兰","张翠兰"),
+            b = profile(sister,"刘小珍","刘小珍");
+        jdbc.update("UPDATE medication_profiles SET owner_user_id=NULL,profile_type='DEPENDENT' WHERE id IN (?,?)",father,child);
+        String relation = relation(me,mother,a);
+        relation(me,sister,b);
+        var ids = List.of(self,father,child,a,b);
+        int[] ages = {31,65,7,62,30};
+        for(int i=0;i<ids.size();i++) jdbc.update("UPDATE medication_profiles SET birth_date=? WHERE id=?",
+            LocalDate.now().minusYears(ages[i]),ids.get(i));
+        var due = LocalDate.now().atStartOfDay();
+        var plans = ids.stream().map(id -> plan(me,id)).toList();
+        var tasks = plans.stream().map(id -> task(id,due,"PENDING")).toList();
+        String path = "/api/v1/reminders/";
+        mvc.perform(get("/api/v1/medication-profiles").header("Authorization", token(me)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5))
+            .andExpect(jsonPath("$[0].canViewReminders").value(true));
+        mvc.perform(get(path+"plan-history/"+plans.get(1)).header("Authorization",token(me)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.profileName").value("家人"))
+            .andExpect(jsonPath("$.profileId").value(father));
+        for (int repeat=0; repeat<2; repeat++) {
+            var rows = body(mvc.perform(get(path+"family").header("Authorization",token(me)))
+                .andExpect(status().isOk()).andReturn());
+            assertEquals(5,rows.size());
+            var seen = new java.util.HashSet<String>();
+            for (var row : rows) {
+                int i = tasks.indexOf(row.get("id").asText());
+                assertTrue(seen.add(ids.get(i)));
+                assertEquals(ids.get(i), row.get("profileId").asText());
+                assertEquals(plans.get(i), row.get("planId").asText());
+                assertEquals(i<3, row.get("canRecord").asBoolean());
+            }
+        }
+        String tomorrow = LocalDate.now().plusDays(1).toString();
+        task(plans.get(0),due.plusDays(1),"PENDING");
+        mvc.perform(get(path+"family").param("through",LocalDate.now().toString()).header("Authorization",token(me)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(5));
+        mvc.perform(get(path+"family").param("profileId",self).param("from",tomorrow).header("Authorization",token(me)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+            .andExpect(jsonPath("$[0].profileId").value(self));
+        mvc.perform(get(path+"family").param("profileId",self).header("Authorization",token(admin)))
+            .andExpect(status().is4xxClientError());
+        mvc.perform(get(path+"family").header("Authorization",token(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        for(int attempt=0;attempt<3;attempt++) {
+            int i = attempt==0 ? 3 : 1;
+            var action = mvc.perform(post(path+tasks.get(i)+"/actions").header("Authorization",token(me))
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                    Map.of("action","TAKEN","actualQuantity",1,"actualUnit","片"))));
+            if(attempt==1) action.andExpect(status().isOk());
+            else action.andExpect(status().is4xxClientError());
+        }
+        for(int i=0;i<5;i++) {
+            assertEquals(i==1?29:30,jdbc.queryForObject("SELECT remaining_quantity FROM medication_plans WHERE id=?",Integer.class,plans.get(i)));
+            assertEquals(i==1?1:0,count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=?",tasks.get(i)));
+        }
+        mvc.perform(put(path+tasks.get(1)+"/intake").header("Authorization",token(me))
+            .contentType(MediaType.APPLICATION_JSON).content("{\"undo\":true}")).andExpect(status().isOk());
+        jdbc.update("UPDATE reminder_tasks SET status='MISSED' WHERE id=?",tasks.get(2));
+        mvc.perform(post(path+tasks.get(2)+"/actions").header("Authorization",token(me))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(
+                Map.of("action","TAKEN","actualQuantity",1,"actualUnit","片")))).andExpect(status().isOk());
+        for (int i=0;i<5;i++) {
+            assertEquals(i==2?29:30,jdbc.queryForObject("SELECT remaining_quantity FROM medication_plans WHERE id=?",Integer.class,plans.get(i)));
+            assertEquals(i==2?1:0,count("SELECT COUNT(*) FROM medication_records WHERE reminder_task_id=? AND voided_at IS NULL",tasks.get(i)));
+            mvc.perform(get("/api/v1/reminders").param("profileId",ids.get(i)).header("Authorization",token(me)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(i==0?2:1))
+                .andExpect(jsonPath("$[0].id").value(tasks.get(i)));
+        }
+        mvc.perform(post(path+"plans/"+plans.get(1)+"/pause").param("profileId",child)
+            .header("Authorization",token(me))).andExpect(status().is4xxClientError());
+        mvc.perform(post(path+"plans/"+plans.get(1)+"/pause").param("profileId",father)
+            .header("Authorization",token(me))).andExpect(status().isOk());
+        for(int i=0;i<5;i++) assertEquals(i==1?1:0,
+            count("SELECT COUNT(*) FROM medication_plans WHERE paused_at IS NOT NULL AND id=?",plans.get(i)));
+        for (String id : ids) {
+            mvc.perform(get(path+"plan-history").param("profileId",id).param("status","PLANS")
+                    .header("Authorization",token(me)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.statusCounts.PAUSED").value(id.equals(father)?1:0))
+                .andExpect(jsonPath("$.statusCounts.ACTIVE").value(id.equals(father)?0:1));
+        }
+        jdbc.update("UPDATE family_relations SET status='REVOKED' WHERE id=?",relation);
+        mvc.perform(get(path+"family").header("Authorization",token(me)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[?(@.profileId == '"+a+"')]").isEmpty());
+        mvc.perform(get(path+tasks.get(3)).header("Authorization",token(me))).andExpect(status().is4xxClientError());
+    }
+
     private User user(String displayName) {
         String id = UUID.randomUUID().toString();
         String username = "t_" + id.substring(0, 8);
-        User u = new User(id, username, encoder.encode("TestPassword123"), displayName);
+        User u = MemberFixture.adult(new User(id, username, encoder.encode("TestPassword123"), displayName));
         u.addRole(roles.findById("USER").orElseThrow());
         return users.saveAndFlush(u);
     }
@@ -615,8 +739,21 @@ class CarePermissionAndAccountClosureTests {
     private String createProfileMedicine(User actor, String profileId, String displayName) throws Exception {
         return body(mvc.perform(post("/api/v1/medication-profiles/" + profileId + "/medicines")
                 .header("Authorization", token(actor)).contentType(MediaType.APPLICATION_JSON)
-                .content(json.writeValueAsString(Map.of("displayName", displayName, "spec", "10片"))))
-            .andExpect(status().isCreated()).andReturn()).get("id").asText();
+                .content(json.writeValueAsString(Map.of("displayName", displayName, "spec", "10片",
+                    "intendedPopulation","合成人群","usageNote","包装摘录"))))
+            .andExpect(status().isCreated())
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.usageNote").value("包装摘录"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.intendedPopulation").value("合成人群")).andReturn()).get("id").asText();
+    }
+
+    @Test
+    void logoutRevokesOnlyThePresentedLogin() throws Exception {
+        User u=user("合成会话");
+        String first=token(u), second=token(u);
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization",first)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/me").header("Authorization",first)).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/me").header("Authorization",second)).andExpect(status().isOk());
+        mvc.perform(post("/api/v1/auth/logout").header("Authorization",first)).andExpect(status().isNoContent());
     }
 
     private String token(User user) { return "Bearer " + jwt.create(user); }

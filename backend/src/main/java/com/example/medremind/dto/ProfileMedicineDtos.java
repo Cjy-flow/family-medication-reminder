@@ -23,7 +23,7 @@ public final class ProfileMedicineDtos {
         String batchNo,
         String expiryDate,
         String status,
-        String createdAt) { }
+        String createdAt, String intendedPopulation, String usageNote) { }
 
     /** 新增：name 必填，其余可空（目录未收录时全部手填） */
     public record CreateProfileMedicineRequest(
@@ -43,7 +43,9 @@ public final class ProfileMedicineDtos {
         @Size(max = 64, message = "批号不能超过 64 字")
         String batchNo,
 
-        String expiryDate) { }
+        String expiryDate,
+        @Size(max=160) String intendedPopulation,
+        @Size(max=240) String usageNote) { }
 
     /**
      * 修改：字段缺省（null）表示本次不改；显式传空串表示清空。
@@ -54,5 +56,7 @@ public final class ProfileMedicineDtos {
         String barcode,
         String spec,
         String batchNo,
-        String expiryDate) { }
+        String expiryDate,
+        @Size(max=160) String intendedPopulation,
+        @Size(max=240) String usageNote) { }
 }

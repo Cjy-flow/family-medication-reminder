@@ -1,37 +1,68 @@
 .article {
-  padding: 40rpx 34rpx 52rpx;
+  padding: 44rpx 36rpx 48rpx;
   word-break: break-all;
+}
+
+.letter-head {
+  text-align: center;
+  margin-bottom: 40rpx;
 }
 
 .title {
   display: block;
-  font-size: 38rpx;
+  font-size: 40rpx;
 }
 
-.meta {
-  display: flex;
-  align-items: center;
-  margin: 20rpx 0 30rpx;
-  padding-bottom: 28rpx;
-  border-bottom: 1rpx solid #e8edf4;
+.date {
+  display: block;
+  margin-top: 14rpx;
   font-size: 24rpx;
-  color: #626f84;
+  color: #8a94a6;
 }
 
-.badge {
-  margin-right: 16rpx;
-  padding: 4rpx 12rpx;
-  border-radius: 8rpx;
-  background: #e8f1fe;
-  color: #2167d3;
+.salutation {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #1f2329;
+  margin-bottom: 22rpx;
 }
 
 .body {
   display: block;
   white-space: pre-wrap;
   font-size: 31rpx;
-  line-height: 1.85;
+  line-height: 1.9;
   color: #303c50;
+}
+
+.closing {
+  margin-top: 44rpx;
+  text-align: right;
+}
+
+.signature {
+  display: block;
+  font-size: 32rpx;
+  font-weight: 500;
+  color: #1f2329;
+}
+
+.sign-date {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  color: #8a94a6;
+}
+
+.footnote {
+  display: block;
+  margin-top: 40rpx;
+  padding-top: 20rpx;
+  border-top: 1rpx dashed #e5e8ec;
+  font-size: 22rpx;
+  color: #aab2be;
+  line-height: 1.6;
 }
 
 .status {

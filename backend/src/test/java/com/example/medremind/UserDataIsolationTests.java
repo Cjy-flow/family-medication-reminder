@@ -54,8 +54,8 @@ class UserDataIsolationTests {
 
     @BeforeEach void prepare() {
         Role role = roles.findById("USER").orElseGet(() -> roles.save(new Role("USER", "用户")));
-        a = new User(UUID.randomUUID().toString(), "a_" + System.nanoTime(), "hash", "A");
-        b = new User(UUID.randomUUID().toString(), "b_" + System.nanoTime(), "hash", "B");
+        a = MemberFixture.adult(new User(UUID.randomUUID().toString(), "a_" + System.nanoTime(), "hash", "A"));
+        b = MemberFixture.adult(new User(UUID.randomUUID().toString(), "b_" + System.nanoTime(), "hash", "B"));
         a.addRole(role); b.addRole(role); users.save(a); users.save(b);
         pa = UUID.randomUUID().toString(); pb = UUID.randomUUID().toString();
         for (var entry : Map.of(pa, a, pb, b).entrySet()) {
@@ -153,9 +153,19 @@ class UserDataIsolationTests {
         mvc.perform(get(url + "/" + shared).param("profileId", pb).header("Authorization", token))
             .andExpect(status().isNotFound());
         jdbc.update("UPDATE care_authorizations SET revoked_at=NOW() WHERE family_relation_id=?", relation);
+        mvc.perform(get(url+"/"+shared).header("Authorization",token)).andExpect(status().isForbidden());
         for (var path : java.util.List.of(url, url + "/" + shared)) {
             mvc.perform(get(path).param("profileId", pa).header("Authorization", token))
                 .andExpect(status().isForbidden());
+        }
+    }
+
+    @Test void remindersOnlyCannotReadStatisticsCsvOrMedicineDetails() throws Exception {
+        relate();
+        grant("VIEW_REMINDERS",false);
+        for (String path : java.util.List.of("/statistics","/statistics/export","/medication-profiles/"+pa+"/medicines")) {
+            mvc.perform(get("/api/v1"+path).param("profileId",pa).header("Authorization",bearer(b)))
+                .andExpect(status().isNotFound());
         }
     }
 
@@ -253,7 +263,7 @@ class UserDataIsolationTests {
         // 页面授权、其他档案拒绝和图片归属仍由真实服务检查。
         org.mockito.Mockito.doReturn(new AiAuthorizedContextRepository.AuthorizedContext(
             new AiAuthorizedContextRepository.ProfileView(pa,"A","SELF"),"本人资料",List.of(),null))
-            .when(contexts).load(a.getId(),pa);
+            .when(contexts).load(org.mockito.ArgumentMatchers.eq(a.getId()),org.mockito.ArgumentMatchers.eq(pa),org.mockito.ArgumentMatchers.anyString());
         when(vision.available()).thenReturn(true);
         when(vision.complete(anyString(),anyString(),org.mockito.ArgumentMatchers.any(),anyString())).thenReturn("已读取图片");
         for (String path : List.of("/ai/ask/page/stream", "/ai/ask/stream")) {
@@ -309,7 +319,7 @@ class UserDataIsolationTests {
     @Test void floatingConsultContinuesItsOwnConversationAndRejectsForeignConversationIds() throws Exception {
         org.mockito.Mockito.doReturn(new AiAuthorizedContextRepository.AuthorizedContext(
             new AiAuthorizedContextRepository.ProfileView(pa,"A","SELF"),"本人资料",List.of(),null))
-            .when(contexts).load(a.getId(),pa);
+            .when(contexts).load(org.mockito.ArgumentMatchers.eq(a.getId()),org.mockito.ArgumentMatchers.eq(pa),org.mockito.ArgumentMatchers.anyString());
         when(provider.available()).thenReturn(true);
         when(provider.stream(anyString(),anyString(),org.mockito.ArgumentMatchers.any())).thenAnswer(inv -> {
             java.util.function.Consumer<String> emit = inv.getArgument(2);

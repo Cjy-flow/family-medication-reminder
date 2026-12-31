@@ -4,6 +4,11 @@ import com.example.medremind.domain.Role;
 import com.example.medremind.repository.AdminRepository;
 import com.example.medremind.repository.RoleRepository;
 import com.example.medremind.service.MedicationProfileService;
+import com.example.medremind.service.AgeRegistrationService;
+import com.example.medremind.service.RealNameProvider;
+import com.example.medremind.service.DemoModeGuard;
+import com.example.medremind.service.CryptoService;
+import com.example.medremind.exception.BusinessException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,13 +37,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * 小程序账号体系的端到端（MockMvc + H2）测试：
- * 手机号验证码登录、自动开户、微信登录绑定/解绑、实名认证四态。
+ * 手机号验证码登录、分龄开户、历史微信绑定/解绑、实名认证四态。
  *
  * 这些用例不依赖真实短信、微信、实名服务：
  * 演示 Provider 与环境开关让整条链路可重复跑，正是毕设要证明的"可测试性"。
  */
 @SpringBootTest(properties = {
-    "spring.datasource.url=jdbc:h2:mem:miniprogramauth;DB_CLOSE_DELAY=-1",
+    "spring.datasource.url=jdbc:h2:mem:miniprogramauth;MODE=MySQL;DB_CLOSE_DELAY=-1",
     "spring.flyway.enabled=false",
     "spring.jpa.hibernate.ddl-auto=create-drop",
     // 测试里要连续发码，关掉 60 秒冷却；生产/演示默认仍是 60 秒
@@ -71,6 +76,8 @@ class MiniprogramAuthTests {
 
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM guardian_consents");
+        jdbc.update("DELETE FROM registration_sessions");
         if (!roles.existsById("USER")) roles.save(new Role("USER", "普通用户"));
         jdbc.update("DELETE FROM user_roles");
         jdbc.update("DELETE FROM users");
@@ -151,7 +158,9 @@ class MiniprogramAuthTests {
         JsonNode response = body(mvc.perform(post("/api/v1/auth/register/phone")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("phone", phone, "code", code, "displayName", "陈先生"))))
-            .andExpect(status().isCreated()).andReturn());
+            .andExpect(status().isOk()).andReturn());
+        assertEquals(0,userCount());
+        response=complete(response,30);
 
         assertEquals("陈先生", response.get("displayName").asText());
         assertTrue(response.get("newUser").asBoolean());
@@ -164,6 +173,7 @@ class MiniprogramAuthTests {
         String deviceId = "device-" + System.nanoTime();
         String phone = uniquePhone();
 
+        JsonNode member=loginByPhone(phone,demoCode(sendCode(phone,"LOGIN")));
         JsonNode login = wechatLogin(deviceId);
         assertThat(login.get("bound").asBoolean()).isFalse();
         String ticket = login.get("bindTicket").asText();
@@ -176,7 +186,7 @@ class MiniprogramAuthTests {
                     "code", code, "displayName", "微信用户"))))
             .andExpect(status().isOk()).andReturn());
         String token = bound.get("accessToken").asText();
-        assertEquals("微信用户", bound.get("displayName").asText());
+        assertEquals(member.get("userId"), bound.get("userId"));
 
         // 同一个 deviceId（模拟同一个微信号）再次登录应直接进入同一账号
         JsonNode again = wechatLogin(deviceId);
@@ -277,6 +287,9 @@ class MiniprogramAuthTests {
     void wechatWithoutVerifiedPhoneAndLegacyRegistrationDoNotIssueSessions() throws Exception {
         String phone = uniquePhone();
         String device = "legacy-" + System.nanoTime();
+        bindRequest(phone, wechatLogin(device).get("bindTicket").asText()).andExpect(status().isConflict());
+        assertEquals(0,userCount());
+        loginByPhone(phone,demoCode(sendCode(phone,"LOGIN")));
         bindRequest(phone, wechatLogin(device).get("bindTicket").asText()).andExpect(status().isOk());
         String userId = wechatLogin(device).at("/session/userId").asText();
         jdbc.update("UPDATE users SET phone = NULL, phone_hash = NULL WHERE id = ?", userId);
@@ -745,6 +758,21 @@ class MiniprogramAuthTests {
     }
 
     private JsonNode loginByPhone(String phone, String code) throws Exception {
+        JsonNode result=beginPhone(phone,code);
+        return "NEED_BIRTH".equals(result.path("state").asText()) ? complete(result,30) : result;
+    }
+
+    private JsonNode complete(JsonNode step,int age) throws Exception {
+        return body(finish(step,age,"").andExpect(status().isOk()).andReturn());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions finish(JsonNode step,int age,String guardian) throws Exception {
+        return mvc.perform(post("/api/v1/auth/registration/complete").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("ticket",step.path("ticket").asText(),"birthDate",
+                java.time.LocalDate.now().minusYears(age).toString(),"guardianPhone",guardian))));
+    }
+
+    private JsonNode beginPhone(String phone, String code) throws Exception {
         return body(mvc.perform(post("/api/v1/auth/login/phone").contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("phone", phone, "code", code))))
             .andExpect(status().isOk()).andReturn());
@@ -775,5 +803,162 @@ class MiniprogramAuthTests {
     private static String uniquePhone() {
         long value = Math.abs(System.nanoTime() % 100_000_000L);
         return "139" + String.format("%08d", value);
+    }
+    private JsonNode registration(String phone) throws Exception {
+        JsonNode step=beginPhone(phone,demoCode(sendCode(phone,"LOGIN")));
+        assertEquals("NEED_BIRTH",step.path("state").asText());
+        assertThat(step.hasNonNull("accessToken")).isFalse();
+        return step;
+    }
+    private String bearer(JsonNode user) { return "Bearer "+user.get("accessToken").asText(); }
+    private JsonNode view(JsonNode user,String url) throws Exception {
+        return body(mvc.perform(get("/api/v1/me/"+url).header("Authorization",bearer(user)))
+            .andExpect(status().isOk()).andReturn());
+    }
+    private org.springframework.test.web.servlet.ResultActions send(JsonNode user,String url,Object data) throws Exception {
+        return mvc.perform(post("/api/v1/"+url).header("Authorization",bearer(user))
+            .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(data)));
+    }
+    private org.springframework.test.web.servlet.ResultActions decide(JsonNode user,String id,String action) throws Exception {
+        return send(user,"me/guardian-consents/"+id,Map.of("action",action,"relationshipConfirmed",true,"noticeAccepted",true));
+    }
+
+    @Test void productionWithoutTrustedProofDoesNotAcceptSelfDeclaredBirth(@Autowired CryptoService crypto) {
+        var guard=org.mockito.Mockito.mock(DemoModeGuard.class);
+        org.mockito.Mockito.when(guard.isProduction()).thenReturn(true);
+        var identity=org.mockito.Mockito.mock(RealNameProvider.class);
+        var production=new AgeRegistrationService(jdbc,users,crypto,null,identity,null,null,
+            guard,java.util.Optional.empty(),"prod",80);
+        var step=production.begin(uniquePhone(),null);
+        assertThat(step.demo()).isFalse();
+        assertThat(step.verificationReady()).isFalse();
+        var input=new AgeRegistrationService.Input(step.ticket(),"1990-01-01",null,null,null,true,false);
+        BusinessException ex=org.junit.jupiter.api.Assertions.assertThrows(BusinessException.class,()->production.advance(input));
+        assertEquals("VERIFICATION_REQUIRED",ex.getCode());
+        assertThat(input.toString()).doesNotContain(step.ticket());
+        assertThat(step.toString()).doesNotContain(step.ticket());
+        assertEquals(0,userCount());
+    }
+
+    @Test void sameApplicantMayWithdrawAndOnlyTheNewGuardianCanApprove() throws Exception {
+        String firstPhone=uniquePhone(),secondPhone=uniquePhone();
+        var first=complete(registration(firstPhone),41);
+        var second=complete(registration(secondPhone),38);
+        var step=registration(uniquePhone());
+        complete(step,9);
+        finish(step,9,firstPhone).andExpect(status().isOk());
+        String id=view(first,"guardian-consents").get(0).get("id").asText();
+        mvc.perform(post("/api/v1/auth/registration/complete").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("ticket",step.get("ticket"),
+                "birthDate",java.time.LocalDate.now().minusYears(9).toString(),"withdraw",true))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("WITHDRAWN"));
+        decide(first,id,"APPROVE").andExpect(status().isBadRequest());
+        finish(step,9,secondPhone).andExpect(status().isOk());
+        String newId=view(second,"guardian-consents").get(0).get("id").asText();
+        decide(first,newId,"APPROVE").andExpect(status().isForbidden());
+        decide(second,newId,"APPROVE").andExpect(status().isOk());
+        assertEquals(2,userCount());
+        assertTrue(complete(step,9).hasNonNull("accessToken"));
+        assertEquals(3,userCount());
+        assertEquals("ACTIVE",view(second,"guardian-consents").get(0).get("state").asText());
+    }
+
+    @Test void ticketCannotBypassAgeOrChangeBirthday() throws Exception {
+        String phone=uniquePhone();
+        var step=registration(phone);
+        mvc.perform(post("/api/v1/auth/registration/complete").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("ticket",step.get("ticket"),"birthDate","2025-02-29"))))
+            .andExpect(status().isBadRequest());
+        assertEquals("UNDER_8",complete(step,7).get("state").asText());
+        finish(step,28,"").andExpect(status().isForbidden());
+        var rotated=registration(phone);
+        finish(step,7,"").andExpect(status().isBadRequest());
+        finish(rotated,30,"").andExpect(status().isForbidden());
+        jdbc.update("UPDATE registration_sessions SET expires_at=CURRENT_TIMESTAMP");
+        finish(rotated,7,"").andExpect(status().isBadRequest());
+        assertEquals(0,userCount());
+    }
+
+    @Test void ageBoundariesAndOneTimeSeniorGuidance() throws Exception {
+        for(int age:new int[]{14,17,18,35,79,80}) {
+            var step=registration(uniquePhone());
+            var member=complete(step,age);
+            finish(step,age,"").andExpect(status().isBadRequest());
+            var result=view(member,"age");
+            String kind=age<18?"TEEN":age>=80?"SENIOR":"ADULT";
+            assertEquals(kind,result.path("kind").asText());
+            assertEquals(age<18||age>=80,result.hasNonNull("prompt"));
+            send(member,"me/age/acknowledge",Map.of()).andExpect(status().isOk());
+            assertThat(view(member,"age").hasNonNull("prompt")).isFalse();
+        }
+        assertEquals(6,userCount());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM guardian_consents",Integer.class));
+    }
+
+    @Test void approvalIsSeparateFromCareAndWithdrawalProtectsChild() throws Exception {
+        String phone=uniquePhone(), parent=uniquePhone();
+        var step=registration(phone);
+        assertEquals("GUARDIAN_REQUIRED",complete(step,8).path("state").asText());
+        finish(step,8,phone).andExpect(status().isForbidden());
+        for(int i=0;i<2;i++) finish(step,8,parent).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("PENDING"));
+        assertEquals(0,userCount());
+        var guardian=complete(registration(parent),35);
+        var list=view(guardian,"guardian-consents");
+        assertEquals(1,list.size());
+        String id=list.get(0).get("id").asText();
+        String notification=jdbc.queryForObject("SELECT id FROM user_notifications WHERE user_id=? AND link='/guardian-consents'",
+            String.class,guardian.get("userId").asText());
+        send(guardian,"notifications/delete",Map.of("ids",java.util.List.of(notification))).andExpect(status().isOk());
+        assertEquals("PENDING",view(guardian,"guardian-consents").get(0).path("state").asText());
+        var stranger=complete(registration(uniquePhone()),50);
+        decide(stranger,id,"APPROVE").andExpect(status().isForbidden());
+        send(guardian,"me/guardian-consents/"+id,Map.of("action","APPROVE")).andExpect(status().isBadRequest());
+        for(int i=0;i<2;i++) decide(guardian,id,"APPROVE").andExpect(status().isOk());
+        assertEquals(2,userCount());
+        var child=complete(registration(phone),8);
+        assertEquals("ACTIVE",view(child,"age").get("state").asText());
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM family_relations",Integer.class));
+        decide(guardian,id,"WITHDRAW").andExpect(status().isOk());
+        assertEquals("GUARDIAN_REQUIRED",view(child,"age").get("state").asText());
+        send(child,"family/care-requests",Map.of()).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AGE_PROTECTION"));
+        assertEquals(3,userCount());
+    }
+
+    @Test void deniedExpiredAndResubmittedAtThirteen() throws Exception {
+        var step=registration(uniquePhone());
+        String parent=uniquePhone(),minor=uniquePhone();
+        var guardian=complete(registration(parent),28);
+        complete(registration(minor),17);
+        finish(step,13,minor).andExpect(status().isForbidden());
+        finish(step,13,parent).andExpect(status().isOk());
+        var id=view(guardian,"guardian-consents").get(0).get("id").asText();
+        decide(guardian,id,"REFUSE").andExpect(status().isOk());
+        assertEquals("REFUSED",complete(step,13).get("state").asText());
+        finish(step,13,parent).andExpect(status().isOk());
+        jdbc.update("UPDATE guardian_consents SET expires_at=CURRENT_TIMESTAMP WHERE state='PENDING'");
+        assertEquals("EXPIRED",complete(step,13).get("state").asText());
+        finish(step,13,parent).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("PENDING"));
+        assertEquals(3,view(guardian,"guardian-consents").size());
+        assertEquals(2,userCount());
+    }
+
+    @Test void legacyAccountKeepsAccessButMustVerifyBeforeWriting() throws Exception {
+        String phone=uniquePhone();
+        var first=complete(registration(phone),32);
+        String id=first.path("userId").asText();
+        jdbc.update("UPDATE users SET account_birth=NULL,birth_basis=NULL WHERE id=?",id);
+        var user=beginPhone(phone,demoCode(sendCode(phone,"LOGIN")));
+        assertEquals(id,user.get("userId").asText());
+        assertEquals("UNKNOWN",view(user,"age").path("kind").asText());
+        send(user,"medication-profiles",Map.of()).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("AGE_PROTECTION"));
+        send(user,"me/age",Map.of("birthDate",java.time.LocalDate.now().minusYears(13).toString()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.state").value("GUARDIAN_REQUIRED"));
+        send(user,"me/age",Map.of("birthDate","1990-01-01")).andExpect(status().isForbidden());
+        for(int age:new int[]{14,18,80}) {
+            jdbc.update("UPDATE users SET account_birth=? WHERE id=?",new com.example.medremind.service.CryptoService("")
+                .encrypt(java.time.LocalDate.now().minusYears(age).toString()),id);
+            assertEquals(age==14?"TEEN":age==18?"ADULT":"SENIOR",view(user,"age").get("kind").asText());
+        }
+        assertEquals(1,userCount());
     }
 }

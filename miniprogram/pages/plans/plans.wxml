@@ -4,7 +4,7 @@
 <view class="page plans-page">
   <view wx:if="{{loading}}" class="empty">读取计划中…</view>
     <view wx:if="{{revisionForm}}" class="card stock-edit">
-      <view class="stock-row"><text class="h2">编辑计划</text><text class="link" bindtap="cancelRevision">取消编辑</text></view>
+      <view class="stock-row"><text class="h2">{{profileName}} · 编辑计划</text><text class="link" bindtap="cancelRevision">取消编辑</text></view>
       <text class="stock-tip" wx:if="{{detail.shared}}">保存后由接收人在消息中心核对。确认后才更新未来安排，原服药记录保留。</text>
       <text class="stock-tip" wx:else>保存后更新未来安排，保留历史记录。</text>
       <view class="stock-row"><text>药品名称</text><input disabled="{{managing}}" type="text" placeholder="药品名称" value="{{revisionForm.medicineName}}" data-field="medicineName" bindinput="changeRevision"/></view>

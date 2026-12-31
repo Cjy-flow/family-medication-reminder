@@ -11,15 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
-/**
- * 手机号账号的开户逻辑。
- *
- * 单独一个 Bean 而不是 AuthService 的私有方法，是为了让 REQUIRES_NEW 真正生效：
- * 同一个类内部调用 @Transactional 方法不经过代理，拿不到新事务。
- * 这里的"新事务"用于处理并发首登——两个请求同时用同一个新手机号登录时，
- * 一个插入成功，另一个撞唯一键回滚，然后由调用方重新按 phone_hash 查回已有账号，
- * 最终两个请求都登录到同一个用户，而不是各自建一个账号。
- */
+/** 年龄与监护校验后，在同一事务内创建用户并消费注册凭证。 */
 @Service
 public class PhoneAccountService {
     private final UserRepository users;
@@ -35,17 +27,8 @@ public class PhoneAccountService {
         this.crypto = crypto;
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public User provision(String phone, String displayName) {
-        return insert(phone, displayName, null, null);
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public User provisionWithWechat(String phone, String displayName, String openid, String unionid) {
-        return insert(phone, displayName, openid, unionid);
-    }
-
-    private User insert(String phone, String displayName, String openid, String unionid) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    User provision(String phone, String displayName, String birth, String basis) {
         Role userRole = roles.findById("USER")
             .orElseThrow(() -> new IllegalStateException("基础角色 USER 未初始化"));
         String name = displayName == null || displayName.isBlank()
@@ -62,8 +45,7 @@ public class PhoneAccountService {
         user.setPhone(crypto.encrypt(phone));
         user.setPhoneHash(crypto.lookupHash(phone));
         user.setPhoneMasked(PhoneNumbers.mask(phone));
-        user.setWechatOpenid(openid);
-        user.setWechatUnionid(unionid);
+        user.recordBirth(birth,basis);
         user.setRealNameStatus("UNVERIFIED");
         return users.saveAndFlush(user);
     }

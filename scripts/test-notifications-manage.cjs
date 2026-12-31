@@ -13,6 +13,7 @@ global.wx = {
   showToast: options => toasts.push(options.title),
   navigateTo: () => { throw new Error('管理模式下不应跳转') },
   showModal: () => { throw new Error('管理模式下不应弹正文') },
+  showActionSheet: () => {},
   stopPullDownRefresh: () => {},
   pageScrollTo: () => {}
 }
@@ -37,192 +38,148 @@ const event = (id, key) => ({ currentTarget: { dataset: { id, key } } })
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-test('消息中心管理：多选、全选、批量标为已读与已读改未读', async () => {
-  store.clear()
-  toasts.length = 0
-  announcementRead.markRead('n2')
-
-  const calls = { read: [], unread: [] }
-  api.getNotifications = async () => ({
-    items: [
-      { id: 'm1', title: '待服药提醒', body: '请按时服药', read: false, createdAt: '2026-12-28T15:04:00' },
-      { id: 'm2', title: '旧提醒', body: '已读消息', read: true, createdAt: '2026-12-28T08:35:00' },
-      { id: 'm3', title: '系统标记漏服', body: '连续两次漏服', read: false, createdAt: '2026-12-27T20:32:00', link: '/pages/reminders/t1' }
-    ],
-    unreadCount: 2
-  })
-  api.getAnnouncements = async () => [
-    { id: 'n1', title: '关怀模式上线', content: '正文一', publishedAt: '2026-12-28T15:59:09' },
-    { id: 'n2', title: '版本更新公告', content: '正文二', publishedAt: '2026-12-28T02:28:26' }
+function inbox() {
+  const rows = [
+    { id: 'a', title: '照护申请', read: false, link: '/pages/family/family' },
+    { id: 'b', title: '待接收计划', read: true, link: '/pages/plan-code/plan-code?code=example' },
+    { id: 'c', title: '库存不足', read: true }
   ]
-  api.markNotificationsRead = async ids => { calls.read.push(ids); return { unreadCount: 2 } }
-  api.markNotificationsUnread = async ids => { calls.unread.push(ids); return { unreadCount: 3 } }
+  const calls = []
+  const count = () => ({ unreadCount: rows.filter(r => !r.read).length })
+  api.getNotifications = async () => ({ items: structuredClone(rows), ...count() })
+  api.getAnnouncements = async () => [{ id: 'a', title: '同 ID 的公告' }]
+  api.markAllNotificationsRead = async () => {
+    calls.push('all')
+    rows.forEach(row => { row.read = true })
+    return count()
+  }
+  api.markNotificationsUnread = async ids => {
+    calls.push(['unread', ids])
+    rows.filter(r => ids.includes(r.id)).forEach(r => { r.read = false })
+    return count()
+  }
+  api.deleteNotifications = async ids => {
+    calls.push(['delete', ids])
+    rows.splice(0, rows.length, ...rows.filter(r => !ids.includes(r.id)))
+    return count()
+  }
+  return calls
+}
 
+test('刷子仅标记个人消息，刷新服务端未读数，公告图标独立跳转并防连点', async t => {
+  store.clear()
+  const calls = inbox()
   const page = loadPage()
-  await Promise.all([page.load(), page.loadAnnouncements()])
-  assert.equal(page.data.selectableCount, 5)
-  assert.equal(page.data.totalUnread, 3)
-
-  // 进入管理：显示勾选框，点整条消息只切换勾选，不跳转也不弹正文
-  page.enterManage()
-  assert.equal(page.data.managing, true)
-  assert.equal(page.data.selectedCount, 0)
-  assert.equal(page.data.hasSelectedRead, false)
-  assert.equal(page.data.hasSelectedUnread, false)
-  page.openDetail(event('m1', 'm:m1'))
-  page.openAnnouncement(event('n1', 'a:n1'))
-  assert.equal(page.data.selectedCount, 2)
-  assert.equal(page.data.hasSelectedUnread, true)
-  assert.equal(page.data.hasSelectedRead, false)
-
-  // 全选 / 取消全选
-  page.toggleSelectAll()
-  assert.equal(page.data.allSelected, true)
-  assert.equal(page.data.selectedCount, 5)
-  assert.equal(page.data.hasSelectedRead, true)
-  page.toggleSelectAll()
-  assert.equal(page.data.allSelected, false)
-  assert.equal(page.data.selectedCount, 0)
-
-  // 勾选已读消息与已读公告，标为未读：后端只收到消息 id，公告写本地已读缓存
-  page.toggleSelect(event('m2', 'm:m2'))
-  page.toggleSelect(event('n2', 'a:n2'))
-  assert.equal(page.data.hasSelectedRead, true)
-  assert.equal(page.data.hasSelectedUnread, false)
-  await page.markSelectedUnread()
-  assert.deepEqual(calls.unread, [['m2']])
-  assert.equal(page.data.list.find(item => item.id === 'm2').unread, true)
-  assert.equal(page.data.announcements.find(item => item.id === 'n2').unread, true)
-  assert.equal(page.data.unreadCount, 3)
-  assert.equal(page.data.announcementUnread, 2)
-  assert.equal(page.data.totalUnread, 5)
-  assert.equal(page.data.selectedCount, 0)
-  assert.equal(page.data.hasSelectedRead, false)
-  assert.ok(announcementRead.withState([{ id: 'n1' }, { id: 'n2' }]).find(item => item.id === 'n2').unread)
-  assert.equal(toasts.at(-1), '已标为未读')
-
-  // 勾选未读消息与未读公告，标为已读：清空勾选并同步未读数
-  page.toggleSelect(event('m2', 'm:m2'))
-  page.toggleSelect(event('n2', 'a:n2'))
-  assert.equal(page.data.hasSelectedUnread, true)
-  await page.markSelectedRead()
-  assert.deepEqual(calls.read, [['m2']])
-  assert.equal(page.data.list.find(item => item.id === 'm2').unread, false)
-  assert.equal(page.data.announcements.find(item => item.id === 'n2').unread, false)
-  assert.equal(page.data.unreadCount, 2)
+  const nav = []
+  t.mock.method(wx, 'navigateTo', ({ url }) => nav.push(url))
+  page.onShow()
+  await tick()
+  assert.equal(page.data.unreadCount, 1)
   assert.equal(page.data.announcementUnread, 1)
-  assert.equal(page.data.totalUnread, 3)
+  await Promise.all([page.markAllRead(), page.markAllRead()])
+  assert.deepEqual(calls, ['all'])
+  assert.equal(page.data.unreadCount, 0)
+  assert.ok(page.data.list.every(item => !item.unread))
+  assert.equal(toasts.at(-1), '全部消息已读')
+  assert.deepEqual(announcementRead.readIds(), [])
+  assert.deepEqual(nav, [])
+  page.openAnnouncements()
+  page.openAnnouncements()
+  assert.deepEqual(nav, ['/pages/announcements/announcements'])
+})
+
+test('编辑中点消息只勾选，支持多选、全选和取消全选，批量未读失败可按原选择重试', async () => {
+  const calls = inbox()
+  const page = loadPage()
+  await page.load()
+  page.enterManage()
+  page.deleteSelected()
+  page.markSelectedUnread()
   assert.equal(page.data.selectedCount, 0)
-  assert.equal(toasts.at(-1), '已标为已读')
-
-  // 管理模式下「全部已读」仍然有效
-  api.markAllNotificationsRead = async () => ({ unreadCount: 0 })
-  await page.markAllRead()
-  assert.equal(page.data.totalUnread, 0)
-  assert.equal(page.data.list.every(item => !item.unread), true)
-  assert.equal(page.data.announcements.every(item => !item.unread), true)
-
+  page.openDetail(event('a'))
+  assert.equal(page.data.selectedCount, 1)
+  page.openDetail(event('b'))
+  assert.equal(page.data.selectedCount, 2)
+  page.toggleSelectAll()
+  assert.equal(page.data.selectedCount, 3)
+  assert.equal(page.data.allSelected, true)
+  page.toggleSelectAll()
+  assert.equal(page.data.selectedCount, 0)
+  page.openDetail(event('b'))
+  page.openDetail(event('c'))
+  const mark = api.markNotificationsUnread
+  api.markNotificationsUnread = async () => { throw new Error('offline') }
+  await page.markSelectedUnread()
+  assert.equal(page.data.selectedCount, 2)
+  assert.equal(page.data.unreadCount, 1)
+  assert.equal(page.data.busy, false)
+  assert.match(toasts.at(-1), /重试/)
+  api.markNotificationsUnread = mark
+  await page.markSelectedUnread()
+  assert.deepEqual(calls, [['unread', ['b', 'c']]])
+  assert.equal(page.data.unreadCount, 3)
+  assert.equal(page.data.selectedCount, 0)
   page.exitManage()
   assert.equal(page.data.managing, false)
 })
 
-test('批量标为未读失败时保留原状态并解除忙碌锁', async () => {
-  store.clear()
-  toasts.length = 0
+test('取消删除和接口失败保留选择，确认只删所选，重新进入仍不可见，公告未被移除', async t => {
+  const calls = inbox()
   const page = loadPage()
-  api.getNotifications = async () => ({
-    items: [{ id: 'm1', title: '已读提醒', body: '正文', read: true, createdAt: '2026-12-28T08:35:00' }],
-    unreadCount: 0
-  })
-  api.getAnnouncements = async () => []
-  api.markNotificationsUnread = async () => { throw new Error('offline') }
-  await Promise.all([page.load(), page.loadAnnouncements()])
+  await page.load()
   page.enterManage()
-  page.toggleSelect(event('m1', 'm:m1'))
-  await page.markSelectedUnread()
+  page.openDetail(event('a'))
+  page.openDetail(event('b'))
+  const prompts = []
+  t.mock.method(wx, 'showModal', m => prompts.push(m))
+  page.deleteSelected()
+  page.deleteSelected()
+  assert.equal(prompts.length, 1)
+  assert.match(prompts[0].title, /选中的2条消息/)
+  prompts[0].success({ confirm: false })
+  assert.deepEqual(calls, [])
+  assert.equal(page.data.selectedCount, 2)
+  const remove = api.deleteNotifications
+  api.deleteNotifications = async () => { throw new Error('offline') }
+  page.deleteSelected()
+  await prompts[1].success({ confirm: true })
+  assert.equal(page.data.selectedCount, 2)
   assert.equal(page.data.busy, false)
-  assert.equal(page.data.list[0].unread, false)
+  assert.equal(page.data.list.length, 3)
+  api.deleteNotifications = remove
+  page.deleteSelected()
+  await prompts[2].success({ confirm: true })
+  assert.deepEqual(calls, [['delete', ['a', 'b']]])
+  assert.deepEqual(page.data.list.map(n => n.id), ['c'])
   assert.equal(page.data.unreadCount, 0)
-  assert.equal(page.data.selectedCount, 1)
-  assert.equal(toasts.at(-1), '操作失败，请重试')
+  const fresh = loadPage()
+  fresh.onShow()
+  await tick()
+  assert.deepEqual(fresh.data.list.map(n => n.id), ['c'])
+  assert.equal(fresh.data.announcementUnread, 1)
 })
 
-test('长按单条消息或公告弹出标为已读/未读，并屏蔽长按后的误触点击', async () => {
-  store.clear()
-  toasts.length = 0
-  announcementRead.markRead('n2')
-
-  const readCalls = []
-  const unreadCalls = []
-  const sheets = []
-  global.wx.showActionSheet = options => {
-    sheets.push(options)
-    options.success({ tapIndex: 0 })
-  }
-  api.getNotifications = async () => ({
-    items: [
-      { id: 'm1', title: '待服药提醒', body: '请按时服药', read: false, createdAt: '2026-12-28T15:04:00' },
-      { id: 'm2', title: '旧提醒', body: '已读消息', read: true, createdAt: '2026-12-28T08:35:00' }
-    ],
-    unreadCount: 1
-  })
-  api.getAnnouncements = async () => [
-    { id: 'n1', title: '关怀模式上线', content: '正文一', publishedAt: '2026-12-28T15:59:09' },
-    { id: 'n2', title: '版本更新公告', content: '正文二', publishedAt: '2026-12-28T02:28:26' }
-  ]
-  api.markNotificationRead = async id => { readCalls.push(id); return { unreadCount: 0 } }
-  api.markNotificationsUnread = async ids => { unreadCalls.push(ids); return { unreadCount: 1 } }
-
+test('个人消息长按切换读状态，松手不误跳转', async t => {
+  inbox()
   const page = loadPage()
-  await Promise.all([page.load(), page.loadAnnouncements()])
-  assert.equal(page.data.totalUnread, 2)
-
-  // 未读消息长按：只给「标为已读」
-  page.longpressMessage(event('m1'))
-  assert.deepEqual(sheets.at(-1).itemList, ['标为已读'])
-  assert.equal(sheets.at(-1).itemColor, '#2f7bf6')
+  await page.load()
+  api.markNotificationRead = async id => {
+    assert.equal(id, 'a')
+    return { unreadCount: 0 }
+  }
+  const actions = []
+  t.mock.method(wx, 'showActionSheet', m => {
+    actions.push(m.itemList[0])
+    m.success({ tapIndex: 0 })
+  })
+  page.longpressMessage(event('a'))
   await tick()
-  assert.deepEqual(readCalls, ['m1'])
-  assert.equal(page.data.list.find(item => item.id === 'm1').unread, false)
+  page.openDetail(event('a'))
   assert.equal(page.data.unreadCount, 0)
-  assert.equal(page.data.totalUnread, 1)
-  assert.equal(toasts.at(-1), '已标为已读')
-  // 长按松手后紧接的 tap 不应再弹正文或跳转
-  page.openDetail(event('m1'))
-
-  // 已读消息长按：只给「标为未读」
-  page.suppressTapUntil = 0
-  page.longpressMessage(event('m2'))
-  assert.deepEqual(sheets.at(-1).itemList, ['标为未读'])
+  page.longpressMessage(event('a'))
   await tick()
-  assert.deepEqual(unreadCalls, [['m2']])
-  assert.equal(page.data.list.find(item => item.id === 'm2').unread, true)
   assert.equal(page.data.unreadCount, 1)
-  assert.equal(page.data.totalUnread, 2)
-  assert.equal(toasts.at(-1), '已标为未读')
-
-  // 公告同样支持长按切换：本地已读缓存跟着更新
-  page.suppressTapUntil = 0
-  page.longpressAnnouncement(event('n1'))
-  assert.deepEqual(sheets.at(-1).itemList, ['标为已读'])
-  assert.equal(page.data.announcements.find(item => item.id === 'n1').unread, false)
-  assert.equal(page.data.totalUnread, 1)
-  assert.equal(toasts.at(-1), '已标为已读')
-  page.openAnnouncement(event('n1'))
-
-  page.suppressTapUntil = 0
-  page.longpressAnnouncement(event('n2'))
-  assert.deepEqual(sheets.at(-1).itemList, ['标为未读'])
-  assert.equal(page.data.announcements.find(item => item.id === 'n2').unread, true)
-  assert.equal(page.data.totalUnread, 2)
-  assert.equal(toasts.at(-1), '已标为未读')
-  assert.equal(announcementRead.withState([{ id: 'n1' }, { id: 'n2' }]).find(item => item.id === 'n2').unread, true)
-
-  // 管理模式下勾选优先，不弹长按菜单
-  const sheetCount = sheets.length
-  page.enterManage()
-  page.longpressMessage(event('m1'))
-  assert.equal(sheets.length, sheetCount)
+  assert.deepEqual(actions, ['标为已读', '标为未读'])
 })
 
 test('消息较多时非顶部持久显示「顶部」，回顶后切为「刚在看」并可滚回原位置', async () => {
@@ -310,17 +267,54 @@ test('消息较多时非顶部持久显示「顶部」，回顶后切为「刚�
   assert.equal(page.data.showScrollTop, false)
 })
 
-test('页面提供管理入口与全选、标为已读、标为未读按钮，接口与后端路由齐全', () => {
+test('消息标题行避开胶囊，旋转时重算。自定义返回在单页入口可回首页', t => {
+  const page = loadPage()
+  const calls = []
+  const scope = ['getMenuButtonBoundingClientRect', 'getWindowInfo', 'navigateBack', 'switchTab']
+  const saved = scope.map(key => wx[key])
+  const stack = global.getCurrentPages
+  t.after(() => {
+    scope.forEach((key, i) => { wx[key] = saved[i] })
+    global.getCurrentPages = stack
+  })
+  wx.getWindowInfo = () => ({ windowWidth: 320, windowHeight: 640, screenHeight: 640, statusBarHeight: 20, safeArea: { top: 24 } })
+  wx.getMenuButtonBoundingClientRect = () => ({ bottom: 72 })
+  page.updateNavTop()
+  assert.equal(page.data.navTop, 76)
+  global.getCurrentPages = () => [{}, {route: 'pages/notifications/notifications', data: page.data}]
+  const bounds = require(root + 'utils/ai-float').geometry('NOTIFICATIONS')
+  assert.equal(bounds.origin, 0)
+  assert.ok(bounds.minY >= page.data.navTop + 52)
+  wx.getMenuButtonBoundingClientRect = () => { throw new Error('unavailable') }
+  page.onResize()
+  assert.equal(page.data.navTop, 72)
+  wx.navigateBack = () => calls.push('back')
+  wx.switchTab = ({ url }) => calls.push(url)
+  page.goBack()
+  global.getCurrentPages = () => [{}]
+  page.goBack()
+  assert.deepEqual(calls, ['back', '/pages/home/home'])
+})
+
+test('工具栏顺序、独立公告、编辑操作及接口路由齐全', () => {
   const wxml = fs.readFileSync(require.resolve(root + 'pages/notifications/notifications.wxml'), 'utf8')
   const css = fs.readFileSync(require.resolve(root + 'pages/notifications/notifications.wxss'), 'utf8')
-  assert.match(wxml, /bindtap="enterManage">管理</)
+  assert.equal(require(root + 'pages/notifications/notifications.json').navigationStyle, 'custom')
+  assert.match(wxml, /bindtap="goBack"[\s\S]*class="nav-title">消息</)
+  assert.doesNotMatch(wxml, /<button[^>]*class="tool|>消息中心</)
+  assert.match(css, /\.nav-title\s*\{[^}]*left: 50%;[^}]*white-space: nowrap;/)
+  assert.match(wxml, /bindtap="markAllRead"[\s\S]*bindtap="openAnnouncements"[\s\S]*bindtap="enterManage"/)
+  assert.doesNotMatch(wxml, />管理<|template is="announcements"|longpressAnnouncement/)
   assert.match(wxml, /bindtap="exitManage">完成</)
   assert.match(wxml, /bindtap="toggleSelectAll"/)
-  assert.match(wxml, /全选/)
-  assert.match(wxml, /bindtap="markSelectedRead">标为已读</)
-  assert.match(wxml, /bindtap="markSelectedUnread">标为未读</)
+  assert.match(wxml, /取消全选/)
+  assert.match(wxml, /!hasSelectedRead \|\| busy}}" bindtap="markSelectedUnread">标记未读</)
+  assert.match(wxml, /!selectedCount \|\| busy}}" bindtap="deleteSelected">删除</)
   assert.match(wxml, /care\.enabled && !managing/)
-  assert.match(wxml, /bindlongpress="longpressAnnouncement"/)
+  const center = fs.readFileSync(require.resolve(root + 'pages/announcements/announcements.wxml'), 'utf8')
+  assert.match(center, /bindlongpress="longpressAnnouncement"/)
+  assert.match(center, /item.summary/)
+  assert.match(center, /scene="NOTIFICATIONS"/)
   assert.match(wxml, /bindlongpress="longpressMessage"/)
   assert.match(wxml, /class="scroll-top-btn"/)
   assert.match(wxml, /bindtap="scrollTopTap"/)
@@ -352,6 +346,8 @@ test('页面提供管理入口与全选、标为已读、标为未读按钮，�
   const repository = fs.readFileSync(path.join(backend, 'repository', 'NotificationRepository.java'), 'utf8')
   assert.ok(controller.includes('@PostMapping("/read")'))
   assert.ok(controller.includes('@PostMapping("/unread")'))
+  assert.ok(apiSrc.includes("url: '/notifications/delete'"))
+  assert.ok(controller.includes('@PostMapping("/delete")'))
   assert.ok(repository.includes('markReadBatch'))
   assert.ok(repository.includes('markUnreadBatch'))
 })

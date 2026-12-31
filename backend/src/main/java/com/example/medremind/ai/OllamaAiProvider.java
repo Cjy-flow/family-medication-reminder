@@ -40,7 +40,7 @@ public class OllamaAiProvider implements AiProvider {
         } catch (Unavailable e) {
             throw e;
         } catch (Exception e) {
-            log.warn("调用本地 Ollama 失败 baseUrl={} model={} 原因={}", config.getBaseUrl(), config.getModel(), e.getMessage());
+            log.warn("调用本地 Ollama 失败 baseUrl={} model={} 原因={}", config.getBaseUrl(), config.getModel(), e.getClass().getSimpleName());
             throw new Unavailable("本地模型暂时不可用", e);
         }
     }

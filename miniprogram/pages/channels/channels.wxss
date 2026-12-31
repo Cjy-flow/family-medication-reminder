@@ -27,7 +27,7 @@
   flex-shrink: 0;
 }
 
-.ch-icon--blue { background: #e8f1fe; color: #2f7bf6; }
+.ch-icon--blue { background: #EAF2FE; color: #2B7DE9; }
 .ch-icon--violet { background: #f0eafe; color: #7c4bd8; }
 .ch-icon--mint { background: #e4f6f0; color: #0f9d76; }
 .ch-icon--sand { background: #fbeee0; color: #b26a24; }
@@ -111,8 +111,8 @@
   height: 88rpx;
   line-height: 88rpx;
   border-radius: 16rpx;
-  background: #e8f1fe;
-  color: #2f7bf6;
+  background: #EAF2FE;
+  color: #2B7DE9;
   font-size: 25rpx;
   font-weight: 600;
 }

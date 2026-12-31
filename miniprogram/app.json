@@ -17,7 +17,9 @@
     "pages/plan-entry/plan-entry",
     "pages/profile/profile",
     "pages/notifications/notifications",
+    "pages/announcements/announcements",
     "pages/announcement-detail/announcement-detail",
+    "pages/age-protection/age-protection",
     "pages/reminder-settings/reminder-settings",
     "pages/profiles/profiles",
     "pages/profile-create/profile-create",
@@ -33,7 +35,7 @@
   },
   "window": {
     "navigationBarTitleText": "家庭用药提醒",
-    "navigationBarBackgroundColor": "#2f7bf6",
+    "navigationBarBackgroundColor": "#2B7DE9",
     "navigationBarTextStyle": "white",
     "backgroundColor": "#f4f5f8",
     "backgroundTextStyle": "light"
@@ -41,7 +43,7 @@
   "tabBar": {
     "custom": true,
     "color": "#8a919e",
-    "selectedColor": "#2f7bf6",
+    "selectedColor": "#2B7DE9",
     "backgroundColor": "#FFFFFF",
     "borderStyle": "white",
     "list": [

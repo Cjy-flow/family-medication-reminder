@@ -315,6 +315,20 @@ class MissedDoseAutoRecordTests {
     }
 
     @Test
+    void correctingEarlierDoseRetainsLaterMissAndAllowsNewStreak() {
+        String first = task(BASE.minusMinutes(20), "PENDING", null);
+        String second = task(BASE.minusMinutes(10), "PENDING", null);
+        var miss = new ReminderDtos.ActionRequest("MISSED", null, null, null);
+        reminderService.act(a, first, miss);
+        reminderService.act(a, second, miss);
+        assertEquals(2, streakCount());
+        reminderService.act(a, first, new ReminderDtos.ActionRequest("TAKEN", null, null, null));
+        assertEquals(1, streakCount());
+        reminderService.act(a, task(BASE, "PENDING", null), miss);
+        assertEquals(2, streakCount());
+    }
+
+    @Test
     void manualMissedActionAlsoCountsTowardFamilyStreak() {
         prefs.updateRules(a, 30, 60, true, false, false, 10, 1);
         User caregiver = user();

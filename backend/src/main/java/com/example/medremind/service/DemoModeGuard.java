@@ -56,6 +56,12 @@ public class DemoModeGuard {
             if (url.matches("(?i)jdbc:mysql://(localhost|127[.]0[.]0[.]1)(:3306)?/medremind([?].*)?")) {
                 throw new IllegalStateException("生产环境必须配置独立的 DB_URL，禁止使用默认演示数据库");
             }
+            String crypto = environment.getProperty("app.crypto.key", "").trim();
+            String jwt = environment.getProperty("JWT_SECRET", "").trim();
+            if (crypto.length() < 32 || jwt.length() < 32 || crypto.equals(jwt)
+                || !jwt.equals(environment.getProperty("app.jwt.secret", jwt))) {
+                throw new IllegalStateException("生产环境必须独立配置 APP_CRYPTO_KEY 与 JWT_SECRET，各至少 32 字符");
+            }
             log.info("生产环境配置检查通过：短信与实名均使用真实通道，微信 code2session 已配置");
         } else {
             if ("mock".equalsIgnoreCase(smsProvider) || "mock".equalsIgnoreCase(realNameProvider)) {

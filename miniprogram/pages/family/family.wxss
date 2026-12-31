@@ -120,7 +120,7 @@
   height: 92rpx;
   line-height: 92rpx;
   border-radius: 18rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 30rpx;
   font-weight: 600;
@@ -223,7 +223,7 @@
   height: 90rpx;
   line-height: 90rpx;
   border-radius: 18rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 29rpx;
   font-weight: 600;
@@ -288,7 +288,7 @@
 }
 
 .act--primary {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-weight: 600;
 }
@@ -334,7 +334,7 @@
 
 .recipient-tab--on {
   background: #ffffff;
-  color: #2f7bf6;
+  color: #2B7DE9;
   font-weight: 600;
   box-shadow: 0 2rpx 8rpx rgba(47, 123, 246, 0.12);
 }
@@ -400,7 +400,7 @@
 }
 
 .switch--on {
-  background: #2f7bf6;
+  background: #2B7DE9;
 }
 
 .switch-dot {
@@ -419,7 +419,7 @@
 .offer-create {
   margin-top: 10rpx;
   font-size: 24rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .offer-card {
@@ -537,12 +537,12 @@
 .plan-link-text {
   font-size: 25rpx;
   font-weight: 600;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .plan-link-arrow {
   font-size: 30rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
   line-height: 1;
 }
 
@@ -559,7 +559,7 @@
   line-height: 1.65;
   word-break: break-all;
 }
-.transfer--on { border-color: #2f7bf6; background: #eff6ff; }
+.transfer--on { border-color: #2B7DE9; background: #EAF2FE; }
 .transfer-title { color: #135fc9; font-size: 28rpx; font-weight: 600; }
 .bundle-actions .act { min-width: 0; padding: 0 10rpx; }
 .bundle-actions .act--primary { flex: 3; }

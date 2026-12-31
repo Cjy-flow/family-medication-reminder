@@ -50,10 +50,13 @@ function begin(state, done, wantsCancel) {
   }
 
   function transcribe(filePath) {
-    audio.toWav(filePath).then((result) => {
+    audio.toWav(filePath).then(async (result) => {
       if (owner !== job || job.cancelled) return
       // EBML(webm)：开发者工具基于 Chromium，format:'PCM' 会被忽略，后端只收 WAV
       if (result.kind === 'webm') { finish('', '开发者工具不支持录音，请用手机预览'); return }
+      const allowed = await require('../../utils/media-approval')('voice')
+      if (!active()) return
+      if (!allowed) return finish('')
       api.transcribeAudio(result.path).then((res) => {
         if (owner !== job || job.cancelled) return
         const text = String((res && res.text) || '').trim()

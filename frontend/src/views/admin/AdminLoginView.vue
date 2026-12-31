@@ -110,7 +110,7 @@ const submit = async () => {
 .admin-login-fields { display:grid; gap:16px; }
 .admin-login-fields :deep(.van-field) { min-height:54px; padding:14px 15px; border:1px solid #dce2e9; border-radius:7px; background:#fbfcfe; }
 .admin-login-fields :deep(.van-cell::after) { display:none; }
-.admin-login-fields :deep(.van-field:focus-within) { border-color:#1684e8; background:#fff; box-shadow:0 0 0 3px rgba(22,132,232,.09); }
+.admin-login-fields :deep(.van-field:focus-within) { border-color:var(--brand); background:#fff; box-shadow:0 0 0 3px rgba(43,125,233,.09); }
 .admin-login-fields :deep(.van-field__left-icon) { display:flex; align-items:center; margin-right:10px; color:#75879a; font-size:20px; }
 .admin-login-fields :deep(.van-field__control) { font-size:15px; color:#26384b; }
 .admin-password-toggle { display:flex; align-items:center; justify-content:center; min-width:28px; min-height:28px; padding:0; border:0; background:transparent; color:#77889a; font-size:20px; cursor:pointer; }

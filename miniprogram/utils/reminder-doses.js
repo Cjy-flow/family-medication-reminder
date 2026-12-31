@@ -11,6 +11,7 @@ function rootIdOf(row, byId) {
   let guard = 0
   while (current && current.sourceTaskId && guard++ < 20) {
     const parent = byId[current.sourceTaskId]
+    if (parent && (parent.planId !== row.planId || parent.profileId !== row.profileId)) break
     if (!parent) {
       root = current.sourceTaskId
       break
@@ -26,7 +27,7 @@ function collapseDoses(rows) {
   rows.forEach((row) => { byId[row.id] = row })
   const groups = {}
   rows.forEach((row) => {
-    const root = rootIdOf(row, byId)
+    const root = JSON.stringify([row.profileId, row.planId, rootIdOf(row, byId)])
     if (!groups[root]) groups[root] = []
     groups[root].push(row)
   })

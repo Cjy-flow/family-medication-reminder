@@ -595,6 +595,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
     public AdminDtos.MedicineAdminItem createMedicine(User operator, AdminDtos.MedicineAdminRequest request) {
         String name = requireText(request.name(), "药品通用名", 160);
         String displayName = requireText(request.displayName(), "药品展示名", 160);
@@ -608,7 +609,12 @@ public class AdminService {
 
         String id = UUID.randomUUID().toString();
         try {
-            repository.insertMedicine(id, name, displayName, categoryId, category.activeVersion(),
+            repository.insertMedicine(id, name, displayName,
+                optionalText(request.tradeName(), 160, "商品名"),
+                optionalText(request.dosageForm(), 64, "剂型"),
+                optionalText(request.manufacturer(), 160, "生产厂家"),
+                optionalText(request.approvalNumber(), 64, "批准文号"),
+                categoryId, category.activeVersion(),
                 barcode, optionalText(request.spec(), 120, "规格"),
                 optionalText(request.batchNo(), 64, "批号"),
                 optionalText(request.applicablePopulation(), 200, "适用人群"),
@@ -628,6 +634,7 @@ public class AdminService {
      * 否则一次"改个错别字"的编辑也会被算成上下架，审计就失去区分能力。
      */
     @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
     public AdminDtos.MedicineAdminItem updateMedicine(User operator, String id,
                                                       AdminDtos.MedicineAdminRequest request) {
         AdminRepository.MedicineAdminRow current = repository.findAdminMedicineById(id)
@@ -641,7 +648,12 @@ public class AdminService {
         if (barcode != null) checkBarcode(barcode, id);
 
         try {
-            if (repository.updateMedicine(id, name, displayName, categoryId, category.activeVersion(),
+            if (repository.updateMedicine(id, name, displayName,
+                optionalText(request.tradeName(), 160, "商品名"),
+                optionalText(request.dosageForm(), 64, "剂型"),
+                optionalText(request.manufacturer(), 160, "生产厂家"),
+                optionalText(request.approvalNumber(), 64, "批准文号"),
+                categoryId, category.activeVersion(),
                 barcode, optionalText(request.spec(), 120, "规格"),
                 optionalText(request.batchNo(), 64, "批号"),
                 optionalText(request.applicablePopulation(), 200, "适用人群"),
@@ -658,6 +670,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
     public AdminDtos.MedicineAdminItem changeMedicineStatus(User operator, String id,
                                                             AdminDtos.MedicineStatusRequest request) {
         String status = requireEnum(request.status(), MEDICINE_STATUSES, "药品状态");
@@ -681,8 +694,10 @@ public class AdminService {
 
     private static AdminDtos.MedicineAdminItem toMedicineAdminItem(AdminRepository.MedicineAdminRow row) {
         return new AdminDtos.MedicineAdminItem(
-            row.id(), row.name(), row.displayName(), row.categoryId(), row.categoryType(), row.categoryName(),
-            row.barcode(), row.spec(), row.batchNo(), row.applicablePopulation(), row.expiryDate(), row.status());
+            row.id(), row.name(), row.displayName(), row.tradeName(), row.dosageForm(),
+            row.manufacturer(), row.approvalNumber(), row.categoryId(), row.categoryType(), row.categoryName(),
+            row.barcode(), row.spec(), row.batchNo(), row.applicablePopulation(), row.expiryDate(),
+            row.leafletCount(), row.publishedLeafletCount(), row.status());
     }
 
     /** 目录有效期是可选资料，但一旦填了就必须是可解析的日期；否则库里的 DATE 列会收到脏字符串。 */
@@ -716,6 +731,7 @@ public class AdminService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = "medicineCatalog", allEntries = true)
     public AdminDtos.CategoryItem saveCategory(User operator, AdminDtos.CategoryRequest request) {
         String name = requireText(request.name(), "分类名称", 100);
         int version = request.activeVersion();
@@ -865,10 +881,36 @@ public class AdminService {
     public AdminDtos.AnnouncementItem publishAnnouncement(User operator, AdminDtos.AnnouncementRequest request) {
         String title = requireText(request.title(), "公告标题", 200);
         String content = requireText(request.content(), "公告内容", 20000);
+        String salutation = optionalText(request.salutation(), 200, "称呼");
+        String signature = optionalText(request.signature(), 200, "落款署名");
+        String signDate = optionalText(request.signDate(), 100, "落款日期");
         String id = UUID.randomUUID().toString();
-        repository.insertAnnouncement(id, title, content, operator.getId());
+        repository.insertAnnouncement(id, title, salutation, content, signature, signDate, operator.getId(), request.publishedAt());
         audit.record(operator, "ADMIN_ANNOUNCEMENT_PUBLISH", "站点公告", id, "SUCCESS",
-            Map.of("targetName", title, "detail", "管理员发布公告"));
+            Map.of("targetName", title, "detail", request.publishedAt()==null ? "管理员发布公告" : "定时生效 " + request.publishedAt()));
+        return loadAnnouncement(id);
+    }
+
+    /** 编辑并重新发布：更新原公告的正文与落款，重新置为 PUBLISHED 并刷新发布时间，替换旧的已发布版本。 */
+    @Transactional
+    public AdminDtos.AnnouncementItem updateAnnouncement(User operator, String id, AdminDtos.AnnouncementRequest request) {
+        repository.findAnnouncementById(id)
+            .orElseThrow(() -> new BusinessException("ANNOUNCEMENT_NOT_FOUND", "公告不存在", HttpStatus.NOT_FOUND));
+        String title = requireText(request.title(), "公告标题", 200);
+        String content = requireText(request.content(), "公告内容", 20000);
+        String salutation = optionalText(request.salutation(), 200, "称呼");
+        String signature = optionalText(request.signature(), 200, "落款署名");
+        String signDate = optionalText(request.signDate(), 100, "落款日期");
+        if (repository.updateAnnouncement(id, title, salutation, content, signature, signDate, operator.getId(), request.publishedAt()) == 0) {
+            throw new BusinessException("ANNOUNCEMENT_NOT_FOUND", "公告不存在", HttpStatus.NOT_FOUND);
+        }
+        audit.record(operator, "ADMIN_ANNOUNCEMENT_UPDATE", "站点公告", id, "SUCCESS",
+            Map.of("targetName", title, "detail", "管理员修改并重新发布公告"));
+        return loadAnnouncement(id);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminDtos.AnnouncementItem announcement(String id) {
         return loadAnnouncement(id);
     }
 
@@ -892,7 +934,8 @@ public class AdminService {
     }
 
     private static AdminDtos.AnnouncementItem toAnnouncementItem(AdminRepository.AnnouncementRow row) {
-        return new AdminDtos.AnnouncementItem(row.id(), row.title(), row.content(), row.status(),
+        return new AdminDtos.AnnouncementItem(row.id(), row.title(), row.content(),
+            row.salutation(), row.signature(), row.signDate(), row.status(),
             row.publishedBy(), row.publishedAt(), row.createdAt(), row.updatedAt());
     }
 
@@ -1030,12 +1073,34 @@ public class AdminService {
     }
 
     private AdminDtos.LeafletRequest checkedLeaflet(AdminDtos.LeafletRequest request) {
-        String content = requireText(request.content(), "说明书正文", 65535);
-        if (content.getBytes(StandardCharsets.UTF_8).length > 65535) {
-            throw new BusinessException("LEAFLET_TOO_LONG", "说明书正文超过 65535 字节", HttpStatus.BAD_REQUEST);
+        String title = requireText(request.title(), "标题或来源", 200);
+        String version = requireText(request.versionLabel(), "版本号", 64);
+        String content = optionalLeafletSection(request.content(), "说明书正文");
+        String ingredients = optionalLeafletSection(request.ingredients(), "成分");
+        String indications = optionalLeafletSection(request.indications(), "适应症或功能主治");
+        String dosage = optionalLeafletSection(request.dosage(), "用法用量");
+        String contraindications = optionalLeafletSection(request.contraindications(), "禁忌");
+        String adverseReactions = optionalLeafletSection(request.adverseReactions(), "不良反应");
+        String precautions = optionalLeafletSection(request.precautions(), "注意事项");
+        String specialPopulations = optionalLeafletSection(request.specialPopulations(), "特殊人群相关说明");
+        String interactions = optionalLeafletSection(request.interactions(), "药物相互作用");
+        if (content == null && ingredients == null && indications == null && dosage == null
+            && contraindications == null && adverseReactions == null && precautions == null
+            && specialPopulations == null && interactions == null) {
+            throw new BusinessException("LEAFLET_EMPTY", "请至少填写一项说明书内容", HttpStatus.BAD_REQUEST);
         }
-        return new AdminDtos.LeafletRequest(requireText(request.title(), "标题或来源", 200),
-            requireText(request.versionLabel(), "版本号", 64), content);
+        return new AdminDtos.LeafletRequest(title, version, content, ingredients, indications, dosage,
+            contraindications, adverseReactions, precautions, specialPopulations, interactions);
+    }
+
+    /** 说明书分段文本：空白视为未提供，非空时限字符数与 UTF-8 字节数，避免撑破 TEXT 列。 */
+    private static String optionalLeafletSection(String value, String fieldLabel) {
+        String trimmed = blankToNull(value);
+        if (trimmed == null) return null;
+        if (trimmed.length() > 65535 || trimmed.getBytes(StandardCharsets.UTF_8).length > 65535) {
+            throw new BusinessException("LEAFLET_TOO_LONG", fieldLabel + "超过 65535 字节", HttpStatus.BAD_REQUEST);
+        }
+        return trimmed;
     }
 
     private BusinessException duplicateVersion() {
@@ -1084,7 +1149,11 @@ public class AdminService {
         var current = leaflet(id, true);
         if (status.equals(current.status())) return current;
         if ("PUBLISHED".equals(status)) {
-            checkedLeaflet(new AdminDtos.LeafletRequest(current.title(), current.versionLabel(), current.content()));
+            checkedLeaflet(new AdminDtos.LeafletRequest(
+                current.title(), current.versionLabel(), current.content(),
+                current.ingredients(), current.indications(), current.dosage(),
+                current.contraindications(), current.adverseReactions(), current.precautions(),
+                current.specialPopulations(), current.interactions()));
         }
         repository.setLeafletStatus(id, status, operator.getId());
         return logLeaflet(operator, id, "ADMIN_LEAFLET_STATUS");

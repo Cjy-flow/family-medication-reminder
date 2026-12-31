@@ -97,7 +97,7 @@ test('注销缓存只恢复白名单偏好，跨账号及冷启动隔离开关�
   assert.equal(floating.autoSpeak(), false)
   assert.deepEqual(mode.current(), { enabled: true, font: 'standard', rate: 0.8, read: false, speech: false })
 })
-test('23 个业务页有单一关怀工具栏、四个普通 Tab 保留，登录和重设页排除', () => {
+test('各业务页有单一关怀工具栏、四个普通 Tab 保留，登录和重设页排除', () => {
   assert.equal(appConfig.tabBar.list.length, 4)
   const read = file => fs.readFileSync(require.resolve(root + file), 'utf8')
   for (const route of appConfig.pages) {
@@ -470,46 +470,54 @@ test('点击首页今日用药卡跳到提醒页，读取失败或无档案时�
   assert.match(wxml, /catchtap="load"/)
 })
 
-test('首页角标同时统计站内消息与未读系统公告，读过的公告不再计入', async () => {
+test('个人消息同步首页和我的，公告未读仅显示在公告入口，公告服务失败不影响个人角标', async () => {
   enter()
-  api.getNotifications = async () => ({ items: [], unreadCount: 1 })
-  api.getAnnouncements = async () => [
-    { id: 'notice-a', title: '关怀模式上线', publishedAt: '2026-12-28T15:59:09' },
-    { id: 'notice-b', title: '版本更新公告', publishedAt: '2026-12-28T02:28:26' }
-  ]
+  api.getNotifications = async () => ({ items: [{ id: 'x', read: false, title: '照护申请' }], unreadCount: 1 })
+  api.getAnnouncements = async () => [{ id: 'notice-a' }, { id: 'notice-b' }]
   const home = load('pages/home/home')
   await home.loadUnread()
-  assert.equal(home.data.unreadCount, 3)
-  assert.equal(home.data.noticeFailed, false)
-
+  const profile = load('pages/profile/profile')
+  profile.onLoad()
   const news = load('pages/notifications/notifications')
-  news.data.unreadCount = 1
-  await news.loadAnnouncements()
+  await Promise.all([news.load(), news.loadAnnouncements()])
   assert.equal(news.data.announcementUnread, 2)
-  assert.equal(news.data.totalUnread, 3)
-  assert.equal(news.data.announcements[0].unread, true)
-
-  news.openAnnouncement(event('notice-a'))
-  assert.equal(news.data.announcementUnread, 1)
-  assert.equal(news.data.unreadCount, 1)
-  assert.equal(news.data.announcements[0].unread, false)
-  await home.loadUnread()
-  assert.equal(home.data.unreadCount, 2)
-
-  // 公告接口失败不能把站内未读一起清零，并且页面要给出可见重试入口
-  api.getAnnouncements = async () => { throw new Error('offline') }
-  await home.loadUnread()
   assert.equal(home.data.unreadCount, 1)
-  assert.equal(home.data.noticeFailed, true)
+  assert.equal(home.data.importantCount, 1)
+  assert.equal(profile.data.unreadCount, 1)
+  api.getNotifications = async () => ({ items: [{ id: 'x', read: true, title: '照护申请' }], unreadCount: 0 })
+  api.markAllNotificationsRead = async () => ({ unreadCount: 0 })
+  await news.markAllRead()
+  assert.equal(home.data.unreadCount, 0)
+  assert.equal(home.data.importantCount, 0)
+  assert.equal(profile.data.unreadCount, 0)
+  assert.equal(news.data.announcementUnread, 2)
+  news.enterManage()
+  news.toggleSelectAll()
+  api.markNotificationsUnread = async () => ({ unreadCount: 1 })
+  await news.markSelectedUnread()
+  api.getAnnouncements = async () => { throw new Error('offline') }
   await news.loadAnnouncements()
-  assert.equal(news.data.noticeError, true)
-  assert.equal(news.data.totalUnread, 1)
+  assert.equal(home.data.unreadCount, 1)
+  assert.equal(profile.data.unreadCount, 1)
+  assert.equal(news.data.unreadCount, 1)
+  assert.equal(news.data.announcementUnread, 0)
+  assert.equal(home.data.noticeFailed, false)
+  home.onUnload()
+  profile.onUnload()
+})
 
-  const homeWxml = fs.readFileSync(require.resolve(root + 'pages/home/home.wxml'), 'utf8')
-  assert.match(homeWxml, /class="module-badge"/)
-  const newsWxml = fs.readFileSync(require.resolve(root + 'pages/notifications/notifications.wxml'), 'utf8')
-  assert.ok(newsWxml.indexOf('<template is="announcements"') < newsWxml.indexOf('loadError'))
-  assert.ok(newsWxml.indexOf('noticeError') >= 0)
+test('家庭照护页可独立处理待接收计划，不依赖消息列表', async () => {
+  const family = load('pages/family/family')
+  api.pendingPlanInvitations = async () => [{ id: 'a', code: 'test+1', change: true }]
+  await family.loadPendingPlans()
+  family.reviewPending(event('other'))
+  assert.deepEqual(routes, [])
+  family.reviewPending(event('a'))
+  assert.deepEqual(routes, ['/pages/plan-code/plan-code?code=test%2B1'])
+  api.pendingPlanInvitations = async () => { throw new Error('offline') }
+  await family.loadPendingPlans()
+  assert.equal(family.data.pendingError, true)
+  assert.deepEqual(family.data.pendingPlans, [])
 })
 
 test('非首页业务页提供底部语音播报，内容按页面顺序生成并可暂停、切页停止', async () => {
@@ -526,7 +534,7 @@ test('非首页业务页提供底部语音播报，内容按页面顺序生成�
 
   for (const id of ['today', 'manage', 'ask', 'family', 'news']) {
     const svg = fs.readFileSync(require.resolve(root + 'assets/care/' + id + '.svg'), 'utf8')
-    assert.match(svg, /stroke="#2f7bf6"/, id)
+    assert.match(svg, /stroke="#2B7DE9"/, id)
     assert.equal(svg.includes('#0959bc'), false, id)
   }
   const calCss = fs.readFileSync(require.resolve(root + 'pages/calendar/calendar.wxss'), 'utf8')
@@ -542,11 +550,7 @@ test('非首页业务页提供底部语音播报，内容按页面顺序生成�
   const noticeItems = reading.itemsFor({
     route: 'pages/notifications/notifications',
     data: {
-      totalUnread: 3,
-      announcements: [
-        { title: '关怀模式上线', timeText: '12-28 15:59', unread: true },
-        { title: '版本更新公告', timeText: '12-28 02:28', unread: false }
-      ],
+      unreadCount: 3,
       list: [
         { title: '普通提醒', body: '请按时服用', timeText: '12-28 15:00', unread: false },
         { title: '家人照护申请', body: '请确认', timeText: '12-28 15:04', unread: true, priority: true }
@@ -559,7 +563,10 @@ test('非首页业务页提供底部语音播报，内容按页面顺序生成�
   })
   assert.match(noticeItems[0].text, /^消息中心/)
   assert.match(noticeItems[1].text, /3 条未读/)
-  assert.match(noticeItems[2].text, /^系统公告，关怀模式上线/)
+  assert.match(noticeItems[2].text, /^重要消息/)
+  const notices = reading.itemsFor({ route: 'pages/announcements/announcements',
+    data: { state: 'ready', announcements: [{ title: '关怀模式上线', summary: '功能介绍', unread: true }] } })
+  assert.match(notices[1].text, /关怀模式上线.*功能介绍/)
   assert.ok(noticeItems.findIndex(i => /优先|重要/.test(i.id) || i.text.indexOf('重要消息') === 0) >= 0)
   const noticeOrder = noticeItems.map(i => i.text).join('|')
   assert.ok(noticeOrder.indexOf('家人照护申请') < noticeOrder.indexOf('普通提醒'))

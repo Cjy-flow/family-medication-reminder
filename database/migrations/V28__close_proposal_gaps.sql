@@ -82,39 +82,49 @@ UPDATE medicines SET barcode = '6901234567915' WHERE id = 'med-demo-3';
 -- 来源统一标注为教学摘录，避免被误当成临床决策依据。
 INSERT INTO medicine_interactions
   (id, medicine_id, interacting_generic, risk_level, summary, advice, source_title, source_version, status)
-VALUES
-  ('int-demo-1', 'med-demo-2', '阿司匹林', 'HIGH',
+SELECT 'int-demo-1', 'med-demo-2', '阿司匹林', 'HIGH',
    '布洛芬与阿司匹林同属非甾体抗炎药，合用会增加胃肠道出血风险，并可能削弱低剂量阿司匹林的抗血小板作用。',
    '不要自行合用；如医生已同时开具，按医嘱服用并留意黑便、腹痛等出血迹象。',
-   '教学用相互作用摘录（NSAIDs 类）', 'v1.0', 'ACTIVE'),
-  ('int-demo-2', 'med-demo-2', '华法林', 'HIGH',
+   '教学用相互作用摘录（NSAIDs 类）', 'v1.0', 'ACTIVE' FROM medicines WHERE id='med-demo-2'
+UNION ALL
+SELECT 'int-demo-2', 'med-demo-2', '华法林', 'HIGH',
    '布洛芬可能增加华法林的出血风险，同时可能引起胃黏膜损伤。',
    '合用需由医生评估并监测凝血指标，不要自行加服止痛药。',
-   '教学用相互作用摘录（抗凝药）', 'v1.0', 'ACTIVE'),
-  ('int-demo-3', 'med-demo-1', '华法林', 'MEDIUM',
+   '教学用相互作用摘录（抗凝药）', 'v1.0', 'ACTIVE' FROM medicines WHERE id='med-demo-2'
+UNION ALL
+SELECT 'int-demo-3', 'med-demo-1', '华法林', 'MEDIUM',
    '对乙酰氨基酚长期或大剂量使用时，可能增强华法林的抗凝作用。',
    '偶尔按说明书剂量使用通常风险较低；连续使用或加大剂量前请咨询医生。',
-   '教学用相互作用摘录（抗凝药）', 'v1.0', 'ACTIVE'),
-  ('int-demo-4', 'med-demo-3', '华法林', 'MEDIUM',
+   '教学用相互作用摘录（抗凝药）', 'v1.0', 'ACTIVE' FROM medicines WHERE id='med-demo-1'
+UNION ALL
+SELECT 'int-demo-4', 'med-demo-3', '华法林', 'MEDIUM',
    '阿莫西林可能改变肠道菌群，进而增强华法林的抗凝作用。',
    '合用期间按医嘱监测凝血指标，出现异常出血及时就医。',
-   '教学用相互作用摘录（抗菌药）', 'v1.0', 'ACTIVE'),
-  ('int-demo-5', 'med-demo-3', '甲氨蝶呤', 'HIGH',
+   '教学用相互作用摘录（抗菌药）', 'v1.0', 'ACTIVE' FROM medicines WHERE id='med-demo-3'
+UNION ALL
+SELECT 'int-demo-5', 'med-demo-3', '甲氨蝶呤', 'HIGH',
    '青霉素类可能减少甲氨蝶呤排泄，使其血药浓度升高、毒性增加。',
    '两药合用必须由医生评估，不要自行同时使用。',
-   '教学用相互作用摘录（抗菌药）', 'v1.0', 'ACTIVE'),
-  ('int-demo-6', 'med-demo-1', '布洛芬', 'MEDIUM',
+   '教学用相互作用摘录（抗菌药）', 'v1.0', 'ACTIVE' FROM medicines WHERE id='med-demo-3'
+UNION ALL
+SELECT 'int-demo-6', 'med-demo-1', '布洛芬', 'MEDIUM',
    '对乙酰氨基酚与布洛芬都有解热镇痛作用，叠加使用不增加疗效，却会增加肝肾负担。',
    '需要交替使用时，应记录每次用药时间与剂量，避免同类药物过量。',
-   '教学用相互作用摘录（解热镇痛药）', 'v1.0', 'ACTIVE');
+   '教学用相互作用摘录（解热镇痛药）', 'v1.0', 'ACTIVE' FROM medicines WHERE id='med-demo-1';
 
 -- ---------- 演示数据：过敏原映射 ----------
-INSERT INTO medicine_allergens (id, medicine_id, allergen_term) VALUES
-  ('alg-demo-1', 'med-demo-3', '青霉素'),
-  ('alg-demo-2', 'med-demo-3', '青霉素类'),
-  ('alg-demo-3', 'med-demo-3', '阿莫西林'),
-  ('alg-demo-4', 'med-demo-2', '布洛芬'),
-  ('alg-demo-5', 'med-demo-2', '非甾体抗炎药'),
-  ('alg-demo-6', 'med-demo-2', 'NSAIDs'),
-  ('alg-demo-7', 'med-demo-1', '对乙酰氨基酚'),
-  ('alg-demo-8', 'med-demo-1', '扑热息痛');
+INSERT INTO medicine_allergens (id, medicine_id, allergen_term) SELECT 'alg-demo-1', 'med-demo-3', '青霉素' FROM medicines WHERE id='med-demo-3'
+UNION ALL
+SELECT 'alg-demo-2', 'med-demo-3', '青霉素类' FROM medicines WHERE id='med-demo-3'
+UNION ALL
+SELECT 'alg-demo-3', 'med-demo-3', '阿莫西林' FROM medicines WHERE id='med-demo-3'
+UNION ALL
+SELECT 'alg-demo-4', 'med-demo-2', '布洛芬' FROM medicines WHERE id='med-demo-2'
+UNION ALL
+SELECT 'alg-demo-5', 'med-demo-2', '非甾体抗炎药' FROM medicines WHERE id='med-demo-2'
+UNION ALL
+SELECT 'alg-demo-6', 'med-demo-2', 'NSAIDs' FROM medicines WHERE id='med-demo-2'
+UNION ALL
+SELECT 'alg-demo-7', 'med-demo-1', '对乙酰氨基酚' FROM medicines WHERE id='med-demo-1'
+UNION ALL
+SELECT 'alg-demo-8', 'med-demo-1', '扑热息痛' FROM medicines WHERE id='med-demo-1';

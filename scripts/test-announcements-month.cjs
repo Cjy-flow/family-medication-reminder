@@ -13,25 +13,38 @@ function loadPage(name) {
   } }
 }
 
-test('点公告只按 ID 跳转一次，不改个人消息未读数，下架或接口失败隐藏公告', async t => {
-  const page = loadPage('notifications')
-  api.getNotifications = async () => ({ items: [], unreadCount: 3 })
-  api.getAnnouncements = async () => [{ id: 'n', title: '维护', content: '正文', publishedAt: '2026-12-01T08:00:00' }]
+test('公告中心刷新摘要与时间，长按切换状态，按 ID 只跳一次，下架及错误不展示旧数据', async () => {
+  const urls = []
+  const storage = new Map()
+  global.getApp = () => ({ requireSession: () => true })
+  global.wx = {
+    navigateTo: ({ url }) => urls.push(url),
+    getStorageSync: k => storage.get(k), setStorageSync: (k, v) => storage.set(k, v),
+    showActionSheet: m => m.success({ tapIndex: 0 })
+  }
+  const page = loadPage('announcements')
+  const row = { id: 'n', title: '维护', content: '正文'.repeat(60), publishedAt: '2026-12-01T08:00:00' }
+  api.getAnnouncements = async () => [row, { ...row, id: 'old', publishedAt: '2026-11-01T08:00:00' }]
   page.onShow()
   await tick()
-  assert.match(page.data.announcements[0].timeText, /12.*01/)
-  const urls = []
-  global.wx = { navigateTo: ({ url }) => urls.push(url) }
+  assert.deepEqual(page.data.announcements.map(n => n.id), ['n', 'old'])
+  assert.equal(page.data.announcements[0].timeText, '2026-12-01 08:00')
+  assert.equal(page.data.announcements[0].summary, '正文'.repeat(36) + '…')
   const event = { currentTarget: { dataset: { id: 'n' } } }
   page.openAnnouncement(event)
   page.openAnnouncement(event)
   assert.deepEqual(urls, ['/pages/announcement-detail/announcement-detail?id=n'])
-  assert.equal(page.data.unreadCount, 3)
+  row.content = '更新后的正文'
   page.onShow()
   await tick()
+  assert.equal(page.data.announcements[0].summary, row.content)
+  assert.equal(page.data.announcements[0].unread, true)
+  page.longpressAnnouncement(event)
   page.openAnnouncement(event)
-  assert.equal(urls.length, 2)
-  assert.equal(page.data.unreadCount, 3)
+  assert.equal(urls.length, 1)
+  assert.equal(page.data.announcements[0].unread, false)
+  page.longpressAnnouncement(event)
+  assert.equal(page.data.announcements[0].unread, true)
   let release
   api.getAnnouncements = () => new Promise(resolve => { release = resolve })
   const earlier = page.loadAnnouncements()
@@ -40,11 +53,11 @@ test('点公告只按 ID 跳转一次，不改个人消息未读数，下架或�
   release([{ id: 'stale' }])
   await earlier
   assert.deepEqual(page.data.announcements, [])
-  t.mock.method(console, 'error', () => {})
+  assert.equal(page.data.state, 'ready')
   api.getAnnouncements = async () => { throw new Error('offline') }
   await page.loadAnnouncements()
   assert.deepEqual(page.data.announcements, [])
-  assert.equal(page.data.loadError, false)
+  assert.equal(page.data.state, 'error')
 })
 
 test('公告详情按 ID 展示同名公告的完整正文，支持失败重试且下架后不显示过期响应', async () => {
@@ -57,7 +70,14 @@ test('公告详情按 ID 展示同名公告的完整正文，支持失败重试�
   page.onShow()
   await tick()
   assert.equal(page.data.state, 'ready')
-  assert.deepEqual(page.data.notice, { title: notice.title, timeText: '2026-12-28 02:28', content: notice.content })
+  assert.deepEqual(page.data.notice, { title: notice.title, timeText: '2026-12-28 02:28',
+    content: notice.content, salutation: '', signature: '', signDate: '' })
+  Object.assign(notice, { salutation: '各位用户', signature: '测试管理组', signDate: '2026年12月28日' })
+  await page.load()
+  assert.equal(page.data.notice.salutation, notice.salutation)
+  assert.equal(page.data.notice.signature, notice.signature)
+  assert.equal(page.data.notice.signDate, notice.signDate)
+  assert.equal(page.data.notice.content, notice.content)
   api.getAnnouncements = async () => { throw new Error('offline') }
   await page.load()
   assert.equal(page.data.state, 'error')

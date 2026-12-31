@@ -120,6 +120,27 @@ test('短信登录进入首页，连续点击只发一次请求', async () => {
   assert.deepEqual(actions, [home])
 })
 
+test('新手机号先打开注册弹层，没有正式凭证前不写会话或跳转', async () => {
+  const step = { state: 'NEED_BIRTH', ticket: 'test-ticket', demo: true, verificationReady: true }
+  const { page, actions, storage } = setup({ '/auth/login/phone': { statusCode: 200, data: step } })
+  let opened
+  page.selectComponent = id => {
+    assert.equal(id, '#registration')
+    return { start(data) { opened = data } }
+  }
+  page.setData({ phone: '13900001122', smsCode: '123456' })
+  page.submitSms()
+  await tick()
+  assert.deepEqual(opened, step)
+  assert.equal(app.isLoggedIn(), false)
+  assert.equal(page.data.smsCode, '')
+  assert.equal(JSON.stringify(storage).includes(step.ticket), false)
+  assert.deepEqual(actions, [])
+  page.onRegistered({ detail: session })
+  assert.equal(app.isLoggedIn(), true)
+  assert.deepEqual(actions, [home])
+})
+
 test('密码登录发送手机号，按选择记住手机号', async () => {
   const { page, requests, storage } = setup({}, { rememberedUsername: 'old-user', rememberedPhone: '13900001122' })
   page.switchMode({ currentTarget: { dataset: { mode: 'password' } } })
@@ -239,7 +260,7 @@ test('密码登录遇到未注册手机号自动切回验证码登录，保留�
   assert.equal(page.data.demoCode, '')
   assert.equal(page.data.loginError, '')
   assert.equal(page.data.codeError, '')
-  assert.equal(page.data.smsNotice, '该手机号尚未注册，已切换到验证码登录，验证通过后将自动创建账号。')
+  assert.equal(page.data.smsNotice, '该手机号尚未注册，已切换到验证码登录，验证后请完善注册信息。')
   assert.deepEqual(toasts, ['手机号未注册，已切换验证码登录'])
   // 只发起了这一次密码登录：不自动发短信、不自动提交、不跳页
   assert.equal(requests.length, 1)

@@ -1,3 +1,13 @@
+const structural = ['EDIT_PROFILE_INFO', 'MANAGE_PROFILE_MEDICINES', 'EDIT_PLAN_MEDICINE',
+  'EDIT_PLAN_SCHEDULE', 'MANAGE_REMINDER_SETTINGS', 'ADD_OTC_REMINDER', 'DELETE_OWN_REMINDER', 'MANAGE_EMERGENCY_CONTACT']
+function switches(relation) {
+  // 功能开关只属于照护人账号，用于设置被照护人可自行修改的例外。
+  // 被照护人视角仅保留只读权限摘要与撤销关系，不再生成照护人授权开关。
+  if (relation.myRole !== 'CAREGIVER') return []
+  const grants = relation.selfEditPermissions
+  return structural.map(code => ({ code, label: fmt.authorizationLabels([code])[0], enabled: (grants || []).includes(code) }))
+}
+
 const api = require('../../utils/api')
 const fmt = require('../../utils/format')
 
@@ -88,6 +98,8 @@ require('../../utils/care-mode').register({
     profileNames: [],
     // 待我处理 / 我发起的照护申请
     incoming: [],
+    pendingPlans: [],
+    pendingError: false,
     outgoing: [],
     // 申请照护弹层
     showApply: false,
@@ -119,11 +131,16 @@ require('../../utils/care-mode').register({
     approveAllowPlan: false,
     approveAllowConfirm: false,
     busy: false,
-    // 被照护且正在执行用药计划时，服务端返回不可发起新照护申请的原因；空串表示可以申请
+    // 服务端返回当前账号无法发起申请的原因；空串表示可以申请
     careApplyBlocked: ''
   },
 
+  onShareAppMessage() {
+    return { title: '邀请你协助管理家庭用药', path: '/pages/family/family' }
+  },
+
   onLoad(options) {
+    if (options && options.inviteFamily) this.setData({ inviteFamily: true })
     // 从消息中心点进来时带着待处理标识，等列表加载完自动展开审批
     this.sendId = options && options.sendId
     this.offerId = options && options.offerId
@@ -138,10 +155,16 @@ require('../../utils/care-mode').register({
   async togglePlanGrant(e) {
     if (this.data.grantBusy) return
     const { id, code } = e.currentTarget.dataset
+    const row = this.data.list.find(r => r.id === id)
+    if (!row || !row.isCaregiver || !row.showGrants || !row.grants.some(g => g.code === code)) return
     this.setData({ grantBusy: true })
     try {
-      const result = await api.planGrant(id, code, e.detail.value)
-      if (!result || result.id !== id || result.authorizations.includes(code) !== e.detail.value) throw new Error('授权未确认')
+      const result = await api.selfEditGrant(id, code, e.detail.value)
+      if (!result || result.id !== id || !Array.isArray(result.selfEditPermissions) ||
+          result.selfEditPermissions.includes(code) !== e.detail.value) throw new Error('授权未确认，请刷新重试')
+      const permissions = result.selfEditPermissions
+      this.setData({ list: this.data.list.map(r => r.id === id
+        ? { ...r, selfEditPermissions: permissions, grants: switches({ ...r, selfEditPermissions: permissions }) } : r) })
       await this.load()
     } catch (err) {
       this.setData({ list: this.data.list.slice() })
@@ -149,7 +172,25 @@ require('../../utils/care-mode').register({
     } finally { this.setData({ grantBusy: false }) }
   },
 
+  async loadPendingPlans() {
+    const seq = this.pendingSeq = (this.pendingSeq || 0) + 1
+    try {
+      const rows = await api.pendingPlanInvitations()
+      if (seq !== this.pendingSeq) return
+      const pendingPlans = rows.map(r => ({ ...r, time: String(r.createdAt || '').replace('T', ' ').slice(0, 16) }))
+      this.setData({ pendingPlans, pendingError: false })
+    } catch {
+      if (seq === this.pendingSeq) this.setData({ pendingPlans: [], pendingError: true })
+    }
+  },
+
+  reviewPending(e) {
+    const plan = this.data.pendingPlans.find(p => p.id === e.currentTarget.dataset.id)
+    if (plan && plan.code) wx.navigateTo({ url: '/pages/plan-code/plan-code?code=' + encodeURIComponent(plan.code) })
+  },
+
   load() {
+    this.loadPendingPlans()
     // 资格接口是后加的：老版本桩或后端未升级时返回 null，不阻塞页面，按“可申请”展示
     const eligibility = typeof api.getCareEligibility === 'function'
       ? api.getCareEligibility().catch(() => null)
@@ -177,11 +218,8 @@ require('../../utils/care-mode').register({
               ? '照护人：' + relatedName + '（我） · 被照护人：' + personName
               : '照护人：' + relatedName + ' · 被照护人：' + personName + '（我）',
             isCaregiver: caregiver,
-            /*
-             * 三个授权开关只给照护人自己看和操作（被照护人多为老人，避免误关）。
-             * 被照护人视角即使拿到了 authorizations 也不渲染任何开关。
-             */
             showGrants: caregiver && r.status === 'ACTIVE',
+            grants: switches(r),
             profileLine: caregiver
               ? (r.profileName && r.profileName !== personName ? '用药档案 · ' + r.profileName : '用药档案')
               : '',
@@ -189,9 +227,6 @@ require('../../utils/care-mode').register({
             revokeText: caregiver
               ? '撤销后，你将不能再查看「' + (r.profileName || '该档案') + '」的提醒与记录。已发生的服药记录会保留。'
               : '撤销后，' + (r.relatedUserName || '对方') + ' 将不能再查看该档案的提醒与记录。已发生的服药记录会保留。',
-            grantConfirm: (r.authorizations || []).includes('CONFIRM_MEDICATION'),
-            grantEdit: (r.authorizations || []).includes('EDIT_OWN_REMINDER'),
-            grantEnd: (r.authorizations || []).includes('DELETE_OWN_REMINDER'),
             labels: fmt.authorizationLabels(r.authorizations),
             active: r.status === 'ACTIVE',
             /*
@@ -240,7 +275,7 @@ require('../../utils/care-mode').register({
           incoming: all.filter((r) => r.myRole === 'TARGET' && r.status === 'PENDING'),
           outgoing: all.filter((r) => r.myRole === 'REQUESTER' && r.status === 'PENDING'),
           careApplyBlocked: eligibility && eligibility.allowed === false
-            ? (eligibility.reason || '你正在接受家人的照护，并且目前有正在执行的用药计划，这段时间内暂不能申请照护其他人。')
+            ? (eligibility.reason || '暂不能发起照护申请，请先核对本人年龄和资格。')
             : '',
           loading: false
         })
@@ -465,8 +500,8 @@ require('../../utils/care-mode').register({
       })
       .catch(err => {
         // 页面打开后状态才变化（例如刚接收了照护、计划开始执行）：以服务端 409 为准并同步按钮状态
-        if (err && err.code === 'CARED_IN_EXECUTION') {
-          const blocked = err.message || '你正在接受家人的照护，并且目前有正在执行的用药计划，这段时间内暂不能申请照护其他人。'
+        if (err && ['AGE_PROTECTION', 'ADULT_REQUIRED', 'CARED_IN_EXECUTION'].includes(err.code)) {
+          const blocked = err.message || '暂不能发起照护申请，请先核对本人年龄和资格。'
           this.setData({ busy: false, showApply: false, careApplyBlocked: blocked })
           wx.showModal({ title: '暂不能申请照护其他人', content: blocked, showCancel: false })
           this.load()

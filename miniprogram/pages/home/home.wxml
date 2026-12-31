@@ -10,7 +10,7 @@
     </view>
   </view>
   <view id="care-daily" class="daily {{playingId==='care-daily'?'care-reading-section':''}}" bindtap="openDaily" hover-class="daily--pressed">
-    <view class="daily-name">{{role}} · {{profileName || '读取档案中'}}</view>
+    <view class="daily-name">{{role ? role + ' · ' : ''}}{{profileName || '读取档案中'}}</view>
     <button wx:if="{{loadError}}" class="daily-retry" catchtap="load">读取失败，点击重试</button>
     <block wx:elif="{{hasProfile && !loading}}">
       <view class="daily-count">今日待服药 {{pendingCount}} 次</view>
@@ -19,9 +19,11 @@
       <view wx:elif="{{!upcoming}}">今天没有待服药提醒</view>
       <view wx:if="{{viewOnly}}">当前档案仅可查看</view>
     </block>
-    <button wx:elif="{{!loading && !careEntries.length}}" class="daily-retry" catchtap="goProfiles">去新建用药档案</button>
-    <button wx:for="{{careEntries}}" wx:key="id" class="daily-retry" data-id="{{item.id}}" catchtap="goCareReminders">{{item.name}} · {{item.label}} · {{item.shortId}}　查看提醒</button>
+    <button wx:elif="{{!loading && !profileOptions.length}}" class="daily-retry" catchtap="goProfiles">去新建用药档案</button>
   </view>
+  <picker wx:if="{{profileOptions.length > 1 && !loading}}" range="{{profileOptions}}" range-key="text" value="{{profileIndex}}" bindchange="switchHomeProfile">
+    <view class="care-profile-switch">{{hasProfile ? '切换档案' : '选择用药档案'}} ›</view>
+  </picker>
   <button wx:if="{{importantCount}}" id="care-urgent" class="urgent {{playingId==='care-urgent'?'care-reading-section':''}}" bindtap="goNotifications">{{importantCount}} 条重要消息未读　查看 ›</button>
   <view id="care-features" class="module-head {{playingId==='care-features'?'care-reading-heading':''}}">
     <text>常用功能</text>
@@ -95,20 +97,20 @@
 
     <view class="head-profile" bindtap="goProfiles">
       <text class="head-profile-dot"></text>
-      <text class="head-profile-name">{{role || '本人型'}} · {{profileName}}</text>
+      <text class="head-profile-name">{{role ? role + ' · ' : ''}}{{profileName || '读取档案中'}}</text>
       <text class="head-profile-switch">管理</text>
     </view>
   </view>
 
   <view class="home-body">
     <view class="card empty" wx:if="{{loadError}}" bindtap="load">档案或提醒读取失败，点此重试</view>
-    <view class="card create-hint" wx:elif="{{!hasProfile && !careEntries.length}}">
+    <view class="card create-hint" wx:elif="{{!hasProfile && !profileOptions.length}}">
       <text class="create-hint-title">还没有用药档案</text>
       <text class="create-hint-sub">新建档案后即可接收提醒、记录服药</text>
       <view class="create-hint-btn" bindtap="goProfiles">去新建</view>
     </view>
 
-    <view wx:if="{{!loadError && (hasProfile || !careEntries.length)}}" class="hero">
+    <view wx:if="{{hasProfile && !loading && !loadError}}" class="hero">
       <view class="between">
         <text class="hero-label">今日待服药</text>
         <text class="hero-date">{{today}} {{weekday}}</text>
@@ -130,15 +132,15 @@
       <view class="hero-action" bindtap="goReminders">{{viewOnly ? '查看家属提醒' : '去确认服药'}}</view>
     </view>
 
-    <view wx:if="{{careEntries.length}}" class="card list-card">
-      <view wx:for="{{careEntries}}" wx:key="id" class="item" data-id="{{item.id}}" bindtap="goCareReminders">
+    <picker wx:if="{{profileOptions.length > 1 && !loading}}" range="{{profileOptions}}" range-key="text" value="{{profileIndex}}" bindchange="switchHomeProfile">
+      <view class="card list-card profile-card" hover-class="profile-card--pressed">
         <view class="item-main">
-          <text class="item-name">{{item.name}} · {{item.label}}</text>
-          <text class="care-code">档案号 …{{item.shortId}}</text>
+          <text class="profile-title">{{profileName}}</text>
+          <text wx:if="{{profileId}}" class="care-code">{{role}} · 档案号 …{{profileCode}}</text>
         </view>
-        <text class="section-more">查看提醒 ›</text>
+        <text class="section-more">{{hasProfile ? '切换档案' : '选择档案'}} ›</text>
       </view>
-    </view>
+    </picker>
 
     <view class="quick">
       <view class="quick-item" bindtap="goRecords">
@@ -161,7 +163,7 @@
 
     <view class="between section-head">
       <text class="section-title" style="margin: 0">今日提醒</text>
-      <text class="section-more" bindtap="goReminders">全部</text>
+      <text wx:if="{{profileId}}" class="section-more" bindtap="goReminders">全部</text>
     </view>
 
     <view class="card list-card" wx:if="{{todayList.length}}">
@@ -184,8 +186,9 @@
       </view>
     </view>
 
-    <view class="card empty" wx:elif="{{!hasProfile && careEntries.length}}">请从上方选择家属查看提醒</view>
-    <view class="card empty" wx:elif="{{!loadError}}">今天还没有待服药提醒</view>
+    <view class="card empty" wx:elif="{{!hasProfile && profileOptions.length}}">请从上方选择档案查看提醒</view>
+    <view class="card empty" wx:elif="{{loading}}">正在读取提醒…</view>
+    <view class="card empty" wx:elif="{{!loadError && hasProfile}}">今天还没有待服药提醒</view>
 
     <view class="foot-note">
       <text>本系统只传达用药计划与提醒，不提供诊断、处方或剂量建议。</text>
@@ -194,6 +197,14 @@
   </view>
 </view>
 
+<view class="age-overlay" wx:if="{{ageInvite}}">
+  <view class="age-dialog">
+    <view class="age-heading">温馨提示</view>
+    <view>{{ageInvite}}</view>
+    <button class="age-yes" bindtap="respondToInvite" data-invite="{{true}}">邀请家人照护</button>
+    <button bindtap="respondToInvite">暂不需要</button>
+  </view>
+</view>
 <ai-float-ball wx:if="{{!care.enabled}}" care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="HOME" profile-id="{{profileId || ''}}"
   profile-name="{{profileName}}" />
 </view>

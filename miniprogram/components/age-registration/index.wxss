@@ -1,0 +1,9 @@
+.shade { position:fixed; inset:0; top:0;left:0;bottom:0;right:0; z-index:10001; background:rgba(14,32,66,.45); display:flex; align-items:center; justify-content:center }
+.sheet { max-height:78vh; width:92%; background:white; border-radius:20px; color:#193050; font-size:18px; line-height:1.55 }
+.inner { padding:20px }
+.title { font-weight:700; font-size:22px; margin-bottom:14px }
+.note { font-size:16px; color:#435878; margin:10px 0 }
+.field { box-sizing:border-box; background:#f3f7ff; border-radius:10px; margin:10px 0; padding:12px; min-height:52px }
+button { width:100%!important; margin-top:14px; font-size:18px; min-height:48px; border-radius:12px }
+.primary { background:#1364da; color:white }
+.error { color:#ae2828; margin-top:12px }

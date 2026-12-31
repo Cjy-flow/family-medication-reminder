@@ -513,6 +513,23 @@ public class FamilyRepository {
         return count != null && count > 0;
     }
 
+    /**
+     * 指定档案下是否有一条正在执行的用药计划。
+     * 口径与 hasPlanInExecution 一致，只是按档案 id 精确判断，
+     * 供「解除照护关系前需先停止计划」这类按档案校验的场景使用。
+     */
+    public boolean hasProfilePlanInExecution(String profileId) {
+        Integer count = jdbc.queryForObject("""
+            SELECT COUNT(*) FROM medication_plans p
+             WHERE p.profile_id = ?
+               AND p.care_pending = 0 AND p.deleted_at IS NULL AND p.withdrawn_at IS NULL
+               AND p.status = 'ACTIVE' AND p.paused_at IS NULL
+               AND p.start_date <= CURRENT_DATE
+               AND (p.end_date IS NULL OR p.end_date >= CURRENT_DATE)
+            """, Integer.class, profileId);
+        return count != null && count > 0;
+    }
+
     public void attachPlans(String id, String bundle, CareRequestRow approved, boolean start) {
         jdbc.update("""
             UPDATE care_requests SET start_reminder=?, plan_bundle=?, plans_only=?, profile_id=?, relation_id=?

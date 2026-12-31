@@ -155,6 +155,10 @@ public final class AdminDtos {
         String id,
         String name,
         String displayName,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String tradeName,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String dosageForm,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String manufacturer,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String approvalNumber,
         String categoryId,
         @JsonInclude(JsonInclude.Include.NON_NULL) String categoryType,
         @JsonInclude(JsonInclude.Include.NON_NULL) String categoryName,
@@ -163,12 +167,18 @@ public final class AdminDtos {
         @JsonInclude(JsonInclude.Include.NON_NULL) String batchNo,
         @JsonInclude(JsonInclude.Include.NON_NULL) String applicablePopulation,
         @JsonInclude(JsonInclude.Include.NON_NULL) String expiryDate,
+        int leafletCount,
+        int publishedLeafletCount,
         String status) { }
 
     /** 新建/编辑药品。status 由独立的上下架接口流转，这里只接受合法枚举值。 */
     public record MedicineAdminRequest(
         @NotBlank @Size(max = 160) String name,
         @NotBlank @Size(max = 160) String displayName,
+        @Size(max = 160) String tradeName,
+        @Size(max = 64) String dosageForm,
+        @Size(max = 160) String manufacturer,
+        @Size(max = 64) String approvalNumber,
         @NotBlank String categoryId,
         @Size(max = 64) String barcode,
         @Size(max = 120) String spec,
@@ -234,16 +244,25 @@ public final class AdminDtos {
         String id,
         String title,
         String content,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String salutation,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String signature,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String signDate,
         String status,
         @JsonInclude(JsonInclude.Include.NON_NULL) String publishedBy,
         @JsonInclude(JsonInclude.Include.NON_NULL) String publishedAt,
         String createdAt,
         String updatedAt) { }
 
-    /** 新建即发布；草稿状态保留给未来的编辑场景，当前入口不提供切换。 */
+    /** 可选生效时间，留空使用数据库当前时间。salutation/signature/signDate 为书信格式的称呼、落款署名与落款日期，均可空。 */
     public record AnnouncementRequest(
         @NotBlank @Size(max = 200) String title,
-        @NotBlank String content) { }
+        @Size(max = 200) String salutation,
+        @NotBlank String content,
+        @Size(max = 200) String signature,
+        @Size(max = 100) String signDate,
+        @jakarta.validation.constraints.Future java.time.LocalDateTime publishedAt) {
+        public AnnouncementRequest(String title, String content) { this(title, null, content, null, null, null); }
+    }
 
     /* ------------------------------ 问答审核 ------------------------------ */
 
@@ -313,11 +332,22 @@ public final class AdminDtos {
 
     public record LeafletRequest(@NotBlank @Size(max = 200) String title,
                                  @NotBlank @Size(max = 64) String versionLabel,
-                                 @NotBlank @Size(max = 65535) String content) { }
+                                 @Size(max = 65535) String content,
+                                 @Size(max = 65535) String ingredients,
+                                 @Size(max = 65535) String indications,
+                                 @Size(max = 65535) String dosage,
+                                 @Size(max = 65535) String contraindications,
+                                 @Size(max = 65535) String adverseReactions,
+                                 @Size(max = 65535) String precautions,
+                                 @Size(max = 65535) String specialPopulations,
+                                 @Size(max = 65535) String interactions) { }
 
     public record LeafletStatus(@NotBlank @Pattern(regexp = "DRAFT|PUBLISHED|RETIRED") String status) { }
 
     public record LeafletView(String id, String medicineId, String title, String versionLabel,
-                              String content, String status, String reviewedBy, String reviewerName,
+                              String content, String ingredients, String indications, String dosage,
+                              String contraindications, String adverseReactions, String precautions,
+                              String specialPopulations, String interactions,
+                              String status, String reviewedBy, String reviewerName,
                               String publishedAt) { }
 }

@@ -53,7 +53,7 @@ public class ProfileMedicineController {
         @AuthenticationPrincipal User user,
         @PathVariable String profileId,
         @PathVariable String id,
-        @RequestBody ProfileMedicineDtos.UpdateProfileMedicineRequest request) {
+        @Valid @RequestBody ProfileMedicineDtos.UpdateProfileMedicineRequest request) {
         return medicines.update(user, profileId, id, request);
     }
 

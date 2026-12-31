@@ -5,7 +5,7 @@ const tabBar = require('../../utils/tab-bar')
 const { collapseDoses } = require('../../utils/reminder-doses')
 const app = getApp()
 const { important } = require('../../utils/care-notices')
-const announcementRead = require('../../utils/announcement-read')
+const badges = require('../../utils/inbox-badges')
 const voice = require('../../components/ai-composer/voice')
 const modules = [
   { id: 'today', title: '今日服药', hint: '查看提醒、确认和补记' },
@@ -27,7 +27,9 @@ require('../../utils/care-mode').register({
     today: '',
     weekday: '',
     pendingCount: 0,
-    careEntries: [],
+    profileOptions: [],
+    profileIndex: 0,
+    profileCode: '',
     loadError: false,
     noticeFailed: false,
     unreadCount: 0,
@@ -39,43 +41,92 @@ require('../../utils/care-mode').register({
 
   onShow() {
     if (!app.requireSession()) return
+    this.ageVisible = true
+    this.showAgePrompt()
     tabBar.sync(this, 0, false)
     this.load()
     this.loadUnread()
   },
 
+  async showAgePrompt() {
+    if (!api.ageGuidance || !app.getSession) return
+    const session = app.getSession()
+    if (!session || this.ageChecking || this.acknowledging) return
+    this.ageChecking = true
+    const current = () => this.ageVisible && app.getSession() === session
+    try {
+      const { prompt, state } = await api.ageGuidance()
+      if (!prompt || !current()) return
+      const messages = {
+        SENIOR: '为方便您日常用药管理，建议邀请家人协助管理用药档案、用药计划及提醒。也推荐在「我的 → 设置」开启关怀模式。',
+        TEEN: '建议邀请家属或监护人协助管理用药。重要计划、用量和时间请与监护人一起核对。',
+        UNKNOWN: '请完善账号本人的出生日期，以便使用建档和计划管理功能。已有资料和提醒保留。',
+        CHILD: state === 'ACTIVE' ? '请监护人在家庭照护中发起申请并发送档案，核对后再确认授权。' : '请在年龄与监护中完成监护人同意。',
+        UNDER_8: '您尚未满8周岁，请由父母或其他监护人为您建立用药档案并协助管理。'
+      }
+      const family = prompt === 'SENIOR' || prompt === 'TEEN' || (prompt === 'CHILD' && state === 'ACTIVE')
+      if (!messages[prompt]) return
+      // 原生弹窗按钮有字数限制，完整显示「邀请家人照护」。
+      if (family && prompt !== 'CHILD') {
+        this.inviteSession = session
+        this.setData({ ageInvite: messages[prompt] })
+        return
+      }
+      wx.showModal({
+        title: '温馨提示', content: messages[prompt],
+        confirmText: family ? '家庭照护' : '查看详情',
+        cancelText: '暂不需要',
+        success: res => {
+          if (!current()) return
+          this.acknowledging = true
+          api.acknowledgeAge().catch(() => {}).finally(() => { this.acknowledging = false })
+          if (res.confirm) wx.navigateTo({ url: family ? '/pages/family/family' : '/pages/age-protection/age-protection' })
+        }
+      })
+    } catch (_) { /* 保留首页；稍后可从设置主动进入 */ }
+    finally { this.ageChecking = false }
+  },
+
+  respondToInvite(e) {
+    if (!this.data.ageInvite || this.acknowledging) return
+    this.setData({ ageInvite: '' })
+    if (this.inviteSession !== app.getSession()) return
+    this.acknowledging = true
+    api.acknowledgeAge().catch(() => {}).finally(() => { this.acknowledging = false })
+    if (e.currentTarget.dataset.invite) wx.navigateTo({ url: '/pages/family/family?inviteFamily=1' })
+  },
+
   onHide() {
+    if (this.data.ageInvite) this.setData({ ageInvite: '' })
+    this.ageVisible = false
     this.cancelAiRecord()
     if (this.data.aiOpen) this.setData({ aiOpen: false })
   },
 
   onUnload() {
+    this.ageVisible = false
+    if (this.offInbox) this.offInbox()
     this.cancelAiRecord()
   },
 
-  /** 首页角标同时统计站内消息与未读系统公告，任一接口失败仍保留另一边的结果 */
-  loadUnread() {
+  async loadUnread() {
+    if (!this.offInbox) this.offInbox = badges.watch((unreadCount, importantCount) => {
+      this.noticeSeq++
+      this.setData({ unreadCount, importantCount, noticeFailed: false })
+    })
     const seq = this.noticeSeq = (this.noticeSeq || 0) + 1
-    const settle = promise => promise.then(value => ({ ok: true, value }), () => ({ ok: false, value: null }))
-    return Promise.all([settle(api.getNotifications()), settle(api.getAnnouncements())])
-      .then(([noticeResult, announcementResult]) => {
-        if (seq !== this.noticeSeq) return
-        const noticeOk = noticeResult.ok
-        const announcementOk = announcementResult.ok
-        const page = noticeOk ? noticeResult.value : null
-        const items = (page && page.items) || (Array.isArray(page) ? page : [])
-        const personalUnread = page && typeof page.unreadCount === 'number'
-          ? page.unreadCount
-          : items.filter(x => !x.read).length
-        const announcementUnread = announcementOk && Array.isArray(announcementResult.value)
-          ? announcementRead.unreadCount(announcementResult.value)
-          : 0
-        this.setData({
-          importantCount: items.filter(important).length,
-          noticeFailed: !noticeOk || !announcementOk,
-          unreadCount: (noticeOk ? personalUnread : 0) + announcementUnread
-        })
+    try {
+      const page = await api.getNotifications()
+      if (seq !== this.noticeSeq) return
+      const items = Array.isArray(page) ? page : page.items
+      this.setData({
+        importantCount: items.filter(important).length,
+        noticeFailed: false,
+        unreadCount: typeof page.unreadCount === 'number' ? page.unreadCount : items.filter(x => !x.read).length
       })
+    } catch {
+      if (seq === this.noticeSeq) this.setData({ noticeFailed: true })
+    }
   },
 
   onPullDownRefresh() {
@@ -95,11 +146,23 @@ require('../../utils/care-mode').register({
         const managed = list.filter(p => p.profileType === 'DEPENDENT' && !p.ownerUserId && me.id && p.primaryContactUserId === me.id)
         const care = list.filter(p => !p.isOwner &&
           (managed.includes(p) || (p.authorizations || []).includes('VIEW_REMINDERS')))
-        const profile = own || (managed.length === 1 ? managed[0] : care.length === 1 ? care[0] : null)
-        // 首页代管待办不改变本人档案，进入提醒页始终传实际档案 ID。
-        const entries = care.filter(p => p !== profile)
-        this.setData({ careEntries: entries.map(p => ({ id: p.id, name: p.displayName,
-          label: profileRole.describe(p, me).badge, shortId: p.id.slice(-6) })) })
+        // 首页只保留一个展示档案，其他有查看权限的档案只出现在选择器里。
+        const options = [...(own ? [own] : []), ...care]
+        if (this.homeSelection && this.homeSelection.userId !== me.id) this.homeSelection = null
+        const profile = this.homeSelection
+          ? options.find(p => p.id === this.homeSelection.id)
+          : own || (managed.length === 1 ? managed[0] : care.length === 1 ? care[0] : null)
+        const profileOptions = options.map(p => ({
+          id: p.id,
+          text: p.displayName + ' · ' + profileRole.describe(p, me).badge + ' · ' + p.id.slice(-6)
+        }))
+        // 没有明确档案时留出提示项，避免把第一位家人当成用户选择。
+        if (!profile && options.length) profileOptions.unshift({ id: '', text: '请选择用药档案' })
+        const picker = {
+          profileOptions,
+          profileIndex: profile ? profileOptions.findIndex(p => p.id === profile.id) : 0,
+          profileCode: profile ? profile.id.slice(-6) : ''
+        }
         app.globalData.user = me
         app.globalData.profileId = (own && own.id) || ''
 
@@ -109,8 +172,9 @@ require('../../utils/care-mode').register({
             user: me,
             initial: String(me.displayName || '我').slice(0, 1),
             profileId: '',
-            role: entries.length ? '请选择档案' : '本人型',
-            profileName: entries.length ? '选择家属查看提醒' : '尚未创建档案',
+            ...picker,
+            role: options.length ? '请选择档案' : '本人型',
+            profileName: options.length ? '选择档案查看提醒' : '尚未创建档案',
             firstAt: '', viewOnly: false,
             hasProfile: false,
             today: today.slice(5).replace('-', ' / '),
@@ -143,6 +207,7 @@ require('../../utils/care-mode').register({
               greeting: fmt.greeting(),
               user: me,
               initial: String(me.displayName || '我').slice(0, 1),
+              ...picker,
               profileId: profile.id,
               profileName: profile.displayName, role: profileRole.describe(profile, me).badge,
               hasProfile: true,
@@ -166,7 +231,7 @@ require('../../utils/care-mode').register({
       .catch(() => {
         if (seq !== this.loadSeq) return
         this.setData({ loading: false, loadError: true, profileId: '', profileName: '档案读取失败', role: '',
-          user: null, initial: '我', next: null, hasProfile: false, careEntries: [], pendingCount: 0,
+          user: null, initial: '我', next: null, hasProfile: false, profileOptions: [], profileIndex: 0, profileCode: '', pendingCount: 0,
           todayList: [], firstAt: '' })
       })
   },
@@ -199,13 +264,10 @@ require('../../utils/care-mode').register({
       if (d.next) parts.push('待确认' + d.next.time + '，' + d.next.medicineName + '，' + d.next.dosageText)
       else if (!d.upcoming) parts.push('今天没有待服药提醒')
       if (d.viewOnly) parts.push('当前档案仅可查看')
+      if (d.profileOptions.length > 1) parts.push('可切换档案')
       items.push({ id: 'care-daily', text: parts.join('，') })
     } else if (!d.loading) {
-      if (!d.careEntries || !d.careEntries.length) items.push({ id: 'care-daily', text: '去新建用药档案' })
-      else d.careEntries.forEach(entry => items.push({
-        id: 'care-daily',
-        text: [entry.name, entry.label, '查看提醒'].filter(Boolean).join('，')
-      }))
+      items.push({ id: 'care-daily', text: d.profileOptions.length ? '请选择用药档案查看提醒' : '去新建用药档案' })
     }
 
     if (d.importantCount) items.push({ id: 'care-urgent', text: d.importantCount + '条重要消息未读，查看' })
@@ -352,7 +414,10 @@ require('../../utils/care-mode').register({
   },
 
   manageRoute(e) {
-    const page = e.currentTarget.dataset.page
+    this.openProfilePage(e.currentTarget.dataset.page)
+  },
+
+  openProfilePage(page) {
     if (page === 'profile') return wx.switchTab({ url: '/pages/profile/profile' })
     if (!['calendar', 'plan-list', 'records', 'statistics'].includes(page)) return
     if (!this.data.profileId) return this.goProfiles()
@@ -364,12 +429,22 @@ require('../../utils/care-mode').register({
 
   toggleMore() { this.setData({ more: !this.data.more }) },
 
-  goCareReminders(e) {
-    app.globalData.reminderProfileId = e.currentTarget.dataset.id
-    wx.switchTab({ url: '/pages/reminders/reminders' })
+  switchHomeProfile(e) {
+    const choice = this.data.profileOptions[Number(e.detail.value)]
+    if (!choice || !choice.id || choice.id === this.data.profileId || !this.data.user) return
+    require('../../utils/speech-focus').stop()
+    this.homeSelection = { userId: this.data.user.id, id: choice.id }
+    // 旧任务立即撤下，重新核对权限后再一次性展示新档案、计数与列表。
+    this.setData({ loading: true, profileId: '', profileName: '读取档案中', role: '',
+      todayList: [], pendingCount: 0, firstAt: '', upcoming: '', next: null })
+    return this.load()
   },
 
   goReminders() {
+    if (!this.data.profileId) {
+      if (!this.data.loading) wx.showToast({ title: '请先选择用药档案', icon: 'none' })
+      return
+    }
     app.globalData.reminderProfileId = this.data.profileId
     wx.switchTab({ url: '/pages/reminders/reminders' })
   },
@@ -386,7 +461,11 @@ require('../../utils/care-mode').register({
   },
 
   goRecords() {
-    wx.navigateTo({ url: '/pages/records/records' })
+    if (this.data.profileId && !this.data.canReadRecords) {
+      wx.showToast({ title: '没有查看该档案服药记录的权限', icon: 'none' })
+      return
+    }
+    this.openProfilePage('records')
   },
 
   goAi() {
@@ -398,11 +477,12 @@ require('../../utils/care-mode').register({
   },
 
   goProfiles() {
-    wx.navigateTo({ url: '/pages/profiles/profiles' })
+    const query = this.data.profileId ? '?profileId=' + encodeURIComponent(this.data.profileId) : ''
+    wx.navigateTo({ url: '/pages/profiles/profiles' + query })
   },
 
   goStatistics() {
-    wx.navigateTo({ url: '/pages/statistics/statistics' })
+    this.openProfilePage('statistics')
   },
 
   goNotifications() {

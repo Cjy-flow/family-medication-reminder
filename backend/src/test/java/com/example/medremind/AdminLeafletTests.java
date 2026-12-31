@@ -80,7 +80,8 @@ class AdminLeafletTests {
     }
 
     private String body(String version, String content) throws Exception {
-        return json.writeValueAsString(new AdminDtos.LeafletRequest("来源", version, content));
+        return json.writeValueAsString(new AdminDtos.LeafletRequest("来源", version, content,
+            null, null, null, null, null, null, null, null));
     }
 
     private String create(String version) throws Exception {
@@ -103,8 +104,56 @@ class AdminLeafletTests {
     private String digest() {
         StringBuilder output = new StringBuilder();
         org.springframework.test.util.ReflectionTestUtils.invokeMethod(context, "appendLeaflets",
-            output, new java.util.ArrayList<>());
+            output, new java.util.ArrayList<>(), medicine);
         return output.toString();
+    }
+
+    @Autowired org.springframework.cache.CacheManager caches;
+    @Test void catalogCacheHitAndEvictionUseSelectedProvider() throws Exception {
+        String expected=System.getenv("GRAD_CACHE");
+        if (expected!=null) assertThat(caches.getClass().getSimpleName()).containsIgnoringCase(expected);
+        String id=create("cached");
+        assertThat(catalog.list(medicine,null)).hasSize(1);
+        assertThat(caches.getCache("medicineCatalog").get(medicine+"|")).isNotNull();
+        jdbc.update("UPDATE medicines SET display_name='synthetic-replaced' WHERE id=?",medicine);
+        assertThat(catalog.list(medicine,null)).hasSize(1);
+        change(id,"PUBLISHED");
+        assertThat(caches.getCache("medicineCatalog").get(medicine+"|")).isNull();
+        assertThat(catalog.list(medicine,null)).isEmpty();
+    }
+
+    @Test void retiredMedicineDisappearsFromCachedSearch() throws Exception {
+        assertThat(catalog.list(medicine,null)).hasSize(1);
+        mvc.perform(post("/api/v1/admin/medicines/"+medicine+"/status").header("Authorization", auth())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(new AdminDtos.MedicineStatusRequest("RETIRED"))))
+            .andExpect(status().isOk());
+        assertThat(catalog.list(medicine,null)).isEmpty();
+    }
+
+    @Test void redisFailureBypassesCatalogOnly() {
+        var cfg = new com.example.medremind.config.CatalogCacheConfiguration();
+        var fault = new org.springframework.data.redis.RedisConnectionFailureException("offline");
+        cfg.errorHandler().handleCacheClearError(fault,caches.getCache("medicineCatalog"));
+        assertThat(cfg.available()).isFalse();
+        org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class,
+            () -> cfg.errorHandler().handleCacheGetError(fault,
+                new org.springframework.cache.concurrent.ConcurrentMapCache("other"), "test"));
+    }
+
+    @Test void questionFiltersBeforeLimitingAndOmitsUnrelatedSources() throws Exception {
+        String id=create("target");
+        change(id,"PUBLISHED");
+        for(int i=0;i<9;i++){
+            String other=java.util.UUID.randomUUID().toString();
+            jdbc.update("INSERT INTO medicines(id,display_name,generic_name,category_id,category_version,status) VALUES (?,?,?, ?,1,'PUBLISHED')",
+                other,"无关名字"+i,"无关通用名"+i,medicine);
+            jdbc.update("INSERT INTO medicine_leaflets(id,medicine_id,title,content,version_label,published_at,status) VALUES (?,?,?,?,'v1',CURRENT_TIMESTAMP,'PUBLISHED')",
+                java.util.UUID.randomUUID().toString(),other,"无关标题"+i,"无关正文");
+        }
+        var out=new StringBuilder();
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(context,"appendLeaflets",out,new java.util.ArrayList<>(),medicine+" 的资料");
+        assertThat(out.toString()).contains("正文target").doesNotContain("无关正文");
     }
 
     @Test void lifecycleEvictsCatalogAndFiltersSources() throws Exception {

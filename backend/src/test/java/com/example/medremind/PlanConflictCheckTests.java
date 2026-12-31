@@ -85,7 +85,7 @@ class PlanConflictCheckTests {
 
     private User user(String name) {
         String id = UUID.randomUUID().toString();
-        User user = new User(id, "test_" + id.substring(0, 8), encoder.encode("TestPassword123"), name);
+        User user = MemberFixture.adult(new User(id, "test_" + id.substring(0, 8), encoder.encode("TestPassword123"), name));
         user.addRole(roles.findById("USER").orElseThrow());
         return users.saveAndFlush(user);
     }
@@ -131,6 +131,28 @@ class PlanConflictCheckTests {
             VALUES (?,?,?,'GUARDIAN_OTC',?,?,?,?,?,?,'ACTIVE',0,?,CURRENT_TIMESTAMP)
             """, planId, profileId, medicineId, owner.getId(), "饭后服，每次 1 片", "每日 1 次", rule,
             Date.valueOf(start), Date.valueOf(start.plusDays(days - 1L)), reminderEnabled ? 1 : 0);
+    }
+
+    @Test void identicalOneTimeDosesAreNotAdjacentCourses() throws Exception {
+        LocalDate start=LocalDate.now().plusDays(1);
+        insertActivePlan(UUID.randomUUID().toString(),medicineA,start,1,"09:00",true);
+        var result=check(null,List.of(candidate(medicineA,"同一药品",start.toString(),1,List.of("09:00"))));
+        assertEquals(1,result.path("conflicts").size());
+    }
+
+    @Test void resumeAndEnableRecheckOtherActivePlans() throws Exception {
+        LocalDate start=LocalDate.now().plusDays(1);
+        String paused=UUID.randomUUID().toString(), off=UUID.randomUUID().toString();
+        insertActivePlan(paused,medicineA,start,7,"09:00",true);
+        jdbc.update("UPDATE medication_plans SET paused_at=CURRENT_TIMESTAMP WHERE id=?",paused);
+        insertActivePlan(off,medicineA,start,7,"09:00",false);
+        insertActivePlan(UUID.randomUUID().toString(),medicineA,start,7,"09:00",true);
+        for (String endpoint : List.of(paused+"/resume", off+"/enable")) {
+            var result=mvc.perform(post("/api/v1/reminders/plans/"+endpoint).header("Authorization",token(owner)))
+                .andExpect(status().isConflict()).andReturn();
+            assertEquals("PLAN_CONFLICT",json.readTree(result.getResponse().getContentAsString()).path("code").asText());
+        }
+        assertEquals(0,jdbc.queryForObject("SELECT COUNT(*) FROM reminder_tasks WHERE plan_id IN (?,?)",Integer.class,paused,off));
     }
 
     private JsonNode check(String excludePlanId, List<Map<String, Object>> plans) throws Exception {

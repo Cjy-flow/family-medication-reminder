@@ -64,7 +64,7 @@ require('../../utils/care-mode').register({
     if (!id) return
     wx.showModal({
       title: '恢复提醒',
-      content: '恢复「' + (name || '该计划') + '」后，将按原时间规则继续提醒；暂停期间错过的剂次记为「跳过」，不算漏服。',
+      content: (this.data.profileName || '') + ' · 恢复「' + (name || '该计划') + '」后，将按原时间规则继续提醒；暂停期间错过的剂次记为「跳过」，不算漏服。',
       confirmText: '恢复',
       confirmColor: '#2f6fed',
       success: (res) => {
@@ -83,18 +83,21 @@ require('../../utils/care-mode').register({
   },
 
   ensureProfile() {
-    if (this.data.profileId) return Promise.resolve(this.data.profileId)
+    const target = this.data.profileId
     return Promise.all([api.getMe(), api.listProfiles()])
       .then(([me, profiles]) => {
-        const list = profiles || []
-        const personal = list.find((entry) => entry.id === me.currentProfileId && entry.isOwner)
+        const list = require('../../utils/profile-role').members(profiles)
+        const personal = list.find(entry => target ? entry.id === target : entry.id === me.currentProfileId && entry.isOwner)
+        if (target && !personal) throw new Error('档案不可用')
         const id = personal ? personal.id : ''
-        this.setData({ profileId: id, profileName: personal ? personal.displayName : '' })
+        this.setData({ profileId: id, profileName: personal ? personal.memberLabel : '' })
         return id
       })
   },
 
   load() {
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1
+    this.setData({ items: [], total: 0, loading: true })
     this.closeDetail()
     return this.ensureProfile()
       .then((profileId) => {
@@ -108,6 +111,7 @@ require('../../utils/care-mode').register({
           keyword: this.data.keyword,
           page: this.data.page
         }).then((data) => {
+          if (seq !== this.loadSeq) return
           const pageSize = data.pageSize || 20
           const total = data.total || 0
           this.setData({
@@ -119,7 +123,7 @@ require('../../utils/care-mode').register({
           })
         })
       })
-      .catch(() => this.setData({ loading: false }))
+      .catch(() => { if (seq === this.loadSeq) this.setData({ loading: false }) })
   },
 
   onKeyword(e) {

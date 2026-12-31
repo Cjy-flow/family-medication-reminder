@@ -28,7 +28,7 @@ public final class AuthDtos {
                                  * 等到第一个业务请求被 403 拦下再解释，用户已经点了一堆东西。
                                  */
                                 boolean mustChangePassword,
-                                /** 手机号验证码登录/微信绑定手机号时，是否为本次新建的账号 */
+                                /** 手机号注册流程是否在本次完成开户 */
                                 boolean newUser,
                                 /** 脱敏手机号；纯用户名密码账号为 null */
                                 String phoneMasked,
@@ -141,7 +141,7 @@ public final class AuthDtos {
                                   @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
                                   String demoCode, String phoneMasked) { }
 
-    /** 手机号 + 验证码登录：号码不存在时自动创建账号（毕设演示的核心流程） */
+    /** 手机号 + 验证码登录：号码不存在时只发放短时注册凭证 */
     public record PhoneLoginRequest(
         @NotBlank @Size(max = 24, message = "手机号格式不正确") String phone,
         @NotBlank @Pattern(regexp = "^[0-9]{6}$", message = "验证码为 6 位数字") String code,

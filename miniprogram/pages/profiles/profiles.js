@@ -37,6 +37,11 @@ require('../../utils/care-mode').register({
     medLoading: false
   },
 
+  onLoad(options) {
+    // 只在本页预选，仍以重新获取的可访问档案为准。
+    if (options && options.profileId) this.setData({ currentId: options.profileId })
+  },
+
   onShow() {
     if (require('../../utils/ai-media').returning(this)) return
     this.loadDrafts()
@@ -60,9 +65,13 @@ require('../../utils/care-mode').register({
   },
 
   load() {
-    return Promise.all([api.listProfiles(), api.getMe()])
-      .then(([rows, me]) => {
-        const items = rows || []
+    const seq = this.seq = (this.seq || 0) + 1
+    this.medSeq = (this.medSeq || 0) + 1
+    this.setData({ loading: true, list: [], current: null, medicines: [], expiring: [] })
+    return Promise.all([api.listProfiles(), api.getMe(), profileRole.relations(api)])
+      .then(([rows, me, links]) => {
+        if (this.seq !== seq) return
+        const items = profileRole.members(rows, links)
         const selected = items.find((item) => item.id === this.data.currentId)
           || items.find((item) => me && item.id === me.currentProfileId)
           || items[0]
@@ -71,6 +80,7 @@ require('../../utils/care-mode').register({
           const role = profileRole.describe(p, me)
           return Object.assign({}, p, {
             typeText: role.typeLabel,
+            canViewReminders: profileRole.canView(p, me),
             roleKey: role.key,
             roleBadge: role.badge,
             roleDetail: role.detail,
@@ -92,23 +102,37 @@ require('../../utils/care-mode').register({
         })
         const current = list.find((p) => p.id === currentId) || null
         this.setData({ list, currentId, current, loading: false })
+        this.filterMembers()
         if (!currentId) {
           this.setData({ medicines: [], expiring: [] })
           return
         }
         this.loadProfileData(currentId)
       })
-      .catch(() => this.setData({ loading: false }))
+      .catch(() => { if (seq === this.seq) this.setData({ loading: false }) })
   },
 
   /** 当前档案的药品资料 + 30 天预警，四区共用同一份数据 */
+  filterMembers(e) {
+    const search = e ? e.detail.value : this.data.search || ''
+    const q = search.trim().toLowerCase()
+    const matches = this.data.list.filter(p => [p.personName, p.displayName, p.memberLabel]
+      .some(v => v && v.toLowerCase().includes(q)))
+    this.setData({ search, personal: matches.filter(p => p.isOwner), family: matches.filter(p => !p.isOwner) })
+  },
+
+  viewReminders() {
+    require('../../utils/care-receipt').openReceipt({ profileId: this.data.currentId, startReminder: true })
+  },
+
   loadProfileData(profileId) {
+    const seq = this.medSeq = (this.medSeq || 0) + 1
     this.setData({ medLoading: true, medicines: [], expiring: [] })
     return Promise.all([
       api.listProfileMedicines(profileId).catch(() => []),
       api.getExpiring(profileId, 30).catch(() => ({ items: [] }))
     ]).then(([meds, exp]) => {
-      if (this.data.currentId !== profileId) return
+      if (seq !== this.medSeq || this.data.currentId !== profileId) return
       const medicines = (meds || []).map((m) => Object.assign({}, m, {
         expiryText: m.expiryDate || '未填写有效期',
         expiryLabel: m.expiryDate ? expiryLabel(
@@ -122,7 +146,7 @@ require('../../utils/care-mode').register({
       }))
       this.setData({ medicines, expiring, medLoading: false })
     }).catch(() => {
-      if (this.data.currentId === profileId) this.setData({ medLoading: false })
+      if (seq === this.medSeq && this.data.currentId === profileId) this.setData({ medLoading: false })
     })
   },
 
@@ -133,6 +157,7 @@ require('../../utils/care-mode').register({
     require('../../utils/speech-focus').stop()
     const list = this.data.list.map((p) => Object.assign({}, p, { isCurrent: p.id === item.id }))
     this.setData({ list, currentId: item.id, current: list.find((p) => p.id === item.id) })
+    this.filterMembers()
     this.loadProfileData(item.id)
   },
 

@@ -107,7 +107,7 @@ class ReminderDetailTests {
 
     private User user(String name) {
         String id = UUID.randomUUID().toString();
-        User u = new User(id, "detail_" + id.substring(0, 8), encoder.encode("TestPassword123"), name);
+        User u = MemberFixture.adult(new User(id, "detail_" + id.substring(0, 8), encoder.encode("TestPassword123"), name));
         u.addRole(roles.findById("USER").orElseThrow());
         return users.saveAndFlush(u);
     }

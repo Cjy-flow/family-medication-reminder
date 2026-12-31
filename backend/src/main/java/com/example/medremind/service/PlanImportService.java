@@ -776,6 +776,22 @@ public class PlanImportService {
     private List<Map<String,Object>> fields(List<Map<String,Object>> rows,String... names) {
         return rows.stream().map(row->{ Map<String,Object> value=new LinkedHashMap<>(); for(String name:names) value.put(name,row.get(name)); return value; }).toList();
     }
+    public record PendingInvitation(String id, String code, String providerName, boolean change,
+                                    LocalDateTime createdAt) { }
+
+    // 待办直接来自邀请表。通知隐藏后仍可进入原预览页，由预览、接收接口再次核对授权与目标档案。
+    public List<PendingInvitation> pendingInvitations(User user) {
+        return jdbc.query("""
+            SELECT id, invite_code, provider_name, base_plan_id, created_at
+              FROM plan_invitations
+             WHERE recipient_user_id=? AND delivery='AUTHORIZATION'
+               AND accepted_by IS NULL AND closed_status IS NULL AND expires_at>CURRENT_TIMESTAMP
+             ORDER BY created_at DESC, id DESC
+            """, (rs, i) -> new PendingInvitation(rs.getString("id"), rs.getString("invite_code"),
+                rs.getString("provider_name"), rs.getString("base_plan_id") != null,
+                rs.getObject("created_at", LocalDateTime.class)), user.getId());
+    }
+
     public List<Map<String,Object>> planCodes(User user) {
         var rows=jdbc.queryForList("SELECT id,invite_code AS `inviteCode`,code_type AS `codeType`,recipient_username AS `recipientUsername`,provider_name AS `providerName`,expires_at AS `expiresAt`,accepted_by IS NOT NULL AS accepted,created_at AS `createdAt`,plans_json AS `plansJson` FROM plan_invitations WHERE provider_user_id=? ORDER BY created_at DESC LIMIT 100",user.getId());
         var result=fields(rows,"id","inviteCode","codeType","recipientUsername","providerName","expiresAt","accepted","createdAt");

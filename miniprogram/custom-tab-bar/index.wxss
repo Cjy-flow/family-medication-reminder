@@ -28,7 +28,7 @@
 }
 
 .tabbar-item.is-active {
-  background: #e8f1fe;
+  background: #EAF2FE;
 }
 
 .tabbar-icon-wrap {
@@ -68,7 +68,7 @@
 }
 
 .is-active .tabbar-text {
-  color: #2f7bf6;
+  color: #2B7DE9;
   font-weight: 600;
 }
 

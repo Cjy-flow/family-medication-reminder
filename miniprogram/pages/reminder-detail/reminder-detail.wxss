@@ -1,5 +1,5 @@
 .detail-head {
-  background: linear-gradient(160deg, #2f7bf6 0%, #4a8af7 100%);
+  background: linear-gradient(160deg, #2B7DE9 0%, #5A97EC 100%);
   border-radius: 30rpx;
   padding: 34rpx 32rpx 40rpx;
   color: #ffffff;

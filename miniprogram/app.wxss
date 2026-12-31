@@ -90,8 +90,8 @@ page {
 }
 
 .tag--green {
-  background: #e8f1fe;
-  color: #2f7bf6;
+  background: #EAF2FE;
+  color: #2B7DE9;
 }
 
 .tag--orange {
@@ -132,13 +132,13 @@ page {
 }
 
 .btn--primary {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
 }
 
 .btn--ghost {
   background: #ffffff;
-  color: #2f7bf6;
+  color: #2B7DE9;
   border: 1rpx solid #cddffb;
 }
 
@@ -208,7 +208,7 @@ page {
 .care-ui .page .stock-row input { flex:1 1 145px; width:auto; text-align:left; }
 .care-ui .page .stock-row input { width:100%; min-width:120px; background:#eef4fa; }
 .care-ui .page .link,.care-ui .page .msg-mark,.care-ui .page .read-all,.care-ui .page .switch-btn {
-  display:inline-flex; align-items:center; min-height:48px; color:#2f7bf6; }
+  display:inline-flex; align-items:center; min-height:48px; color:#2B7DE9; }
 .care-ui .page .profile-name,.care-ui .page .pl-name,.care-ui .page .detail-name,.care-ui .page .detail-time,
 .care-ui .page .reminder-time,.care-ui .page .reminder-name,.care-ui .page .board-name,
 .care-ui .page .record-name,.care-ui .page .article-title,.care-ui .page .med-name {
@@ -234,10 +234,10 @@ page {
 .care-ui .page .tabs { height:auto; min-height:52px; flex-wrap:wrap; }
 .care-ui .page .pl-tabs { height:auto; min-height:58px; white-space:nowrap; }
 .care-ui .page .pl-tab { padding:10px 16px; }
-.care-ui .page .btn--primary { background:#2f7bf6; }
+.care-ui .page .btn--primary { background:#2B7DE9; }
 
 
-.care-ui .page .detail-head { background:linear-gradient(155deg,#3d8dff 0%,#2f7bf6 46%,#1f61d5 100%); }
+.care-ui .page .detail-head { background:linear-gradient(155deg,#5A97EC 0%,#2B7DE9 46%,#1E6FD8 100%); }
 .care-ui .page .detail-head .detail-dosage,.care-ui .page .detail-head .detail-date { color:#fff; }
 .care-ui .page .group { margin:0; }
 .care-ui .frow { flex-wrap:wrap; padding:12px; gap:6px; min-height:60px; height:auto; }

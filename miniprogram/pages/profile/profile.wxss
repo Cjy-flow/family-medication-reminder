@@ -1,7 +1,7 @@
 .me-card {
   display: flex;
   align-items: center;
-  background: linear-gradient(160deg, #4a94fd 0%, #2f7bf6 60%, #256edc 100%);
+  background: linear-gradient(160deg, #5A97EC 0%, #2B7DE9 60%, #1E6FD8 100%);
   border-radius: 30rpx;
   padding: 38rpx 32rpx;
   color: #ffffff;
@@ -115,7 +115,7 @@
 
 .profile-switch {
   font-size: 24rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .profile-stats {
@@ -136,7 +136,7 @@
 .stat-num {
   font-size: 40rpx;
   font-weight: 700;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .stat-label {
@@ -179,8 +179,8 @@
 }
 
 .menu-icon--mint {
-  background: #e8f1fe;
-  color: #2f7bf6;
+  background: #EAF2FE;
+  color: #2B7DE9;
 }
 
 .menu-icon--sand {
@@ -333,8 +333,8 @@
   line-height: 88rpx;
   padding: 0;
   border-radius: 16rpx;
-  background: #e8f1fe;
-  color: #2f7bf6;
+  background: #EAF2FE;
+  color: #2B7DE9;
   font-size: 24rpx;
   font-weight: 600;
 }
@@ -353,7 +353,7 @@
   height: 90rpx;
   line-height: 90rpx;
   border-radius: 18rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 29rpx;
   font-weight: 600;

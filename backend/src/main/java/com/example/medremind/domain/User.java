@@ -91,6 +91,16 @@ public class User {
     @Column(name = "real_name_attempts", nullable = false) private int realNameAttempts;
     @Column(name = "real_name_reason", length = 255) private String realNameReason;
 
+    @Column(name="account_birth",length=256) private String accountBirth;
+    @Column(name="birth_basis",length=20) private String birthBasis;
+    @Column(name="age_prompt",length=20) private String agePrompt;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public String getAccountBirth() { return accountBirth; }
+    public String getBirthBasis() { return birthBasis; }
+    public void recordBirth(String encrypted, String basis) { accountBirth=encrypted; birthBasis=basis; }
+    public String getAgePrompt() { return agePrompt; }
+    public void setAgePrompt(String prompt) { agePrompt=prompt; }
+
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
     public String getPhoneHash() { return phoneHash; }

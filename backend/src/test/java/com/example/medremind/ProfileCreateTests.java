@@ -48,7 +48,7 @@ class ProfileCreateTests {
 
     @BeforeEach void prepare() {
         Role role = roles.findById("USER").orElseGet(() -> roles.save(new Role("USER", "用户")));
-        owner = new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "本人");
+        owner = MemberFixture.adult(new User(UUID.randomUUID().toString(), "u_" + System.nanoTime(), "hash", "本人"));
         owner.addRole(role);
         users.save(owner);
     }
@@ -99,6 +99,18 @@ class ProfileCreateTests {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.dependentRelation").value(nullValue()));
         assertThat(stored("dependent_relation", lastId())).isNull();
+    }
+
+    @Test void adultCanManageSevenYearOldWithoutCreatingAnAccount() throws Exception {
+        int total=(int)users.count();
+        mvc.perform(post("/api/v1/medication-profiles").header("Authorization",bearer())
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("personName","模拟儿童","profileType","DEPENDENT",
+                "gender","MALE","creationReason","监护人代管模拟档案",
+                "birthDate",java.time.LocalDate.now().minusYears(7).toString(),"dependentRelation","SON",
+                "emergencyContactName","测试联系人","emergencyContactPhoneMasked",MemberFixture.phone()))))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.profileType").value("DEPENDENT"));
+        assertThat(users.count()).isEqualTo(total);
     }
 
     @Test void dependentCreatesWithRelation() throws Exception {
@@ -221,7 +233,7 @@ class ProfileCreateTests {
         assertThat(jdbc.queryForObject("SELECT form_cipher FROM medication_profile_drafts WHERE id=?", String.class, draftId))
             .startsWith("v1:").doesNotContain("长期用药记录");
 
-        User other = new User(UUID.randomUUID().toString(), "other_" + System.nanoTime(), "hash", "他人");
+        User other = MemberFixture.adult(new User(UUID.randomUUID().toString(), "other_" + System.nanoTime(), "hash", "他人"));
         other.addRole(roles.findById("USER").orElseThrow());
         String otherToken = "Bearer " + jwt.create(users.saveAndFlush(other));
         mvc.perform(get(path).header("Authorization", otherToken)).andExpect(status().isNotFound());

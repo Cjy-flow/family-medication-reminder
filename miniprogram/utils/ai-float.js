@@ -150,19 +150,24 @@ function geometry(scene) {
   let menu
   try { menu = wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect() } catch (_) {}
   const controls = menu && menu.bottom > 0 ? Math.max(status, menu.bottom) : status + 44
-  // 首页用自定义导航，fixed 从屏幕顶端起算。原生导航在模拟器中也可能报告
+  // 公告页也使用 NOTIFICATIONS 场景，仅消息列表有自定义导航。
+  const pages = scene === 'NOTIFICATIONS' && typeof getCurrentPages === 'function' ? getCurrentPages() : []
+  const page = pages[pages.length - 1]
+  const inbox = page && page.route === 'pages/notifications/notifications'
+  // 首页和消息列表的 fixed 从屏幕顶端起算。原生导航在模拟器中也可能报告
   // screenTop=0，优先用实际高度差，不能把软键盘占用的高度算进导航栏。
   const diff = screen - height
   const nav = Math.max(status + 44, controls + Math.max(0, (menu && menu.top || status) - status))
   const fallback = diff > 0 && diff <= nav + 24 ? diff : (status || menu ? nav : 0)
-  const origin = scene === 'HOME' ? 0 : (info.screenTop > 0 ? info.screenTop : fallback)
+  const origin = scene === 'HOME' || inbox ? 0 : (info.screenTop > 0 ? info.screenTop : fallback)
   // safeArea.bottom 是屏幕坐标。视口底部已经在安全区内时不能再扣一次。
   const inset = Number.isFinite(safe.bottom) ? Math.max(0, origin + height - safe.bottom) : 0
   const size = geo.ballSize(width)
   const top = tabBarTop(scene, width, height, inset)
   const minX = Math.max(0, safe.left || 0)
   const maxX = Math.max(minX, Math.min(width, safe.right || width) - size)
-  const minY = Math.max(0, controls - origin) + EDGE
+  const headerBottom = inbox ? ((page.data && page.data.navTop) || controls + 4) + (careMode.current().enabled ? 142 : 52) : controls
+  const minY = Math.max(0, headerBottom - origin) + EDGE
   const maxY = Math.max(minY, top - size - EDGE)
   const bounds = { care: careMode.current().enabled, width, height, minX, maxX, minY, maxY, tabBarTop: top, ballSize: size, gap: EDGE }
   // 未拖放时各页也共用相同的默认屏幕位置，底部留出操作按钮空间。

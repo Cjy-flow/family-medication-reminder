@@ -128,10 +128,10 @@ public class AiConversationService {
             } else {
                 context = AiAuthorizedContextRepository.isHistoryQuestion(question)
                     ? contextRepository.loadHistorical(user, requestedProfileId, question)
-                    : contextRepository.load(user.getId(), requestedProfileId);
+                    : contextRepository.load(user.getId(), requestedProfileId, question);
             }
         } catch (Exception e) {
-            log.error("检索授权数据失败 actor={}", user.getId(), e);
+            log.error("检索授权数据失败 type={}", e.getClass().getSimpleName());
             audit(user, "AI_ASK", null, "FAILED", Map.of("reason", "CONTEXT_ERROR"));
             return refusal("CONTEXT_ERROR", AiSafetyRules.PROMPT_FAILURE_TEXT);
         }
@@ -179,7 +179,7 @@ public class AiConversationService {
                 answer = emit == null ? provider.complete(system, prompt) : provider.stream(system, prompt, emit);
             }
         } catch (AiProvider.Unavailable e) {
-            log.warn("模型调用失败 actor={} 原因={}", user.getId(), e.getMessage());
+            log.warn("模型调用失败 actor={} 原因={}", user.getId(), e.getClass().getSimpleName());
             summary.put("reason", "MODEL_UNAVAILABLE");
             audit(user, "AI_ASK", summary.get("profileId") == null ? null : String.valueOf(summary.get("profileId")), "FAILED", summary);
             return refusal("MODEL_UNAVAILABLE", (image != null ? "图片问答" : "模型") + "暂时不可用，请稍后重试。本系统不会使用模型常识兜底作答。");
@@ -247,7 +247,9 @@ public class AiConversationService {
             toIso(rs.getTimestamp("created_at").toLocalDateTime()),
             rs.getInt("message_count"),
             rs.getString("title"),
-            rs.getTimestamp("pinned_at") != null), user.getId(), profileId, profileId);
+            rs.getTimestamp("pinned_at") != null), user.getId(), profileId, profileId)
+            .stream().filter(c -> profileId != null || c.profileId()==null ||
+                contextRepository.canConsult(user.getId(),c.profileId())).toList();
     }
 
     public AiDtos.ConversationDetail getConversation(User user, String conversationId, String profileId) {
@@ -264,6 +266,7 @@ public class AiConversationService {
             throw new BusinessException("CONVERSATION_NOT_FOUND", "对话不存在或无权查看", HttpStatus.NOT_FOUND);
         }
         Map<String, Object> conversation = conversations.get(0);
+        if (profileId==null) checkHistoryScope(user, java.util.Objects.toString(conversation.get("profile_id"),null));
         /*
          * 同一秒内必须有一个确定的次序，否则问答会前后颠倒。
          *

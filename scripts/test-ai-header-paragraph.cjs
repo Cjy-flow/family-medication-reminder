@@ -107,7 +107,7 @@ test('模板：左侧两道横杠打开历史、第二个新建对话用参考�
   assert.ok(wxml.includes('class="nav-btn speaker-btn'), '最右是喇叭按钮')
   assert.ok(/\.ic-speaker--on\s*\{[^}]*background-image/.test(wxss) && wxss.includes('data:image/svg+xml;base64,'), '喇叭图标内联 SVG')
   const blue = wxss.match(/\.ic-speaker--on\s*\{[^}]*base64,([A-Za-z0-9+/=]+)/)
-  assert.ok(blue && Buffer.from(blue[1], 'base64').toString('utf8').includes('#2f7bf6'), '开启时喇叭为系统主色蓝')
+  assert.ok(blue && Buffer.from(blue[1], 'base64').toString('utf8').includes('#2B7DE9'), '开启时喇叭为系统主色蓝')
   const gray = wxss.match(/\.ic-speaker--off\s*\{[^}]*base64,([A-Za-z0-9+/=]+)/)
   assert.ok(gray && Buffer.from(gray[1], 'base64').toString('utf8').includes('#aab0bc'), '关闭时喇叭为灰色')
   assert.ok(/\.ic-speaker--off::after\s*\{[^}]*rotate\(-45deg\)/.test(wxss), '关闭时加斜杠表示静音')

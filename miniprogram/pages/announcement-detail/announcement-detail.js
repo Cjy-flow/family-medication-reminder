@@ -46,6 +46,9 @@ require('../../utils/care-mode').register({
         notice: {
           title: item.title,
           timeText: (item.publishedAt || '').replace('T', ' ').slice(0, 16),
+          salutation: item.salutation || '',
+          signature: item.signature || '',
+          signDate: item.signDate || '',
           content: item.content
         }
       })

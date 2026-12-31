@@ -174,7 +174,8 @@ test('家人档案选择按授权与 ID，关闭提醒仍需家人确认，校�
   page.onStockInput(event('2', { field: 'packageCount' }))
   page.onExpiry(event('2029-02-03'))
   page.toggleStartReminder(event(false))
-  page.save()
+  api.checkPlanConflicts = async () => ({ conflicts: [], warnings: [] })
+  await page.save()
   assert.match(modals.at(-1).content, /确认接收后，只保存计划，暂不开启提醒/)
   assert.equal(page.data.sent, false)
 })
@@ -222,4 +223,63 @@ test('普通模式切回智能问答前可以取消，避免未保存表单丢�
   page.goChat()
   modals.pop().success({ confirm: true })
   assert.deepEqual(events, ['gochat'])
+})
+
+test('预选代管档案可更换，已存草稿换人先确认，预检失败保留表单并允许重试', async () => {
+  const {page,modals}=setup()
+  const writes=[]
+  Object.assign(api,{
+    listProfiles:async()=>[{id:'managed',profileType:'DEPENDENT',primaryContactUserId:'actor',personName:'合成甲'}],
+    getMe:async()=>({id:'actor'}),
+    listFamilyRelations:async()=>[{myRole:'CAREGIVER',status:'ACTIVE',profileId:'authorized',profileName:'合成乙',authorizations:['ADD_OTC_REMINDER']}],
+    createManualPlanDraft:async data=>{writes.push(data.profileId);return {id:'new-draft'}},
+    confirmPlanDraft:async(id,data)=>{writes.push([id,data.targetProfileId]);return {planIds:['created']}}
+  })
+  page.beginPublication({profileId:'managed'})
+  await page.profileRequest
+  page.selectRecipient(event(1))
+  assert.equal(page.data.targetManaged,false)
+  assert.equal(page.data.targetProfileId,'authorized')
+  fill(page)
+  page.onStockInput(event('12',{field:'packageSize'}))
+  page.onQuantityUnitChange(event(1))
+  page.onStockInput(event('2',{field:'packageCount'}))
+  page.onExpiry(event('2029-02-03'))
+  page.setData({draftId:'old',boundTargetId:'authorized',text:'原文',consent:true,filePath:'old-photo'})
+  page.selectRecipient(event(0))
+  modals.pop().success({confirm:false})
+  assert.equal(page.data.draftId,'old')
+  page.selectRecipient(event(0))
+  modals.pop().success({confirm:true})
+  assert.equal(page.data.targetManaged,true)
+  assert.equal(page.data.draftId,'')
+  assert.equal(page.data.filePath,'')
+  assert.equal(page.data.consent,false)
+  assert.ok(!page.data.candidates[0].medicineName)
+  assert.ok(!page.data.candidates[0].packageSize)
+  fill(page)
+  page.onStockInput(event('12',{field:'packageSize'}))
+  page.onQuantityUnitChange(event(1))
+  page.onStockInput(event('2',{field:'packageCount'}))
+  page.onExpiry(event('2029-02-03'))
+  api.checkPlanConflicts=async()=>{throw Object.assign(new Error(),{code:'NOT_FOUND',status:404})}
+  await page.save()
+  assert.match(page.data.draftFeedback,/冲突检查接口/)
+  assert.deepEqual(writes,[])
+  assert.equal(page.data.candidates[0].medicineName,'测试药品0')
+  api.checkPlanConflicts=async data=>{assert.equal(data.profileId,'managed');return {conflicts:[],warnings:[]}}
+  const check=page.save()
+  page.selectRecipient(event(1))
+  await check
+  await modals.pop().success({confirm:true})
+  assert.deepEqual(writes,['managed',['new-draft','managed']])
+  assert.equal(page.data.savedOpen,true)
+})
+test('替换计划锁定原档案，不允许切为本人或其他家人',()=>{
+  const {page}=setup()
+  page.setData({purpose:'family',targetProfileId:'old',replacement:{id:'old-plan'},careProfiles:[{id:'other'}]})
+  page.selectRecipient(event(0))
+  page.setPurpose(event(null,{mode:'own'}))
+  assert.equal(page.data.purpose,'family')
+  assert.equal(page.data.targetProfileId,'old')
 })

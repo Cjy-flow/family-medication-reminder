@@ -1,5 +1,6 @@
 const { important } = require('../../utils/care-notices')
 const announcementRead = require('../../utils/announcement-read')
+const badges = require('../../utils/inbox-badges')
 const api = require('../../utils/api')
 
 // 这些路径是 tabBar 页，必须用 switchTab 跳转；其它页面走 navigateTo
@@ -8,12 +9,10 @@ const TAB_PAGES = ['/pages/home/home', '/pages/reminders/reminders', '/pages/ai/
 require('../../utils/care-mode').register({
   onAssistantOpen: require('../../utils/ai-float').onAssistantOpen,
   data: {
+    navTop: 80,
     list: [],
-    announcements: [],
     unreadCount: 0,
     announcementUnread: 0,
-    totalUnread: 0,
-    noticeError: false,
     loading: true,
     loadError: false,
     busy: false,
@@ -23,13 +22,36 @@ require('../../utils/care-mode').register({
     selectableCount: 0,
     allSelected: false,
     hasSelectedRead: false,
-    hasSelectedUnread: false,
     showScrollTop: false,
     scrollTopMode: 'top'
   },
 
+  updateNavTop() {
+    let info = {}
+    let capsule
+    try { info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync() } catch (_) {}
+    try { capsule = wx.getMenuButtonBoundingClientRect() } catch (_) {}
+    // 自定义导航预留状态栏和微信胶囊，操作行放在胶囊下方。
+    const status = Math.max(info.statusBarHeight || 0, (info.safeArea || {}).top || 0)
+    const navTop = capsule && capsule.bottom > status ? capsule.bottom + 4 : status + 48
+    if (navTop !== this.data.navTop) this.setData({ navTop })
+  },
+
+  onResize() { this.updateNavTop() },
+
+  goBack() {
+    if (getCurrentPages().length > 1) wx.navigateBack()
+    else wx.switchTab({ url: '/pages/home/home' })
+  },
+
   onShow() {
+    this.updateNavTop()
     this.openingAnnouncement = false
+    const owner = announcementRead.accountId()
+    if (this.owner && owner !== this.owner) {
+      this.setData({ list: [], managing: false, busy: false, unreadCount: 0, announcementUnread: 0, ...selectionState({}, []) })
+    }
+    this.owner = owner
     // 每次进入都重新取一次列表：从提醒详情返回后已读状态要跟服务端一致
     this.load()
     this.loadAnnouncements()
@@ -40,6 +62,9 @@ require('../../utils/care-mode').register({
   },
 
   onUnload() {
+    this.disposed = true
+    this.loadSeq++
+    this.noticeSeq++
     this.scrollAnimating = false
     this.currentScrollTop = 0
   },
@@ -53,7 +78,7 @@ require('../../utils/care-mode').register({
   },
 
   syncScrollTopButton(scrollTop) {
-    const total = (this.data.list || []).length + (this.data.announcements || []).length
+    const total = this.data.list.length
     if (this.data.managing || total < 5) {
       if (this.data.showScrollTop) this.setData({ showScrollTop: false })
       return
@@ -80,7 +105,7 @@ require('../../utils/care-mode').register({
 
   scrollToTop() {
     if (this.data.managing) return
-    const total = (this.data.list || []).length + (this.data.announcements || []).length
+    const total = this.data.list.length
     if (total < 5) return
     const from = Math.max(0, Number(this.currentScrollTop) || 0)
     if (from <= 0) return
@@ -132,37 +157,36 @@ require('../../utils/care-mode').register({
     Promise.all([this.load(), this.loadAnnouncements()]).then(() => wx.stopPullDownRefresh())
   },
 
-  load() {
-    this.setData({ loading: true, loadError: false })
-    return api.getNotifications()
-      .then((page) => {
-        const raw = page && Array.isArray(page.items)
-          ? page.items
-          : (Array.isArray(page) ? page : [])
-        const list = raw.map((item) => Object.assign({}, item, {
-          selKey: 'm:' + item.id,
-          priority: important(item),
-          timeText: formatTime(item.createdAt),
-          unread: !item.read,
-          // 照护申请这类消息点开就能办，给出可操作的提示，避免用户以为只是通知
-          actionText: item.link && String(item.link).indexOf('/pages/family/family') === 0 ? '去处理 ›' : ''
-        }))
-        const unreadCount = page && typeof page.unreadCount === 'number'
-          ? page.unreadCount
-          : list.filter((item) => item.unread).length
-        const priorityOrder = list.map((_, i) => i).sort((a, b) => Number(list[b].priority) - Number(list[a].priority) || a - b)
-        const next = {
-          originalOrder: list.map((_, i) => i), priorityOrder, list, unreadCount, loading: false, loadError: false,
-          totalUnread: unreadCount + (this.data.announcementUnread || 0),
-          ...selectionState(this.data.managing ? this.data.selected : {}, list, this.data.announcements)
-        }
-        this.setData(next)
-        this.syncScrollTopButton(this.currentScrollTop || 0)
-      })
-      .catch((err) => {
-        console.error('[消息中心] 加载失败', err)
-        this.setData({ loading: false, loadError: true })
-      })
+  applyList(list, unreadCount, selected) {
+    const originalOrder = list.map((_, i) => i)
+    const priorityOrder = originalOrder.slice().sort((a, b) => Number(list[b].priority) - Number(list[a].priority) || a - b)
+    this.setData({
+      originalOrder, priorityOrder, list, unreadCount, loading: false, loadError: false,
+      ...selectionState(this.data.managing ? selected : {}, list)
+    })
+    badges.publish(unreadCount, list.filter(item => item.priority).length)
+    this.syncScrollTopButton(this.currentScrollTop || 0)
+  },
+
+  async load(refreshAfterWrite = false) {
+    if (this.data.busy && refreshAfterWrite !== true) return
+    const seq = this.loadSeq = (this.loadSeq || 0) + 1
+    const owner = announcementRead.accountId()
+    if (!this.data.list.length && !refreshAfterWrite) this.setData({ loading: true, loadError: false })
+    try {
+      const page = await api.getNotifications()
+      if (seq !== this.loadSeq || owner !== announcementRead.accountId()) return
+      const rows = Array.isArray(page) ? page : page.items
+      const list = rows.map(item => ({
+        ...item, selKey: 'm:' + item.id, priority: important(item),
+        timeText: formatTime(item.createdAt), unread: !item.read,
+        actionText: /^\/pages\/(family|plan-code)\//.test(item.link || '') ? '去处理 ›' : ''
+      }))
+      this.applyList(list, Number.isInteger(page.unreadCount) ? page.unreadCount : list.filter(n => n.unread).length,
+        this.data.selected)
+    } catch {
+      if (seq === this.loadSeq) this.setData({ loading: false, loadError: true })
+    }
   },
 
   retry() {
@@ -170,173 +194,87 @@ require('../../utils/care-mode').register({
     this.loadAnnouncements()
   },
 
-  loadAnnouncements() {
+  async loadAnnouncements() {
     const seq = this.noticeSeq = (this.noticeSeq || 0) + 1
-    this.setData({ noticeError: false })
-    return api.getAnnouncements()
-      .then((rows) => {
-        if (seq !== this.noticeSeq) return
-        const announcements = announcementRead.withState(rows).map(item => ({
-          id: item.id,
-          selKey: 'a:' + item.id,
-          title: item.title,
-          timeText: formatTime(item.publishedAt),
-          unread: item.unread
-        }))
-        const announcementUnread = announcements.filter(item => item.unread).length
-        this.setData({
-          announcements, announcementUnread, noticeError: false,
-          totalUnread: (this.data.unreadCount || 0) + announcementUnread,
-          ...selectionState(this.data.managing ? this.data.selected : {}, this.data.list, announcements)
-        })
-        this.syncScrollTopButton(this.currentScrollTop || 0)
-      })
-      .catch((err) => {
-        console.error('[消息中心] 公告加载失败', err)
-        if (seq === this.noticeSeq) this.setData({
-          announcements: [], announcementUnread: 0, noticeError: true,
-          totalUnread: this.data.unreadCount || 0,
-          ...selectionState(this.data.managing ? this.data.selected : {}, this.data.list, [])
-        })
-      })
+    try {
+      const rows = await api.getAnnouncements()
+      if (seq === this.noticeSeq) this.setData({ announcementUnread: announcementRead.unreadCount(rows) })
+    } catch {
+      // 公告服务暂不可用时仍可管理个人消息，公告中心内提供重试。
+      if (seq === this.noticeSeq) this.setData({ announcementUnread: 0 })
+    }
   },
 
-  /* ---------- 消息管理：多选、全选、批量已读/未读 ---------- */
+  openAnnouncements() {
+    if (this.openingAnnouncement || this.data.managing) return
+    this.openingAnnouncement = true
+    wx.navigateTo({
+      url: '/pages/announcements/announcements',
+      fail: () => {
+        this.openingAnnouncement = false
+        wx.showToast({ title: '公告中心打开失败，请重试', icon: 'none' })
+      }
+    })
+  },
 
   enterManage() {
-    if (this.data.managing || (!this.data.list.length && !this.data.announcements.length)) return
+    if (this.data.busy || this.data.managing) return
     this.scrollAnimating = false
-    this.setData({
-      managing: true,
-      showScrollTop: false,
-      scrollTopMode: 'top',
-      ...selectionState({}, this.data.list, this.data.announcements)
-    })
+    this.setData({ managing: true, showScrollTop: false, scrollTopMode: 'top', ...selectionState({}, this.data.list) })
   },
 
   exitManage() {
-    if (this.data.busy || !this.data.managing) return
-    this.setData({
-      managing: false,
-      ...selectionState({}, this.data.list, this.data.announcements)
-    })
+    if (this.data.busy) return
+    this.setData({ managing: false, ...selectionState({}, this.data.list) })
     this.syncScrollTopButton(this.currentScrollTop || 0)
   },
 
-  toggleSelect(e) {
-    const key = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key
-    this.toggleKey(key)
-  },
-
   toggleKey(key) {
-    if (!this.data.managing || !key) return
-    const selected = Object.assign({}, this.data.selected)
-    if (selected[key]) delete selected[key]
-    else selected[key] = true
-    this.setData(selectionState(selected, this.data.list, this.data.announcements))
+    if (!this.data.managing || this.data.busy || !key) return
+    const selected = { ...this.data.selected, [key]: !this.data.selected[key] }
+    this.setData(selectionState(selected, this.data.list))
   },
 
   toggleSelectAll() {
-    if (!this.data.managing) return
+    if (!this.data.managing || this.data.busy) return
     const selected = {}
-    if (!this.data.allSelected) {
-      this.data.announcements.forEach(item => { if (item.id) selected[item.selKey || ('a:' + item.id)] = true })
-      this.data.list.forEach(item => { if (item.id) selected[item.selKey || ('m:' + item.id)] = true })
-    }
-    this.setData(selectionState(selected, this.data.list, this.data.announcements))
+    if (!this.data.allSelected) this.data.list.forEach(n => { selected[n.selKey] = true })
+    this.setData(selectionState(selected, this.data.list))
   },
 
-  selectedByState(state) {
-    const selected = this.data.selected || {}
-    const announcementIds = []
-    const messageIds = []
-    const match = (item) => state === 'unread' ? !!item.unread : !item.unread
-    this.data.announcements.forEach((item) => {
-      if (item && item.id && selected[item.selKey || ('a:' + item.id)] && match(item)) announcementIds.push(item.id)
-    })
-    this.data.list.forEach((item) => {
-      if (item && item.id && selected[item.selKey || ('m:' + item.id)] && match(item)) messageIds.push(item.id)
-    })
-    return { announcementIds, messageIds }
+  markSelectedUnread() {
+    if (!this.data.managing || !this.data.hasSelectedRead) return
+    const ids = this.data.list.filter(n => this.data.selected[n.selKey]).map(n => n.id)
+    return this.mutate('unread', ids, '已标记未读')
   },
 
-  async markSelectedRead() {
-    if (this.data.busy || !this.data.hasSelectedUnread) return
-    const { announcementIds, messageIds } = this.selectedByState('unread')
-    if (!announcementIds.length && !messageIds.length) return
+  deleteSelected() {
+    if (this.data.busy || !this.data.managing || !this.data.selectedCount) return
+    const ids = this.data.list.filter(n => this.data.selected[n.selKey]).map(n => n.id)
+    this.loadSeq = (this.loadSeq || 0) + 1
+    const owner = announcementRead.accountId()
     this.setData({ busy: true })
-    try {
-      let unreadCount = this.data.unreadCount
-      if (messageIds.length) {
-        const res = await api.markNotificationsRead(messageIds)
-        const changed = messageIds.length
-        unreadCount = res && typeof res.unreadCount === 'number'
-          ? res.unreadCount
-          : Math.max(0, this.data.unreadCount - changed)
+    wx.showModal({
+      title: '确定删除选中的' + ids.length + '条消息？',
+      content: '仅移除这些消息。待处理的申请和计划仍可在「家庭照护」中查看，业务预警不受影响。',
+      confirmText: '删除', confirmColor: '#be303b',
+      success: result => {
+        if (this.disposed || owner !== announcementRead.accountId()) return
+        this.setData({ busy: false })
+        if (result.confirm) return this.mutate('delete', ids, '消息已删除')
+      },
+      fail: () => {
+        if (this.disposed || owner !== announcementRead.accountId()) return
+        this.setData({ busy: false })
+        wx.showToast({ title: '操作失败，请重试', icon: 'none' })
       }
-      if (announcementIds.length) announcementRead.markReadMany(announcementIds)
-      const messageSet = new Set(messageIds)
-      const announcementSet = new Set(announcementIds)
-      const list = this.data.list.map(n => messageSet.has(n.id)
-        ? Object.assign({}, n, { read: true, unread: false })
-        : n)
-      const announcements = this.data.announcements.map(n => announcementSet.has(n.id)
-        ? Object.assign({}, n, { unread: false })
-        : n)
-      const announcementUnread = announcements.filter(n => n.unread).length
-      this.setData({
-        list, unreadCount, announcements, announcementUnread,
-        totalUnread: unreadCount + announcementUnread, busy: false,
-        ...selectionState({}, list, announcements)
-      })
-      wx.showToast({ title: '已标为已读', icon: 'success' })
-    } catch (err) {
-      console.error('[消息中心] 批量标为已读失败', err)
-      this.setData({ busy: false })
-      wx.showToast({ title: '操作失败，请重试', icon: 'none' })
-    }
-  },
-
-  async markSelectedUnread() {
-    if (this.data.busy || !this.data.hasSelectedRead) return
-    const { announcementIds, messageIds } = this.selectedByState('read')
-    if (!announcementIds.length && !messageIds.length) return
-    this.setData({ busy: true })
-    try {
-      let unreadCount = this.data.unreadCount
-      if (messageIds.length) {
-        const res = await api.markNotificationsUnread(messageIds)
-        unreadCount = res && typeof res.unreadCount === 'number'
-          ? res.unreadCount
-          : this.data.unreadCount + messageIds.length
-      }
-      if (announcementIds.length) announcementRead.markUnreadMany(announcementIds)
-      const messageSet = new Set(messageIds)
-      const announcementSet = new Set(announcementIds)
-      const list = this.data.list.map(n => messageSet.has(n.id)
-        ? Object.assign({}, n, { read: false, unread: true })
-        : n)
-      const announcements = this.data.announcements.map(n => announcementSet.has(n.id)
-        ? Object.assign({}, n, { unread: true })
-        : n)
-      const announcementUnread = announcements.filter(n => n.unread).length
-      this.setData({
-        list, unreadCount, announcements, announcementUnread,
-        totalUnread: unreadCount + announcementUnread, busy: false,
-        ...selectionState({}, list, announcements)
-      })
-      wx.showToast({ title: '已标为未读', icon: 'success' })
-    } catch (err) {
-      console.error('[消息中心] 批量标为未读失败', err)
-      this.setData({ busy: false })
-      wx.showToast({ title: '操作失败，请重试', icon: 'none' })
-    }
+    })
   },
 
   /* ---------- 长按单条：弹出已读/未读切换 ---------- */
 
   longpressMessage(e) {
-    if (this.data.managing) return
+    if (this.data.busy || this.data.managing) return
     const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id
     const item = this.data.list.find((n) => n.id === id)
     if (!id || !item) return
@@ -345,7 +283,7 @@ require('../../utils/care-mode').register({
     const wasUnread = !!item.unread
     wx.showActionSheet({
       itemList: [wasUnread ? '标为已读' : '标为未读'],
-      itemColor: '#2f7bf6',
+      itemColor: '#2B7DE9',
       success: (res) => {
         if (!res || res.tapIndex !== 0) return
         if (wasUnread) this.markOne(id, true)
@@ -355,74 +293,9 @@ require('../../utils/care-mode').register({
     })
   },
 
-  longpressAnnouncement(e) {
-    if (this.data.managing) return
-    const id = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.id
-    const item = this.data.announcements.find((n) => n.id === id)
-    if (!id || !item) return
-    this.suppressTapUntil = Date.now() + 800
-    const wasUnread = !!item.unread
-    wx.showActionSheet({
-      itemList: [wasUnread ? '标为已读' : '标为未读'],
-      itemColor: '#2f7bf6',
-      success: (res) => {
-        if (!res || res.tapIndex !== 0) return
-        if (wasUnread) this.markAnnouncementRead(id, true)
-        else this.markAnnouncementUnread(id, true)
-      },
-      fail: () => {}
-    })
-  },
-
-  markAnnouncementRead(id, notify) {
-    if (!id) return
-    announcementRead.markRead(id)
-    this.applyAnnouncementState(id, false, notify)
-  },
-
-  markAnnouncementUnread(id, notify) {
-    if (!id) return
-    announcementRead.markUnread(id)
-    this.applyAnnouncementState(id, true, notify)
-  },
-
-  applyAnnouncementState(id, unread, notify) {
-    const announcements = this.data.announcements.map(item => item.id === id
-      ? Object.assign({}, item, { unread })
-      : item)
-    const announcementUnread = announcements.filter(item => item.unread).length
-    this.setData({
-      announcements, announcementUnread,
-      totalUnread: (this.data.unreadCount || 0) + announcementUnread,
-      ...selectionState(this.data.managing ? this.data.selected : {}, this.data.list, announcements)
-    })
-    if (notify) wx.showToast({ title: unread ? '已标为未读' : '已标为已读', icon: 'success' })
-  },
-
-  openAnnouncement(e) {
-    const id = e.currentTarget.dataset.id
-    if (this.data.managing) {
-      this.toggleKey(e.currentTarget.dataset.key || ('a:' + id))
-      return
-    }
-    if (this.suppressTapUntil && Date.now() < this.suppressTapUntil) {
-      this.suppressTapUntil = 0
-      return
-    }
-    if (!id || this.openingAnnouncement) return
-    this.openingAnnouncement = true
-    this.markAnnouncementRead(id, false)
-    wx.navigateTo({
-      url: '/pages/announcement-detail/announcement-detail?id=' + encodeURIComponent(id),
-      fail: () => {
-        this.openingAnnouncement = false
-        wx.showToast({ title: '公告打开失败，请重试', icon: 'none' })
-      }
-    })
-  },
-
   /** 点整条：管理模式下勾选，否则先标已读，再按 body/link 决定跳详情、弹正文还是什么都不做 */
   openDetail(e) {
+    if (this.data.busy) return
     const id = e.currentTarget.dataset.id
     if (this.data.managing) {
       this.toggleKey(e.currentTarget.dataset.key || ('m:' + id))
@@ -450,95 +323,59 @@ require('../../utils/care-mode').register({
   },
 
   markOne(id, notify) {
-    if (this.data.busy) return Promise.resolve()
-    const target = this.data.list.find((n) => n.id === id)
-    if (!target) return Promise.resolve()
-    this.setData({ busy: true })
-    return api.markNotificationRead(id)
-      .then((res) => {
-        const list = this.data.list.map((n) => n.id === id
-          ? Object.assign({}, n, { read: true, unread: false })
-          : n)
-        const unreadCount = res && typeof res.unreadCount === 'number'
-          ? res.unreadCount
-          : Math.max(0, this.data.unreadCount - 1)
-        this.setData({
-          list, unreadCount, busy: false,
-          totalUnread: unreadCount + (this.data.announcementUnread || 0),
-          ...selectionState(this.data.managing ? this.data.selected : {}, list, this.data.announcements)
-        })
-        if (notify) wx.showToast({ title: '已标为已读', icon: 'success' })
-      })
-      .catch((err) => {
-        console.error('[消息中心] 标记已读失败', err)
-        this.setData({ busy: false })
-        if (notify) wx.showToast({ title: '操作失败，请重试', icon: 'none' })
-      })
+    return this.mutate('read', [id], notify ? '已标为已读' : '')
   },
 
   markOneUnread(id, notify) {
-    if (this.data.busy) return Promise.resolve()
-    const target = this.data.list.find((n) => n.id === id)
-    if (!target || target.unread) return Promise.resolve()
-    this.setData({ busy: true })
-    return api.markNotificationsUnread([id])
-      .then((res) => {
-        const list = this.data.list.map((n) => n.id === id
-          ? Object.assign({}, n, { read: false, unread: true })
-          : n)
-        const unreadCount = res && typeof res.unreadCount === 'number'
-          ? res.unreadCount
-          : this.data.unreadCount + 1
-        this.setData({
-          list, unreadCount, busy: false,
-          totalUnread: unreadCount + (this.data.announcementUnread || 0),
-          ...selectionState(this.data.managing ? this.data.selected : {}, list, this.data.announcements)
-        })
-        if (notify) wx.showToast({ title: '已标为未读', icon: 'success' })
-      })
-      .catch((err) => {
-        console.error('[消息中心] 标记未读失败', err)
-        this.setData({ busy: false })
-        if (notify) wx.showToast({ title: '操作失败，请重试', icon: 'none' })
-      })
+    return this.mutate('unread', [id], notify ? '已标记未读' : '')
   },
 
-  async markAllRead() {
-    const hasMessages = this.data.unreadCount > 0
-    const hasAnnouncements = this.data.announcementUnread > 0
-    if (this.data.busy || (!hasMessages && !hasAnnouncements)) return
+  markAllRead() {
+    if (this.data.loading) return
+    if (!this.data.managing) return this.mutate('all', [], '全部消息已读')
+  },
+
+  async mutate(action, ids, title) {
+    if (this.data.busy || this.disposed || (action !== 'all' && !ids.length)) return
+    const owner = announcementRead.accountId()
+    if (this.owner && owner !== this.owner) return
+    this.loadSeq = (this.loadSeq || 0) + 1
     this.setData({ busy: true })
     try {
-      let list = this.data.list
-      let unreadCount = this.data.unreadCount
-      if (hasMessages) {
-        const res = await api.markAllNotificationsRead()
-        list = list.map((n) => Object.assign({}, n, { read: true, unread: false }))
-        unreadCount = res && typeof res.unreadCount === 'number' ? res.unreadCount : 0
+      const operations = {
+        read: () => api.markNotificationRead(ids[0]),
+        all: () => api.markAllNotificationsRead(),
+        unread: () => api.markNotificationsUnread(ids),
+        delete: () => api.deleteNotifications(ids)
       }
-      let announcements = this.data.announcements
-      let announcementUnread = this.data.announcementUnread
-      if (hasAnnouncements) {
-        announcementRead.markAllRead(announcements)
-        announcements = announcements.map((n) => Object.assign({}, n, { unread: false }))
-        announcementUnread = 0
-      }
-      this.setData({
-        list, unreadCount, announcements, announcementUnread,
-        totalUnread: unreadCount + announcementUnread, busy: false,
-        ...selectionState({}, list, announcements)
+      const response = await operations[action]()
+      if (this.disposed || owner !== announcementRead.accountId()) return
+      if (!response || !Number.isInteger(response.unreadCount)) throw new Error('缺少未读数')
+      const changed = new Set(ids)
+      const list = this.data.list.filter(n => action !== 'delete' || !changed.has(n.id)).map(n => {
+        if (action !== 'all' && !changed.has(n.id)) return n
+        const next = { ...n, read: action !== 'unread', unread: action === 'unread' }
+        next.priority = important(next)
+        return next
       })
-      wx.showToast({ title: '已全部标为已读', icon: 'success' })
-    } catch (err) {
-      console.error('[消息中心] 全部已读失败', err)
-      this.setData({ busy: false })
-      wx.showToast({ title: '操作失败，请重试', icon: 'none' })
+      // 写成功后立即同步角标。全读及删除再刷新，补齐服务端最新一页。
+      this.applyList(list, response.unreadCount, {})
+      if (title) wx.showToast({ title, icon: 'success' })
+      if (action === 'all' || action === 'delete') await this.load(true)
+    } catch {
+      if (!this.disposed && owner === announcementRead.accountId()) wx.showToast({ title: '操作失败，请重试', icon: 'none' })
+    } finally {
+      if (!this.disposed && owner === announcementRead.accountId()) this.setData({ busy: false, loading: false })
     }
   },
 
   /** 返回 true 表示已导航，false 交给调用方兜底（弹正文），避免点了没反应 */
   navigateByLink(link) {
     const path = String(link || '').trim()
+    if (path === '/guardian-consents') {
+      wx.navigateTo({ url: '/pages/age-protection/age-protection' })
+      return true
+    }
     if (path.indexOf('/pages/') === 0) {
       const target = path.split('?')[0]
       const url = TAB_PAGES.indexOf(target) >= 0 ? 'switchTab' : 'navigateTo'
@@ -564,34 +401,14 @@ require('../../utils/care-mode').register({
   }
 })
 
-function selectionState(selected, list, announcements) {
-  const chosen = selected || {}
+function selectionState(selected, list) {
   const clean = {}
-  let selectedCount = 0
-  let hasSelectedRead = false
-  let hasSelectedUnread = false
-  const collect = (items, prefix) => {
-    (Array.isArray(items) ? items : []).forEach((item) => {
-      if (!item || !item.id) return
-      const key = item.selKey || (prefix + item.id)
-      if (!chosen[key]) return
-      clean[key] = true
-      selectedCount++
-      if (item.unread) hasSelectedUnread = true
-      else hasSelectedRead = true
-    })
-  }
-  collect(announcements, 'a:')
-  collect(list, 'm:')
-  const selectableCount = (Array.isArray(announcements) ? announcements.length : 0)
-    + (Array.isArray(list) ? list.length : 0)
+  const rows = list.filter(item => selected[item.selKey])
+  rows.forEach(item => { clean[item.selKey] = true })
   return {
-    selected: clean,
-    selectedCount,
-    selectableCount,
-    allSelected: selectableCount > 0 && selectedCount === selectableCount,
-    hasSelectedRead,
-    hasSelectedUnread
+    selected: clean, selectedCount: rows.length, selectableCount: list.length,
+    allSelected: list.length > 0 && rows.length === list.length,
+    hasSelectedRead: rows.some(item => !item.unread)
   }
 }
 

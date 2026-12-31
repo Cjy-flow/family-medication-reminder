@@ -40,9 +40,20 @@ class DemoModeGuardTest {
     }
 
     @Test
+    void prodRejectsMissingOrSharedKeys() {
+        MockEnvironment env = new MockEnvironment();
+        assertThrows(IllegalStateException.class,
+            () -> new DemoModeGuard(env, "prod", "gateway", "gateway", "wx-app", "wx-secret"));
+        env.withProperty("app.crypto.key", "a".repeat(32)).withProperty("JWT_SECRET", "a".repeat(32));
+        assertThrows(IllegalStateException.class,
+            () -> new DemoModeGuard(env, "prod", "gateway", "gateway", "wx-app", "wx-secret"));
+    }
+
+    @Test
     void prodAcceptsFullyConfiguredRealProviders() {
         DemoModeGuard guard = assertDoesNotThrow(
-            () -> new DemoModeGuard(new MockEnvironment(), "prod", "gateway", "gateway", "wx-app", "wx-secret"));
+            () -> new DemoModeGuard(new MockEnvironment().withProperty("app.crypto.key", "a".repeat(32))
+                .withProperty("JWT_SECRET", "b".repeat(32)), "prod", "gateway", "gateway", "wx-app", "wx-secret"));
 
         assertTrue(guard.isProduction());
     }

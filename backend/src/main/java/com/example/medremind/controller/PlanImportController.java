@@ -59,6 +59,11 @@ public class PlanImportController {
                                        @Valid @RequestBody EndRequest req) { return service.end(user,id,req,true); }
     @GetMapping("/plan-codes")
     public List<Map<String,Object>> planCodes(@AuthenticationPrincipal User user) { return service.planCodes(user); }
+    @GetMapping("/plan-invitations/pending")
+    public List<PlanImportService.PendingInvitation> pending(@AuthenticationPrincipal User user) {
+        return service.pendingInvitations(user);
+    }
+
     @GetMapping("/plan-invitations/{code}")
     public Map<String,Object> preview(@AuthenticationPrincipal User user,@PathVariable String code) { return service.preview(user,code); }
     @PostMapping("/plan-invitations/{code}/reject")

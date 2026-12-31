@@ -1,6 +1,8 @@
 package com.example.medremind.controller;
 
 import com.example.medremind.domain.User;
+import com.example.medremind.domain.RevokedLoginSession;
+import com.example.medremind.repository.RevokedSessionRepository;
 import com.example.medremind.dto.AuthDtos.*;
 import com.example.medremind.dto.ProfileDtos;
 import com.example.medremind.service.AuthService;
@@ -20,7 +22,10 @@ public class AuthController {
     private final AuthService auth;
     private final MedicationProfileService profiles;
     private final PasswordResetService passwordResets;
-    public AuthController(AuthService auth, MedicationProfileService profiles, PasswordResetService passwordResets) {
+    private final RevokedSessionRepository revoked;
+    public AuthController(AuthService auth, MedicationProfileService profiles, PasswordResetService passwordResets,
+                          RevokedSessionRepository revoked) {
+        this.revoked = revoked;
         this.auth = auth; this.profiles = profiles; this.passwordResets = passwordResets;
     }
     @PostMapping("/auth/admin/login") public TokenResponse adminLogin(@Valid @RequestBody AdminLoginRequest req) { return auth.adminLogin(req); }
@@ -43,16 +48,16 @@ public class AuthController {
         return auth.sendSmsCode(req);
     }
 
-    /** 手机号 + 验证码登录；号码未注册时自动创建账号 */
+    /** 手机号 + 验证码登录；号码未注册时仅发放短时注册凭证 */
     @PostMapping("/auth/login/phone")
-    public TokenResponse loginByPhone(@Valid @RequestBody PhoneLoginRequest req) {
+    public Object loginByPhone(@Valid @RequestBody PhoneLoginRequest req) {
         return auth.loginBySms(req);
     }
 
     /** 手机号 + 验证码注册；已注册返回 409，引导用户直接登录 */
     @PostMapping("/auth/register/phone")
-    public ResponseEntity<TokenResponse> registerByPhone(@Valid @RequestBody PhoneRegisterRequest req) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(auth.registerBySms(req));
+    public ResponseEntity<Object> registerByPhone(@Valid @RequestBody PhoneRegisterRequest req) {
+        return ResponseEntity.ok(auth.registerBySms(req));
     }
 
     /**
@@ -64,7 +69,7 @@ public class AuthController {
         return auth.wechatLogin(req);
     }
 
-    /** 微信登录后绑定手机号并登录 */
+    /** 历史微信绑号只允许关联已完成注册的账号 */
     @PostMapping("/auth/wechat/bind-phone")
     public TokenResponse bindWechatPhone(@Valid @RequestBody WechatBindPhoneRequest req) {
         return auth.bindWechatPhone(req);
@@ -109,7 +114,15 @@ public class AuthController {
         return auth.submitRealName(user, req);
     }
 
-    @PostMapping("/auth/logout") @ResponseStatus(HttpStatus.NO_CONTENT) public void logout() { /* 第二阶段刷新令牌撤销表启用后实现 */ }
+    @PostMapping("/auth/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @org.springframework.transaction.annotation.Transactional
+    public void logout(Authentication authentication) {
+        if (authentication != null && authentication.getDetails() instanceof SessionDetails session) {
+            revoked.deleteByExpiresAtBefore(java.time.LocalDateTime.now(java.time.ZoneOffset.UTC));
+            revoked.save(new RevokedLoginSession(session.digest(), session.expiresAt()));
+        }
+    }
     @GetMapping("/me") public CurrentUserResponse me(@AuthenticationPrincipal User user) { return auth.current(user); }
 
     @GetMapping("/me/account-closure")

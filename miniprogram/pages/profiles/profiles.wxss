@@ -18,7 +18,7 @@
   margin-right: 12rpx;
   font-size: 30rpx;
   line-height: 1.5;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .notice-text {
@@ -64,7 +64,7 @@
 }
 
 .member--active .member-avatar {
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   border-color: #c9dcff;
 }
@@ -91,7 +91,7 @@
 }
 
 .member--active .member-name {
-  color: #2f7bf6;
+  color: #2B7DE9;
   font-weight: 600;
 }
 
@@ -116,7 +116,7 @@
 
 .section-action {
   font-size: 24rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .section-action--divider {
@@ -152,7 +152,7 @@
 .chip--current {
   border: 1rpx solid #c9dcff;
   background: #f4f8ff;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 /* 分区 1：当前成员 */
@@ -175,7 +175,7 @@
   background: #eaf2ff;
   font-size: 34rpx;
   font-weight: 600;
-  color: #2f7bf6;
+  color: #2B7DE9;
 }
 
 .profile-name-row {
@@ -309,7 +309,7 @@
   border-radius: 8rpx;
   background: #f4f8ff;
   font-size: 23rpx;
-  color: #2f7bf6;
+  color: #2B7DE9;
   text-align: center;
 }
 
@@ -399,7 +399,7 @@
   justify-content: center;
   height: 92rpx;
   border-radius: 999rpx;
-  background: #2f7bf6;
+  background: #2B7DE9;
   color: #ffffff;
   font-size: 30rpx;
   font-weight: 600;

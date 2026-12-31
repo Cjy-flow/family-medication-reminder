@@ -24,7 +24,14 @@ const switchProfile = (profileId) =>
 /** scene 取 LOGIN | REGISTER | BIND；演示环境响应里会带 demoCode */
 const sendSmsCode = (phone, scene) =>
   request({ url: '/auth/sms/send', method: 'POST', data: { phone, scene }, auth: false, silent: true })
-/** 未注册手机号会自动创建账号；响应里的 newUser 用于提示"已为你创建账号" */
+// 新手机号只取得注册凭证，年龄与监护核验通过后才返回登录态。
+const agePost = (url, data, auth = true) => request({ url, method: 'POST', data, auth, silent: true, retryNetwork: false })
+const finishRegistration = data => agePost('/auth/registration/complete', data, false)
+const completeAge = data => agePost('/me/age', data)
+const ageGuidance = () => request({ url: '/me/age', silent: true })
+const acknowledgeAge = () => agePost('/me/age/acknowledge', {})
+const guardianConsents = () => request({ url: '/me/guardian-consents', silent: true })
+const decideConsent = (id, data) => agePost('/me/guardian-consents/' + encodeURIComponent(id), data)
 const loginByPhone = (data) => request({ url: '/auth/login/phone', method: 'POST', data, auth: false, silent: true })
 const loginByPhonePassword = (data) =>
   request({ url: '/auth/login/phone/password', method: 'POST', data, auth: false, silent: true })
@@ -112,13 +119,17 @@ const markNotificationsRead = (ids) =>
   request({ url: '/notifications/read', method: 'POST', data: { ids: ids || [] } })
 const markNotificationsUnread = (ids) =>
   request({ url: '/notifications/unread', method: 'POST', data: { ids: ids || [] } })
+const deleteNotifications = ids =>
+  request({ url: '/notifications/delete', method: 'POST', data: { ids } })
+const pendingPlanInvitations = () => request({ url: '/plan-invitations/pending', silent: true })
 const markAllNotificationsRead = () => request({ url: '/notifications/read-all', method: 'POST' })
 
 /* ---------- 提醒 ---------- */
-const listReminders = (status, profileId) => {
+const listReminders = (status, profileId, from) => {
   const query = []
   if (status) query.push('status=' + encodeURIComponent(status))
   if (profileId) query.push('profileId=' + encodeURIComponent(profileId))
+  if (from) query.push('from=' + encodeURIComponent(from))
   return request({ url: '/reminders' + (query.length ? '?' + query.join('&') : '') })
 }
 /** 单条提醒详情：历史 MISSED 剂次不在今日待办列表里，只能按 id 直达 */
@@ -222,6 +233,11 @@ const stopPlanReminder = (planId, profileId) =>
 /** profileId 必填；status 取 PLANS / ACTIVE / DISABLED / PAUSED / ENDED / STOPPED / DELETED */
 const planAction = (id, action, data) =>
   request({ url: '/reminders/plans/' + encodeURIComponent(id) + '/' + action, method: 'POST', data })
+const accountClosure = () => request({ url: '/me/account-closure', silent: true })
+const closeMembership = currentPassword => request({ url: '/me/close-account', method: 'POST', data: { currentPassword }, expectedStatus: 204, silent: true })
+const logoutSession = () => request({ url: '/auth/logout', method: 'POST', expectedStatus: 204, silent: true })
+const selfEditGrant = (relation, code, enabled) =>
+  request({ url: '/family/relations/' + encodeURIComponent(relation) + '/self-edit-permissions/' + code + '?enabled=' + enabled, method: 'PUT' })
 const planGrant = (relation, code, enabled) =>
   request({ url: '/family/relations/' + encodeURIComponent(relation) + '/plan-permissions/' + code + '?enabled=' + enabled, method: 'PUT' })
 
@@ -317,6 +333,7 @@ module.exports = {
   setPassword,
   switchProfile,
   sendSmsCode,
+  finishRegistration, completeAge, ageGuidance, acknowledgeAge, guardianConsents, decideConsent,
   loginByPhone,
   loginByPhonePassword,
   registerByPhone,
@@ -352,7 +369,12 @@ module.exports = {
   markNotificationsRead,
   markNotificationsUnread,
   markAllNotificationsRead,
+  deleteNotifications,
+  pendingPlanInvitations,
   listReminders,
+  listFamilyReminders: (from, through, profileId) => request({
+    url: '/reminders/family', silent: true, data: { from, ...(through ? { through } : {}), ...(profileId ? { profileId } : {}) }
+  }),
   getReminder,
   reminderAction,
   correctIntake,
@@ -376,7 +398,7 @@ module.exports = {
   resumePlan,
   enablePlan,
   stopPlanReminder,
-  planAction, planGrant,
+  planAction, planGrant, selfEditGrant, accountClosure, closeMembership, logoutSession,
   listPlanHistory,
   getPlanHistory,
   previewPlanCode,

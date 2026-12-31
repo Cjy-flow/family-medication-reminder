@@ -57,7 +57,7 @@ class PlanDraftAndPauseTests {
         jdbc.update("INSERT INTO medicines(id,generic_name,display_name,category_id,category_version,status,created_by) VALUES(?,?,?, ?,1,'PUBLISHED',?)",medicine,"测试药品"+medicine,"测试药品"+medicine,category,a.getId());
     }
     private User user() {
-        String id=UUID.randomUUID().toString();User u=new User(id,"test_"+id.substring(0,8),encoder.encode("TestPassword123"),"虚构测试用户");u.addRole(roles.findById("USER").orElseThrow());return users.saveAndFlush(u);
+        String id=UUID.randomUUID().toString();User u=MemberFixture.adult(new User(id,"test_"+id.substring(0,8),encoder.encode("TestPassword123"),"虚构测试用户"));u.addRole(roles.findById("USER").orElseThrow());return users.saveAndFlush(u);
     }
     private String profileOf(User user) {
         String id=UUID.randomUUID().toString();jdbc.update("INSERT INTO medication_profiles(id,owner_user_id,primary_contact_user_id,profile_type,display_name,status) VALUES(?,?,?,'SELF','虚构用药档案','ACTIVE')",id,user.getId(),user.getId());return id;

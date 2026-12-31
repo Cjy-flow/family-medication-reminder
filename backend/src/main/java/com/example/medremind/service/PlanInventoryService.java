@@ -36,12 +36,23 @@ public class PlanInventoryService {
     public record Issue(String kind, String title, String body, LocalDate firstShortDate,
                         BigDecimal amount, String unit) {}
 
-    public Plan lock(String planId) {
+    public Plan lock(String planId) { return readPlan(planId,true); }
+
+    public Forecast reportForecast(String planId, LocalDate today) {
+        Plan plan = readPlan(planId,false);
+        if (plan==null) return null;
+        var rows = readBoxes(plan,false);
+        if (rows.isEmpty() && plan.remaining!=null)
+            rows=List.of(new Box(plan.id,plan.remaining,plan.stockUnit,plan.expiry,false,plan.size,false));
+        return predict(plan,rows,today);
+    }
+
+    private Plan readPlan(String planId, boolean lock) {
         return jdbc.query("""
             SELECT p.*,m.display_name AS drug_name FROM medication_plans p
             JOIN medicines m ON m.id=p.medicine_id JOIN medication_profiles pr ON pr.id=p.profile_id
-            WHERE p.id=? AND p.care_pending=0 AND pr.status='ACTIVE' FOR UPDATE
-            """, (rs, n) -> new Plan(planId,rs.getString("profile_id"),rs.getString("medicine_id"),
+            WHERE p.id=? AND p.care_pending=0 AND pr.status='ACTIVE'
+            """ + (lock ? " FOR UPDATE" : ""), (rs, n) -> new Plan(planId,rs.getString("profile_id"),rs.getString("medicine_id"),
                 rs.getString("drug_name"),rs.getLong("stock_revision"),rs.getBigDecimal("remaining_quantity"),
                 rs.getString("quantity_unit"),rs.getObject("expiry_date",LocalDate.class),rs.getBigDecimal("package_size"),
                 rs.getBigDecimal("dose_amount"),rs.getString("dose_unit"),rs.getBigDecimal("stock_threshold"),
@@ -50,11 +61,13 @@ public class PlanInventoryService {
             .stream().findFirst().orElse(null);
     }
 
-    public List<Box> boxes(Plan p) {
+    public List<Box> boxes(Plan p) { return readBoxes(p,true); }
+
+    private List<Box> readBoxes(Plan p,boolean lock) {
         return jdbc.query("""
             SELECT id,quantity,unit,expiry_date,loose,package_size FROM plan_stock_boxes
-            WHERE plan_id=? AND medicine_id=? ORDER BY expiry_date,id FOR UPDATE
-            """, (rs,n) -> new Box(rs.getString(1),rs.getBigDecimal(2),rs.getString(3),
+            WHERE plan_id=? AND medicine_id=? ORDER BY expiry_date,id
+            """ + (lock ? " FOR UPDATE" : ""), (rs,n) -> new Box(rs.getString(1),rs.getBigDecimal(2),rs.getString(3),
             rs.getObject(4,LocalDate.class),rs.getBoolean(5),rs.getBigDecimal(6),rs.getBoolean(5)),p.id,p.medicine);
     }
 
@@ -220,7 +233,11 @@ public class PlanInventoryService {
         return used.signum()>0 ? used : null;
     }
 
-    public record Forecast(boolean known, BigDecimal usable, LocalDate first, BigDecimal gap, boolean expiryLimited) {}
+    public record Forecast(boolean known, BigDecimal usable, LocalDate first, BigDecimal gap, boolean expiryLimited, LocalDate exhaustedOn) {
+        Forecast(boolean known, BigDecimal usable, LocalDate first, BigDecimal gap, boolean expiryLimited) {
+            this(known,usable,first,gap,expiryLimited,null);
+        }
+    }
 
     /** 按时点模拟消耗，完全不写入药盒。有效期当天仍有效。 */
     public Forecast predict(Plan p, List<Box> rows, LocalDate today) {
@@ -248,7 +265,8 @@ public class PlanInventoryService {
             ORDER BY scheduled_at,id
             """,java.time.LocalDateTime.class,p.id);
         int index=0;
-        LocalDate first=null;
+        LocalDate first=null, exhausted=null;
+        BigDecimal unallocated=total;
         BigDecimal balance=ZERO, gap=ZERO;
         for (var time:times) {
             LocalDate day=time.toLocalDate().isBefore(today)?today:time.toLocalDate();
@@ -259,6 +277,8 @@ public class PlanInventoryService {
                 if (balance.signum()==0) balance=b.quantity;
                 BigDecimal take=balance.min(need);
                 need=need.subtract(take);
+                unallocated=unallocated.subtract(take);
+                if (take.signum()>0 && unallocated.signum()==0) exhausted=day;
                 balance=balance.subtract(take);
                 if (balance.signum()==0) index++;
             }
@@ -267,6 +287,6 @@ public class PlanInventoryService {
                 gap=gap.add(need);
             }
         }
-        return new Forecast(true,usable,first,gap,total.compareTo(p.dose.multiply(BigDecimal.valueOf(times.size())))>=0);
+        return new Forecast(true,usable,first,gap,total.compareTo(p.dose.multiply(BigDecimal.valueOf(times.size())))>=0,exhausted);
     }
 }

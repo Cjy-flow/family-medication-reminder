@@ -111,7 +111,7 @@
       <switch
         checked="{{settings.smsEnabled}}"
         disabled="{{!settings.smsConfigured || !settings.phoneVerified}}"
-        color="#2f7bf6"
+        color="#2B7DE9"
         bindchange="switchSms"
       />
     </view>

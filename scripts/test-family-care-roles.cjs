@@ -51,7 +51,7 @@ const CARED_ROW = {
   authorizations: ['VIEW_PROFILE', 'VIEW_REMINDERS', 'CONFIRM_MEDICATION']
 }
 
-test('照护人视角明确标注：我是照护人，对方是被照护人，三个开关展示在照护人账号', async () => {
+test('照护人视角明确标注：我是照护人，对方是被照护人，仅管理被照护人自行修改的例外', async () => {
   const p = page({ listFamilyRelations: async () => [CAREGIVER_ROW] })
   await p.load()
   const row = p.data.list[0]
@@ -59,10 +59,11 @@ test('照护人视角明确标注：我是照护人，对方是被照护人，�
   assert.equal(row.roleTag, '被照护人')
   assert.equal(row.roleLine, '照护人：王二蛋（我） · 被照护人：王二狗')
   assert.equal(row.showGrants, true)
-  assert.equal(row.grantConfirm, true)
+  assert.ok(!row.grants.some(g => g.code === 'CONFIRM_MEDICATION'))
+  assert.equal(row.grants.length, 8)
 })
 
-test('被照护人王二狗视角明确标注：对方是照护人、我是被照护人，且不渲染三个开关', async () => {
+test('被照护人王二狗视角明确标注角色，但不显示整组功能授权开关', async () => {
   const p = page({ listFamilyRelations: async () => [CARED_ROW] })
   await p.load()
   const row = p.data.list[0]
@@ -70,32 +71,44 @@ test('被照护人王二狗视角明确标注：对方是照护人、我是被�
   assert.equal(row.roleTag, '照护人')
   assert.equal(row.roleLine, '照护人：王二蛋 · 被照护人：王二狗（我）')
   assert.equal(row.showGrants, false)
-
-  // 模板层：三个 switch 只能出现在 showGrants（照护人本人）分支里，被照护人分支不再保留开关
-  assert.ok(!/myRole\s*===\s*'CARED'/.test(wxml), '被照护人视角不应再有开关分支')
-  const grantBlock = wxml.match(/<block wx:if="\{\{item\.showGrants\}\}">[\s\S]*?<\/block>/)
-  assert.ok(grantBlock, '应存在仅照护人可见的授权开关块')
-  assert.equal((grantBlock[0].match(/<switch /g) || []).length, 3, '三个开关都收在 showGrants 块内')
-  for (const label of ['我可以代记和补记服药', '我可以编辑、暂停或恢复我发送的计划', '我可以停止提醒或撤回我发送的计划']) {
-    assert.ok(grantBlock[0].includes(label), '开关文案应为照护人第一人称：' + label)
-  }
-  assert.ok(!grantBlock[0].includes('允许对方'), '关系卡授权开关旧文案「允许对方…」不应残留')
+  assert.deepEqual(row.grants, [])
+  assert.ok(wxml.includes('wx:if="{{item.showGrants}}"'))
+  assert.ok(wxml.includes('wx:for="{{item.grants}}"'))
+  assert.ok(!wxml.includes('授权这位照护人'), '被照护人账号不应再出现照护人授权标题')
   assert.ok(wxml.includes('{{item.roleLine}}'), '关系卡应展示照护方向说明')
   assert.ok(wxml.includes('{{item.roleTag}}'), '关系卡应展示角色标签')
 })
 
-test('照护人切换三项授权开关：请求成功并刷新列表', async () => {
-  const p = page({ listFamilyRelations: async () => [CAREGIVER_ROW] })
+test('照护人只能调用被照护人自修改例外接口，不能自行开启代记', async () => {
+  const data = structuredClone(CAREGIVER_ROW)
+  const calls = []
+  const p = page({ listFamilyRelations: async () => [data] })
+  await p.load()
+  api.selfEditGrant = async (id, code, enabled) => {
+    calls.push([id,code,enabled])
+    data.selfEditPermissions = [code]
+    return data
+  }
+  const toggle = code => p.togglePlanGrant({ currentTarget: { dataset: { id: data.id, code } }, detail: { value: true } })
+  await toggle('EDIT_PLAN_SCHEDULE')
+  await toggle('CONFIRM_MEDICATION')
+  assert.deepEqual(calls, [[data.id,'EDIT_PLAN_SCHEDULE',true]])
+  assert.ok(p.data.list[0].grants.find(g => g.code === 'EDIT_PLAN_SCHEDULE').enabled)
+})
+
+test('被照护人即使直接触发切换事件也不会调用授权接口', async () => {
+  const p = page({ listFamilyRelations: async () => [CARED_ROW] })
   await p.load()
   const calls = []
-  api.planGrant = async (id, code, enabled) => {
-    calls.push([id, code, enabled])
-    CAREGIVER_ROW.authorizations = CAREGIVER_ROW.authorizations.filter(c => c !== code).concat(enabled ? [code] : [])
-    return { id, authorizations: CAREGIVER_ROW.authorizations.slice() }
-  }
-  await p.togglePlanGrant({ currentTarget: { dataset: { id: 'rel-1', code: 'CONFIRM_MEDICATION' } }, detail: { value: false } })
-  assert.deepEqual(calls, [['rel-1', 'CONFIRM_MEDICATION', false]])
-  assert.equal(p.data.list[0].grantConfirm, false)
+  api.planGrant = async (...args) => { calls.push(['planGrant', ...args]) }
+  api.selfEditGrant = async (...args) => { calls.push(['selfEditGrant', ...args]) }
+  await p.togglePlanGrant({
+    currentTarget: { dataset: { id: CARED_ROW.id, code: 'EDIT_PLAN_SCHEDULE' } },
+    detail: { value: true }
+  })
+  assert.deepEqual(calls, [])
+  assert.equal(p.data.list[0].showGrants, false)
+  assert.deepEqual(p.data.list[0].grants, [])
 })
 
 test('被照护且计划执行中：页面按钮置灰并说明原因，点击不发申请', async () => {

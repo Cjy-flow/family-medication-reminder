@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS password_reset_requests (
 );
 CREATE TABLE IF NOT EXISTS user_notifications (
  id VARCHAR(36) PRIMARY KEY, user_id VARCHAR(36), category VARCHAR(32), title VARCHAR(120),
- body VARCHAR(1000), link VARCHAR(200), read_at TIMESTAMP,
+ body VARCHAR(1000), link VARCHAR(200), read_at TIMESTAMP, deleted_at TIMESTAMP,
  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS medicines (
@@ -123,6 +123,10 @@ ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS total_quantity DECIMAL(10,
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS remaining_quantity DECIMAL(10,2);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS quantity_unit VARCHAR(16);
 ALTER TABLE medication_plans ADD COLUMN IF NOT EXISTS expiry_date DATE;
+ALTER TABLE medicines ADD COLUMN IF NOT EXISTS trade_name VARCHAR(160);
+ALTER TABLE medicines ADD COLUMN IF NOT EXISTS dosage_form VARCHAR(64);
+ALTER TABLE medicines ADD COLUMN IF NOT EXISTS manufacturer VARCHAR(160);
+ALTER TABLE medicines ADD COLUMN IF NOT EXISTS approval_number VARCHAR(64);
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS generic_name VARCHAR(160);
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS display_name VARCHAR(160);
 ALTER TABLE medicines ADD COLUMN IF NOT EXISTS category_id VARCHAR(36);
@@ -134,6 +138,14 @@ ALTER TABLE medicine_categories ADD COLUMN IF NOT EXISTS category_type VARCHAR(3
 ALTER TABLE medicine_categories ADD COLUMN IF NOT EXISTS active_version INTEGER DEFAULT 1;
 ALTER TABLE medicine_categories ADD COLUMN IF NOT EXISTS status VARCHAR(24);
 -- 药品目录的 SELECT 会 LEFT JOIN 说明书取"最新已发布版本"；缺列会让 /api/v1/medicines 整页 500
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS ingredients VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS indications VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS dosage VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS contraindications VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS adverse_reactions VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS precautions VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS special_populations VARCHAR(65535);
+ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS interactions VARCHAR(65535);
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS medicine_id VARCHAR(36);
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS title VARCHAR(200);
 ALTER TABLE medicine_leaflets ADD COLUMN IF NOT EXISTS version_label VARCHAR_IGNORECASE(64);
@@ -354,6 +366,8 @@ ALTER TABLE medicine_category_versions ADD COLUMN IF NOT EXISTS effective_to TIM
 -- 站点公告：H2 用 CLOB 对应 MySQL 的 TEXT，其余列与线上一致。
 CREATE TABLE IF NOT EXISTS announcements (
  id VARCHAR(36) PRIMARY KEY,
+ salutation VARCHAR(200),
+ signature VARCHAR(200), sign_date VARCHAR(100),
  title VARCHAR(200) NOT NULL,
  content CLOB NOT NULL,
  status VARCHAR(16) NOT NULL DEFAULT 'PUBLISHED',
@@ -476,3 +490,42 @@ ALTER TABLE reminder_deliveries ADD COLUMN IF NOT EXISTS subscription_id CHAR(36
 CREATE UNIQUE INDEX IF NOT EXISTS uk_delivery_alert ON reminder_deliveries(user_id,alert_id,channel);
 CREATE INDEX IF NOT EXISTS idx_delivery_pending ON reminder_deliveries(channel,status,created_at);
 CREATE INDEX IF NOT EXISTS idx_dose_warning_time ON reminder_alerts(alert_type,dedupe_key,created_at);
+
+CREATE TABLE IF NOT EXISTS revoked_login_sessions (token_digest VARCHAR(64) PRIMARY KEY,expires_at TIMESTAMP NOT NULL);
+ALTER TABLE profile_medicines ADD COLUMN IF NOT EXISTS intended_population VARCHAR(160) NULL;
+ALTER TABLE profile_medicines ADD COLUMN IF NOT EXISTS usage_note VARCHAR(240) NULL;
+
+CREATE TABLE IF NOT EXISTS registration_sessions (
+ phone_hash VARCHAR(64) PRIMARY KEY,
+ ticket_hash VARCHAR(64) NOT NULL UNIQUE,
+ expires_at DATETIME NOT NULL,
+ phone_cipher VARCHAR(256) NOT NULL,
+ name_cipher VARCHAR(512) NULL,
+ birth_cipher VARCHAR(256) NULL,
+ identity_hash VARCHAR(64) NULL,
+ basis VARCHAR(20) NULL
+);
+CREATE INDEX IF NOT EXISTS idx_registration_expiry ON registration_sessions(expires_at);
+
+-- active_key 仅在有效流程中非空；终止后仍保留独立同意记录，不依赖通知或家庭授权。
+CREATE TABLE IF NOT EXISTS guardian_consents (
+ id VARCHAR(36) PRIMARY KEY,
+ subject_hash VARCHAR(64) NOT NULL,
+ active_key VARCHAR(64) UNIQUE,
+ child_id VARCHAR(36) NULL,
+ child_mask VARCHAR(32) NOT NULL,
+ birth_cipher VARCHAR(256) NOT NULL,
+ guardian_hash VARCHAR(64) NOT NULL,
+ guardian_id VARCHAR(36) NULL,
+ basis VARCHAR(20) NOT NULL,
+ consent_scope VARCHAR(100) NOT NULL,
+ state VARCHAR(20) NOT NULL,
+ requested_at DATETIME NOT NULL,
+ expires_at DATETIME NOT NULL,
+ decided_at DATETIME NULL,
+ activated_at DATETIME NULL,
+ withdrawn_at DATETIME NULL,
+ CHECK (state IN ('PENDING','APPROVED','REFUSED','WITHDRAWN','EXPIRED','ACTIVE'))
+);
+CREATE INDEX IF NOT EXISTS idx_guardian_queue ON guardian_consents(guardian_hash,state);
+CREATE INDEX IF NOT EXISTS idx_child_consent ON guardian_consents(child_id,state);

@@ -3,25 +3,31 @@
 <view class="{{careClass}}">
 <view class="page reminder-page">
   <!-- 当前档案概览 + 功能宫格：按参考图放在提醒页顶部，不遮挡底部标签栏 -->
+  <view class="range-bar">
+    <view class="range-chip {{!family ? 'range-chip--active' : ''}}" data-mode="single" bindtap="switchMode">单人提醒</view>
+    <view class="range-chip {{family ? 'range-chip--active' : ''}}" data-mode="family" bindtap="switchMode">全家提醒</view>
+  </view>
   <view class="board">
     <view class="board-head">
-      <text class="board-label">当前用药档案</text>
+      <text class="board-label">{{family ? '全家提醒' : '当前用药档案'}}</text>
       <view class="board-name-row">
         <text class="board-name">{{profileName}}</text>
-        <picker wx:if="{{options.length}}" range="{{options}}" range-key="label" value="{{index}}" bindchange="chooseProfile"><view class="board-profile-btn">切换 ›</view></picker>
+        <picker wx:if="{{family}}" range="{{filters}}" range-key="label" value="{{filterIndex}}" bindchange="selectMember"><view class="board-profile-btn">筛选成员 ›</view></picker>
+        <picker wx:elif="{{options.length}}" range="{{options}}" range-key="label" value="{{index}}" bindchange="chooseProfile"><view class="board-profile-btn">切换 ›</view></picker>
         <view wx:else class="board-profile-btn" data-key="profiles" bindtap="onShortcut">档案管理 ›</view>
       </view>
       <text wx:if="{{profileBadge}}" class="board-role">{{profileBadge}}</text>
       <text wx:if="{{firstAt}}">计划已启用，首次提醒：{{firstAt}}</text>
       <text wx:if="{{error}}">{{error}}</text>
+      <view wx:if="{{range !== 'TODAY'}}" class="board-stats">今日待服药 {{pendingToday}} 条 · 今日共 {{totalToday}} 条</view>
       <view class="board-stats">
-        <text>今日待服药 <text class="board-num">{{pendingToday}}</text> 条</text>
-        <text class="board-stats-gap">今日共 <text class="board-num">{{totalToday}}</text> 条</text>
+        <text>{{rangeLabel}}待服药 <text class="board-num">{{pendingCount}}</text> 条</text>
+        <text class="board-stats-gap">{{rangeLabel}}共 <text class="board-num">{{totalCount}}</text> 条</text>
       </view>
     </view>
 
-    <button wx:if="{{care.enabled}}" class="more-tools" bindtap="toggleTools">{{toolsOpen ? '收起更多' : '更多 · 计划和提醒设置'}}</button>
-    <view wx:if="{{!care.enabled || toolsOpen}}" class="grid">
+    <button wx:if="{{!family && care.enabled}}" class="more-tools" bindtap="toggleTools">{{toolsOpen ? '收起更多' : '更多 · 计划和提醒设置'}}</button>
+    <view wx:if="{{!family && (!care.enabled || toolsOpen)}}" class="grid">
       <view
         wx:for="{{shortcuts}}"
         wx:key="key"
@@ -52,6 +58,18 @@
     </view>
   </view>
 
+  <!-- 时间范围：今日 / 近7天 / 本月 / 全部，切换后顶部统计与列表同步过滤 -->
+  <view class="range-bar">
+    <view
+      wx:for="{{ranges}}"
+      wx:key="key"
+      class="range-chip {{range === item.key ? 'range-chip--active' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="switchRange"
+    >{{item.label}}</view>
+  </view>
+
+  <picker mode="date" value="{{day}}" bindchange="selectDay"><view class="sort-btn">{{day || '指定日期'}} ›</view></picker>
   <view class="tabs">
     <view
       wx:for="{{tabs}}"
@@ -69,6 +87,9 @@
 
   <block wx:elif="{{list.length}}">
     <block wx:for="{{list}}" wx:key="id">
+      <view wx:if="{{family && item.showMember}}" class="section-head" data-id="{{item.profileId}}" bindtap="openMember">
+        <text class="section-caption">{{item.profileName}} ›</text><text>待服药 {{item.memberPending}} 条</text>
+      </view>
       <view class="date-head" wx:if="{{item.showDate}}">
         <text>{{item.date}}</text>
         <text class="date-week">{{item.weekday}}</text>
@@ -91,11 +112,11 @@
             <text>{{item.sourceLabel || '用药计划'}}</text>
           </view>
           <button
-            wx:if="{{(item.status === 'PENDING' || item.status === 'POSTPONED') && item.canConfirm}}"
+            wx:if="{{(item.status === 'PENDING' || item.status === 'MISSED') && item.canConfirm}}"
             class="mini-btn"
             data-item="{{item}}"
             catchtap="quickTake"
-          >确认服药</button>
+          >{{item.status === 'MISSED' ? '补记服药' : '确认服药'}}</button>
         </view>
       </view>
     </block>
@@ -104,6 +125,6 @@
   <view wx:else class="empty">这个分类下还没有记录</view>
 </view>
 
-<ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="REMINDERS" profile-id="{{profileId || ''}}"
+<ai-float-ball wx:if="{{!family && profileId}}" care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="REMINDERS" profile-id="{{profileId || ''}}"
   profile-name="{{profileName}}" />
 </view>

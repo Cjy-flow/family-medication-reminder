@@ -168,7 +168,7 @@ require('../../utils/care-mode').register({
 
     wx.showModal({
       title: copy.title,
-      content: copy.content,
+      content: [item.profileName, item.medicineName, copy.content].filter(Boolean).join(' · '),
       confirmText: copy.ok,
       success: (res) => {
         if (!res.confirm || this.data.busy || this.data.item !== item) return

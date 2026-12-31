@@ -1,3 +1,19 @@
+<wxs module="draftReview">
+function hasContent(candidates) {
+  if (!candidates || !candidates.length) return false
+  for (var i = 0; i < candidates.length; i++) {
+    var item = candidates[i] || {}
+    if (item.medicineId || item.medicineName || item.dosageText || item.doseAmount || item.timing ||
+        (item.slots && item.slots.length) || item.startDate || item.durationDays ||
+        item.intervalDays || item.packageSize || item.packageCount || item.quantityUnit || item.expiryDate) {
+      return true
+    }
+  }
+  return false
+}
+module.exports = { hasContent: hasContent }
+</wxs>
+
 <view class="pa {{careFont}} {{standalone ? 'standalone' : 'tab-host'}}">
   <view wx:if="{{!standalone}}" class="pa-head">
     <view class="pa-tabs">
@@ -90,18 +106,23 @@
           <view class="profile-empty" wx:elif="{{profilesError}}" bindtap="loadProfiles">档案加载失败，点此重试 ›</view>
           <block wx:elif="{{purpose === 'own'}}">
             <view wx:if="{{!profiles.length}}" class="profile-empty" bindtap="createProfile">还没有本人档案，去创建 ›</view>
-            <picker class="recipient-picker" wx:elif="{{profiles.length > 1 && !draftId}}" range="{{profiles}}" range-key="label" value="{{ownIndex}}" bindchange="selectRecipient">
+            <picker class="recipient-picker" wx:elif="{{profiles.length > 1}}" range="{{profiles}}" range-key="label" value="{{ownIndex}}" bindchange="selectRecipient">
               <view class="select">{{ownLabel || '请选择本人档案'}}</view>
             </picker>
             <view wx:else class="recipient-name">{{ownLabel || '当前档案不可用，请重新选择'}}</view>
           </block>
           <block wx:else>
             <view wx:if="{{familyError}}" class="profile-empty" bindtap="loadProfiles">家人授权未加载完整，点此重试 ›</view>
-            <view wx:if="{{boundTargetId}}" class="recipient-name">{{familyLabel || '当前档案不可用，请检查授权'}}</view>
-            <picker class="recipient-picker" wx:elif="{{careProfiles.length}}" range="{{careProfiles}}" range-key="option" value="{{familyIndex}}" bindchange="selectRecipient">
-              <view class="select">{{familyLabel || '请选择家人档案'}}</view>
+            <view wx:if="{{replacement}}" class="recipient-name">{{familyLabel || '当前档案不可用，请检查授权'}}</view>
+            <picker class="recipient-picker" wx:elif="{{careProfiles.length}}" disabled="{{busy || scanBusy || recording || transcribing}}" range="{{careProfiles}}" range-key="option" value="{{familyIndex}}" bindchange="selectRecipient">
+              <view class="select"><text style="flex:1">{{familyLabel || '请选择家人档案'}}</text><text class="recipient-name">{{familyLabel ? '更换' : '选择'}}</text></view>
             </picker>
             <view wx:elif="{{!familyError}}" class="profile-empty" bindtap="goFamilyAuth">暂无可代录档案，去家庭照护 ›</view>
+            <view wx:if="{{replacement}}" class="field-hint">替换计划时用药人固定，换人请另建计划。</view>
+            <view wx:elif="{{careProfiles.length <= 1}}" class="med-tools">
+              <text class="med-tool" bindtap="createProfile">添加家人档案</text>
+              <text class="med-tool" bindtap="goFamilyAuth">查看照护授权</text>
+            </view>
             <text wx:if="{{targetProfileName}}" class="field-hint">{{targetManaged ? '保存在这份档案中，由你管理。' : '发给家人确认，接收后才生效。'}}</text>
           </block>
         </view>
@@ -311,16 +332,18 @@
           <text class="field-hint" wx:if="{{purpose === 'family' && !targetManaged}}">{{startReminder ? '对方确认接收并同意开启后，按所选时间提醒对方。' : '对方确认接收后只保存计划，暂不提醒。'}}</text>
           <text class="field-hint" wx:else>{{startReminder ? (purpose === 'family' ? '由你接收提醒并记录，不发送给家人。' : '保存后，按所选时间提醒你。') : '只保存计划，可稍后在计划列表开启提醒。'}}</text>
           <text class="warning" wx:if="{{replacement}}">将替换「{{replacement.label}}」。对方确认前原计划继续执行。</text>
-          <view class="summary">
-            <text class="card-title">核对计划</text>
-            <text class="field-hint">{{purpose === 'family' ? (familyLabel || '请选择家人档案') : (ownLabel || '请选择本人档案')}} · 共 {{candidates.length}} 种药品</text>
-            <view wx:for="{{candidates}}" wx:key="key" class="summary-item" data-index="{{index}}" bindtap="locateMedicine">
-              <view class="field-head"><text>{{item.medicineName || '药品 ' + (index + 1)}}</text><text class="link">修改 ›</text></view>
-              <text class="field-hint">{{item.dosageText || '待填写用量'}}</text>
-              <text class="field-hint">{{item.startDate || '待选日期'}}{{item.endDate ? ' 至 ' + item.endDate : ''}} · {{frequencies[item.frequencyIndex]}} · {{item.timesText || '待选时间'}}</text>
+          <block wx:if="{{draftReview.hasContent(candidates)}}">
+            <view class="summary">
+              <text class="card-title">核对计划</text>
+              <text class="field-hint">{{purpose === 'family' ? (familyLabel || '请选择家人档案') : (ownLabel || '请选择本人档案')}} · 共 {{candidates.length}} 种药品</text>
+              <view wx:for="{{candidates}}" wx:key="key" class="summary-item" data-index="{{index}}" bindtap="locateMedicine">
+                <view class="field-head"><text>{{item.medicineName || '药品 ' + (index + 1)}}</text><text class="link">修改 ›</text></view>
+                <text class="field-hint">{{item.dosageText || '待填写用量'}}</text>
+                <text class="field-hint">{{item.startDate || '待选日期'}}{{item.endDate ? ' 至 ' + item.endDate : ''}} · {{frequencies[item.frequencyIndex]}} · {{item.timesText || '待选时间'}}</text>
+              </view>
             </view>
-          </view>
-          <text class="field-hint">请对照原始资料确认药名、用量和时间。</text>
+            <text class="field-hint">请对照原始资料确认药名、用量和时间。</text>
+          </block>
         </view>
         <text id="draft-result" wx:if="{{draftFeedback}}" class="draft-feedback {{draftFailed ? 'draft-feedback--failed' : ''}}">{{draftFeedback}}</text>
       </block>

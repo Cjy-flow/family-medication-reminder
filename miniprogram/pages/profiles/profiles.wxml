@@ -18,6 +18,19 @@
   <view wx:if="{{loading}}" class="empty">正在加载…</view>
 
   <block wx:elif="{{list.length}}">
+    <view class="card">
+      <input placeholder="搜索姓名或档案名" value="{{search}}" bindinput="filterMembers"/>
+      <scroll-view scroll-y style="max-height:420rpx">
+        <block wx:for="{{[personal, family]}}" wx:for-item="group" wx:key="index">
+          <view wx:if="{{group.length}}" class="section-title">{{index ? '家庭照护档案' : '本人用药档案'}}</view>
+          <view wx:for="{{group}}" wx:key="id" class="kv" data-item="{{item}}" bindtap="switchMember">
+            <view><view>{{item.memberLabel}}</view><text class="profile-sub">{{item.typeText}} · {{item.statusText}}</text></view>
+            <text class="chip {{item.isCurrent ? 'chip--current' : ''}}">{{item.isCurrent ? '正在查看' : '切换'}}</text>
+          </view>
+        </block>
+        <view wx:if="{{!personal.length && !family.length}}">未找到相关档案</view>
+      </scroll-view>
+    </view>
     <scroll-view class="member-strip" scroll-x enable-flex>
       <view class="member-list">
         <view
@@ -44,12 +57,13 @@
       <text class="section-name">家庭成员档案</text>
       <text class="section-action" bindtap="editProfile">编辑资料 ›</text>
     </view>
+    <view wx:if="{{current.canViewReminders}}" class="section-action" bindtap="viewReminders">查看该成员提醒 ›</view>
     <view class="card profile-card">
       <view class="profile-head">
         <view class="profile-avatar">{{current.avatarText}}</view>
         <view class="grow">
           <view class="profile-name-row">
-            <text class="profile-name">{{current.displayName}}</text>
+            <text class="profile-name">{{current.memberLabel}}</text>
             <text wx:if="{{current.isCurrent}}" class="chip chip--current">正在查看</text>
           </view>
           <text class="profile-sub">{{current.roleBadge}} · {{current.typeText}}{{current.ageText ? ' · ' + current.ageText : ''}}</text>
@@ -101,6 +115,8 @@
         >
           <view class="grow">
             <text class="med-name">{{item.displayName}}</text>
+            <text wx:if="{{item.intendedPopulation}}" class="med-meta">适用人群 · {{item.intendedPopulation}}</text>
+            <text wx:if="{{item.usageNote}}" class="med-meta">用法用量摘录 · {{item.usageNote}}</text>
             <text class="med-meta">{{item.spec || '规格未填'}}{{item.batchNo ? ' · 批号 ' + item.batchNo : ''}}</text>
           </view>
           <view class="med-right">
@@ -166,5 +182,5 @@
 </view>
 
 <ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="PROFILES" profile-id="{{current.id || ''}}"
-  profile-name="{{current.displayName}}" />
+  profile-name="{{current.memberLabel}}" />
 </view>

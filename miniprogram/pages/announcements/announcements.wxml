@@ -1,0 +1,24 @@
+<care-bar wx:if="{{care.enabled}}" prefs="{{care}}" />
+<care-read-dock wx:if="{{care.enabled}}" />
+<view class="{{careClass}}">
+  <view class="page">
+    <view wx:if="{{state === 'loading'}}" class="card status">正在加载公告…</view>
+    <view wx:elif="{{state === 'error'}}" class="card status">
+      公告加载失败，请检查网络后重试。
+      <button class="btn btn--primary retry" bindtap="loadAnnouncements">重新加载</button>
+    </view>
+    <view wx:elif="{{!announcements.length}}" class="card status">暂无公告</view>
+    <view wx:else>
+      <view wx:for="{{announcements}}" wx:key="id" class="card bulletin" hover-class="bulletin--pressed"
+            aria-role="button" data-id="{{item.id}}" bindtap="openAnnouncement" bindlongpress="longpressAnnouncement">
+        <view class="h2">{{item.title}}</view>
+        <view class="summary">{{item.summary}}</view>
+        <view class="between meta">
+          <text>{{item.timeText}}</text>
+          <text class="full">{{item.unread ? '未读 · ' : ''}}查看全文 ›</text>
+        </view>
+      </view>
+    </view>
+  </view>
+  <ai-float-ball care-font="{{care.enabled ? care.font : ''}}" id="floatingAI" bind:open="onAssistantOpen" scene="NOTIFICATIONS" scope="announcements" />
+</view>

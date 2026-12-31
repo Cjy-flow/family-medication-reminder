@@ -82,17 +82,35 @@ public class ReminderService {
         this.alerts = alerts;
     }
 
+    /** 只汇总有查看权的档案。沿用单档案的任务谱系、确认授权和提醒窗口。 */
+    @Transactional(readOnly = true)
+    public List<ReminderDtos.ReminderItem> family(User user, String profileId, String from, String through) {
+        List<String> visible;
+        if (blankToNull(profileId) != null) {
+            profiles.requirePermission(user, profileId, "VIEW_REMINDERS");
+            visible = List.of(profileId);
+        } else {
+            visible = profiles.reminderProfileIds(user);
+        }
+        LocalDateTime until = through == null ? null : fromDate(through).plusDays(1);
+        var rows = reminders.findTasks(visible, null, fromDate(from), until);
+        return reminderItems(user, rows, true);
+    }
+
     /**
      * 提醒列表。
      *
-     * 只看今天及以后，且不含 CANCELLED：CANCELLED 是"这一剂已经不需要服了"的作废记录，
+     * 默认只看今天及以后，且不含 CANCELLED：CANCELLED 是"这一剂已经不需要服了"的作废记录，
      * 它必须留在库里（历史服药记录要靠它对齐），但不该出现在待办视图里。
+     *
+     * from 可选（YYYY-MM-DD）：传入时按该下界返回历史剂次（近 7 天 / 本月 / 全部等范围由前端换算），
+     * 用于「服药清单」的时间范围筛选；缺省保持今日待办口径。
      *
      * profileId 缺省时取当前档案；无论哪一种，都先过一遍可访问判定——
      * 否则这个接口会成为"换个 id 就能读别人档案"的口子。
      */
     @Transactional(readOnly = true)
-    public List<ReminderDtos.ReminderItem> list(User user, String profileId, String status) {
+    public List<ReminderDtos.ReminderItem> list(User user, String profileId, String status, String from) {
         String target = (profileId == null || profileId.isBlank())
             ? profiles.resolveCurrentProfileId(user)
             : profileId;
@@ -104,19 +122,26 @@ public class ReminderService {
         if (target == null) return List.of();
         profiles.requirePermission(user, target, "VIEW_REMINDERS");
 
-        List<TaskRow> rows = reminders.findTasks(target, blankToNull(status), LocalDate.now().atStartOfDay());
+        return reminderItems(user, reminders.findTasks(target, blankToNull(status), fromDate(from)), false);
+    }
+
+    private List<ReminderDtos.ReminderItem> reminderItems(User user, List<TaskRow> rows, boolean family) {
         if (rows.isEmpty()) return List.of();
-
-        // 派生字段（已延后次数、能否取消延后）要看整条谱系，因此把涉及计划的全部任务一起取出来
+        // 跨日延后要看完整谱系，不能把区间外的新任务和区间内的原任务各算一剂。
         Lineage lineage = Lineage.of(reminders.findTasksOfPlans(rows.stream().map(TaskRow::planId).distinct().toList()));
-
-        List<ReminderDtos.ReminderItem> result = new ArrayList<>(rows.size());
-        boolean allowed = profiles.hasPermission(user, target, "CONFIRM_MEDICATION");
-        int warning = prefs.warningMinutesForProfile(target);
+        Map<String, Boolean> recordable = new HashMap<>();
+        Map<String, Integer> warnings = new HashMap<>();
+        Map<String, ReminderDtos.ReminderItem> items = new LinkedHashMap<>();
         for (TaskRow row : rows) {
-            result.add(toItem(row, lineage, allowed, warning, false));
+            if (items.containsKey(row.id())) continue;
+            if (family && "POSTPONED".equals(row.status()) && lineage.children.getOrDefault(row.id(), List.of())
+                .stream().anyMatch(child -> !"CANCELLED".equals(child.status()))) continue;
+            boolean allowed = recordable.computeIfAbsent(row.profileId(),
+                id -> profiles.hasPermission(user, id, "CONFIRM_MEDICATION"));
+            int warning = warnings.computeIfAbsent(row.profileId(), prefs::warningMinutesForProfile);
+            items.put(row.id(), toItem(row, lineage, allowed, warning, false));
         }
-        return result;
+        return List.copyOf(items.values());
     }
 
     /**
@@ -387,15 +412,7 @@ public class ReminderService {
                 }
                 applyIntake(task.planId(), recordId, null, req.actualQuantity(), req.actualUnit(), "TAKEN".equals(action));
                 resolveUnrecordedNotice(task.id(), "已补录服用：" + task.medicineName());
-                /*
-                 * 补记 TAKEN/PARTIAL 打断连续漏服：在同一个事务里清零该计划的计数，
-                 * 同时复位家属通知标记，让"下一次连续两次漏服"能重新触发预警。
-                 */
-                jdbc.update("""
-                    UPDATE missed_dose_streaks
-                       SET streak_count = 0, last_missed_at = NULL, family_notified_2x_at = NULL
-                     WHERE profile_id = ? AND plan_id = ?
-                    """, task.profileId(), task.planId());
+                alerts.refreshStreak(task.profileId(), task.planId());
                 yield new ReminderDtos.ActionResult(itemOf(task.id()), recordOf(recordId), null);
             }
             case "MISSED" -> {
@@ -407,12 +424,7 @@ public class ReminderService {
             }
             case "SKIPPED" -> {
                 reminders.updateTaskStatus(task.id(), "SKIPPED", null);
-                // 跳过不是漏服，同样打断连续漏服计数。
-                jdbc.update("""
-                    UPDATE missed_dose_streaks
-                       SET streak_count = 0, last_missed_at = NULL, family_notified_2x_at = NULL
-                     WHERE profile_id = ? AND plan_id = ?
-                    """, task.profileId(), task.planId());
+                alerts.refreshStreak(task.profileId(), task.planId());
                 alerts.scanStockPlan(task.planId(), LocalDate.now());
                 resolveUnrecordedNotice(task.id(), "已标记跳过：" + task.medicineName());
                 yield result(task.id(), "SKIPPED", req.note(), task, user, actorRole, null);
@@ -431,7 +443,9 @@ public class ReminderService {
             throw new BusinessException("TASK_STATUS_CHANGED", "提醒状态已变化，请刷新", HttpStatus.CONFLICT);
         }
         TaskRow locked = reminders.findTaskById(taskId);
-        if (locked == null) throw notFound();
+        if (locked == null || !task.planId().equals(locked.planId())
+                || !task.profileId().equals(locked.profileId())) throw notFound();
+        profiles.requirePermission(user, locked.profileId(), "CONFIRM_MEDICATION");
         return locked;
     }
 
@@ -490,6 +504,7 @@ public class ReminderService {
             }
             jdbc.update("UPDATE medication_records SET voided_at=CURRENT_TIMESTAMP WHERE id=?", recordId);
             reminders.updateTaskStatus(taskId, balance.active() ? "PENDING" : "CANCELLED", null);
+            alerts.refreshStreak(task.profileId(), task.planId());
             alerts.scanStockPlan(task.planId(), LocalDate.now());
             jdbc.update("""
                 UPDATE user_notifications SET title=?,body=? WHERE link=? AND category='SYSTEM'
@@ -1044,8 +1059,6 @@ public class ReminderService {
         if (!reminders.isReminderEnabled(planId)) {
             throw new BusinessException("PLAN_NOT_ENABLED", "该计划尚未开启提醒", HttpStatus.CONFLICT);
         }
-        reminders.clearPausedAt(planId);
-
         List<TaskRow> all = reminders.findTasksOfPlans(List.of(planId));
         ReminderRepository.PlanSchedule schedule = reminders.findPlanSchedule(planId);
         List<String> times = timesFromRule(planId);
@@ -1068,6 +1081,9 @@ public class ReminderService {
             throw new BusinessException("PLAN_SCHEDULE_INCOMPLETE", "该计划缺少服药时间，无法恢复提醒", HttpStatus.CONFLICT);
         }
 
+        planConflicts.requireNoOverlap(plan.profileId(), plan.medicineId(), plan.medicineName(),
+            start, durationDays, intervalDays, times, plan.id());
+        reminders.clearPausedAt(planId);
         Reconcile reconcile = reconcile(user, plan, times, intervalDays, durationDays, start, "恢复计划", false);
 
         alerts.scanStockPlan(planId, LocalDate.now());
@@ -1129,6 +1145,8 @@ public class ReminderService {
         }
         int intervalDays = ruleInt(schedule == null ? null : schedule.scheduleRule(), "intervalDays", 1);
 
+        planConflicts.requireNoOverlap(plan.profileId(), plan.medicineId(), plan.medicineName(),
+            start, durationDays, intervalDays, times, plan.id());
         reminders.setReminderEnabled(planId, true);
         Reconcile reconcile = reconcile(user, plan, times, intervalDays, durationDays, start, "开启提醒", false);
         if (jdbc.queryForList("SELECT id FROM reminder_tasks WHERE plan_id=? AND status='PENDING' AND scheduled_at>=?",
@@ -1742,7 +1760,7 @@ public class ReminderService {
         return new ReminderDtos.ReminderItem(
             row.id(), row.planId(), row.profileId(), row.medicineId(), row.medicineName(),
             row.dosageText(), row.frequencyText(), row.sourceType(), sourceLabel(row),
-            row.scheduledAt(), row.status(), row.postponedUntil(), row.sourceTaskId(),
+            row.scheduledAt(), row.status(), row.postponedUntil(), lineage.parentOf(row) == null ? null : row.sourceTaskId(),
             row.startDate(), row.durationDays(), row.intervalDays(),
             row.profileName(),
             postponeCount, Math.max(0, MAX_POSTPONE_TIMES - postponeCount - automatic),
@@ -1851,11 +1869,18 @@ public class ReminderService {
             Lineage lineage = new Lineage();
             tasks.forEach(task -> lineage.byId.put(task.id(), task));
             tasks.forEach(task -> {
-                if (task.sourceTaskId() != null) {
+                TaskRow parent = lineage.parentOf(task);
+                if (parent != null) {
                     lineage.children.computeIfAbsent(task.sourceTaskId(), k -> new ArrayList<>()).add(task);
                 }
             });
             return lineage;
+        }
+
+        private TaskRow parentOf(TaskRow task) {
+            TaskRow parent = byId.get(task.sourceTaskId());
+            return parent != null && parent.planId().equals(task.planId())
+                && parent.profileId().equals(task.profileId()) ? parent : null;
         }
 
         /** 沿 source_task_id 回溯到根；带已访问集合，脏数据成环时不会死循环 */
@@ -1864,7 +1889,7 @@ public class ReminderService {
             Set<String> seen = new HashSet<>();
             while (seen.add(id)) {
                 TaskRow current = byId.get(id);
-                if (current == null || current.sourceTaskId() == null) return id;
+                if (current == null || parentOf(current) == null) return id;
                 id = current.sourceTaskId();
             }
             return id;
@@ -1917,6 +1942,16 @@ public class ReminderService {
             return iso == null ? null : LocalDateTime.parse(iso);
         } catch (Exception ignored) {
             return null;
+        }
+    }
+
+    /** 范围下界：YYYY-MM-DD → 当天 00:00；空或非法时回落到今天（保持今日待办口径） */
+    private static LocalDateTime fromDate(String value) {
+        if (value == null || value.isBlank()) return LocalDate.now().atStartOfDay();
+        try {
+            return LocalDate.parse(value.trim()).atStartOfDay();
+        } catch (Exception ignored) {
+            return LocalDate.now().atStartOfDay();
         }
     }
 }

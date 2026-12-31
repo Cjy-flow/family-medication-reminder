@@ -88,6 +88,12 @@ public class NotificationService {
         return new NotificationDtos.ReadResult(repository.unreadCount(user.getId()));
     }
 
+    @Transactional
+    public NotificationDtos.ReadResult deleteBatch(User user, List<String> ids) {
+        repository.hideBatch(user.getId(), cleanIds(ids));
+        return new NotificationDtos.ReadResult(repository.unreadCount(user.getId()));
+    }
+
     private static List<String> cleanIds(List<String> ids) {
         if (ids == null) return List.of();
         return ids.stream()

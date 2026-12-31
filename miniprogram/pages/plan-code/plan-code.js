@@ -17,7 +17,7 @@ require('../../utils/care-mode').register({
 
   onLoad(options) {
     const code = (options && options.code) || ''
-    // 计划只从消息中心点开：不再输入、粘贴或展示任何码
+    // 计划从消息中心或家庭照护待办点开：不再输入、粘贴或展示任何码
     if (!code) {
       this.setData({ loading: false, missing: true })
       return
